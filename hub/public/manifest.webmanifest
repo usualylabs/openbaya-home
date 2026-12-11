@@ -1,0 +1,27 @@
+{
+  "id": "/",
+  "name": "OpenBaya",
+  "short_name": "OpenBaya",
+  "description": "Your family's day, on the devices you already own.",
+  "start_url": "/",
+  "scope": "/",
+  "display": "standalone",
+  "background_color": "#0b1426",
+  "theme_color": "#0b1426",
+  "share_target": {
+    "action": "/share",
+    "method": "POST",
+    "enctype": "multipart/form-data",
+    "params": {
+      "title": "title",
+      "text": "text",
+      "url": "url",
+      "files": [{ "name": "file", "accept": ["image/*", "application/pdf", "text/plain"] }]
+    }
+  },
+  "shortcuts": [{ "name": "Capture", "short_name": "Capture", "url": "/?capture" }],
+  "icons": [
+    { "src": "/icon-192.png", "sizes": "192x192", "type": "image/png", "purpose": "any maskable" },
+    { "src": "/icon-512.png", "sizes": "512x512", "type": "image/png", "purpose": "any maskable" }
+  ]
+}

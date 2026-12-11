@@ -1,0 +1,983 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width,initial-scale=1" />
+    <title>OpenBaya test plan</title>
+    <meta
+      name="claude:search"
+      content="A checklist for testing a family hub web app on a phone, milestone by milestone. Each test lists the steps to follow and what should happen, with a tick box and a progress count at the top. Like a QA test script or acceptance checklist."
+    />
+    <link rel="preconnect" href="https://fonts.googleapis.com" />
+    <link
+      href="https://fonts.googleapis.com/css2?family=Sofia+Sans+Condensed:wght@800&family=Instrument+Sans:wght@400;600&display=swap"
+      rel="stylesheet"
+    />
+    <style>
+      /* VOICE: a practical test script, calm and exact.
+   IDEA: a printed acceptance checklist you tick on the sofa with the phone in hand.
+   PICTURE: the checklist itself, with a progress bar per milestone.
+   COLOUR and TYPE: white and black, one vermilion; Sofia Sans Condensed + Instrument Sans.
+   LAYOUT: one column, sticky milestone links, cards of steps then the expected result. */
+      :root {
+        color-scheme: light dark;
+        --bg: light-dark(#fff, #120d0b);
+        --ink: light-dark(#141414, #f3eee9);
+        --mute: light-dark(#5d5d5d, #b3aaa3);
+        --line: light-dark(#e4e1dd, #2d2522);
+        --acc: #ff4a1c;
+        --card: light-dark(#faf8f6, #1b1512);
+      }
+      :root[data-theme="light"] {
+        color-scheme: light;
+      }
+      :root[data-theme="dark"] {
+        color-scheme: dark;
+      }
+      * {
+        box-sizing: border-box;
+        min-width: 0;
+      }
+      body {
+        margin: 0;
+        background: var(--bg);
+        color: var(--ink);
+        font:
+          16px/1.55 "Instrument Sans",
+          system-ui,
+          sans-serif;
+        overflow-x: clip;
+      }
+      .band {
+        padding: clamp(28px, 4vw, 56px) max(5vw, 16px);
+        max-width: 880px;
+        margin: 0 auto;
+      }
+      h1 {
+        font:
+          800 clamp(36px, 7vw, 52px)/1.05 "Sofia Sans Condensed",
+          sans-serif;
+        margin: 0 0 12px;
+        text-wrap: balance;
+      }
+      h2 {
+        font:
+          800 30px/1.1 "Sofia Sans Condensed",
+          sans-serif;
+        margin: 40px 0 4px;
+      }
+      p {
+        max-width: 68ch;
+        margin: 0 0 12px;
+      }
+      a {
+        color: inherit;
+      }
+      .lede {
+        font-size: 17px;
+        color: var(--mute);
+      }
+      .total {
+        display: flex;
+        align-items: center;
+        gap: 16px;
+        margin: 20px 0 8px;
+      }
+      .big {
+        font:
+          800 52px/1 "Sofia Sans Condensed",
+          sans-serif;
+        color: var(--acc);
+      }
+      .bar {
+        height: 10px;
+        background: var(--line);
+        border-radius: 5px;
+        overflow: hidden;
+        flex: 1;
+      }
+      .bar i {
+        display: block;
+        height: 100%;
+        background: var(--acc);
+        width: 0;
+        transition: width 0.3s;
+      }
+      nav {
+        display: flex;
+        gap: 8px;
+        overflow-x: auto;
+        padding: 10px 0;
+        background: var(--bg);
+      }
+      @media (min-width: 900px) {
+        nav {
+          position: sticky;
+          top: 0;
+          z-index: 2;
+        }
+      }
+      nav a {
+        flex: none;
+        text-decoration: none;
+        border: 1px solid var(--line);
+        border-radius: 20px;
+        padding: 8px 14px;
+        font-size: 14px;
+        min-height: 40px;
+        display: flex;
+        align-items: center;
+      }
+      nav a:focus-visible,
+      label:focus-within {
+        outline: 2px solid var(--acc);
+        outline-offset: 2px;
+      }
+      .sec-meta {
+        color: var(--mute);
+        font-size: 14px;
+        margin-bottom: 12px;
+      }
+      .case {
+        background: var(--card);
+        border: 1px solid var(--line);
+        border-radius: 12px;
+        padding: 16px;
+        margin: 12px 0;
+      }
+      .case.done {
+        opacity: 0.6;
+      }
+      .case label {
+        display: flex;
+        gap: 12px;
+        align-items: flex-start;
+        cursor: pointer;
+        font-weight: 600;
+        font-size: 17px;
+      }
+      .case input {
+        width: 24px;
+        height: 24px;
+        flex: none;
+        accent-color: var(--acc);
+        margin-top: 2px;
+      }
+      .case ol {
+        margin: 10px 0 8px 36px;
+        padding: 0;
+      }
+      .case li {
+        margin: 3px 0;
+      }
+      .exp {
+        margin-left: 36px;
+        border-left: 3px solid var(--acc);
+        padding-left: 10px;
+      }
+      .exp b {
+        font-weight: 600;
+      }
+      .tag {
+        display: inline-block;
+        font-size: 13px;
+        color: var(--mute);
+        margin-left: 36px;
+      }
+      .note {
+        border: 1px dashed var(--line);
+        border-radius: 12px;
+        padding: 14px;
+        color: var(--mute);
+      }
+      code {
+        overflow-wrap: anywhere;
+        font-size: 14px;
+      }
+      button {
+        font: inherit;
+        min-height: 44px;
+        padding: 0 16px;
+        border-radius: 22px;
+        border: 1px solid var(--line);
+        background: none;
+        color: inherit;
+        cursor: pointer;
+      }
+    </style>
+  </head>
+  <body>
+    <div class="band">
+      <h1>OpenBaya test plan</h1>
+      <p class="lede">
+        Everything built since M3 that is waiting for you. Open the app on your phone at
+        <a href="https://your-hub.workers.dev">your-hub.workers.dev</a>, follow the steps, and tick
+        each test that behaves as described. Ticks are saved in this browser only.
+      </p>
+      <div class="total">
+        <span class="big" id="count">0/0</span>
+        <div class="bar"><i id="fill"></i></div>
+      </div>
+      <p class="lede" style="font-size: 15px">
+        If something doesn't match, note the test name and what you saw; I'll turn the notes into
+        issues.
+      </p>
+      <nav id="nav"></nav>
+      <div id="list"></div>
+      <h2>Before you start</h2>
+      <div class="note">
+        <p>
+          Open the app from the Home Screen icon, not a browser tab, so notifications and sharing
+          work. If a screen looks old, pull to refresh once: each release updates the app in the
+          background.
+        </p>
+        <p>
+          For the TV tests, have the TV and a phone in the same room. Steps for the dev-mode TV app
+          are in the repo at <code>tv/webos/README.md</code>.
+        </p>
+      </div>
+      <p style="margin-top: 20px"><button id="reset" type="button">Clear all ticks</button></p>
+    </div>
+    <script>
+      {
+        const S = [
+          {
+            id: "setup",
+            t: "Setup checks",
+            m: "Do these first. The Alexa and Echo steps are only needed for those tests.",
+            c: [
+              [
+                "Install on each phone",
+                [
+                  "iPhone: open your-hub.workers.dev in Safari → Share → Add to Home Screen.",
+                  "Android: open it in Chrome → menu → Install app.",
+                  "From now on, open OpenBaya from the Home Screen icon.",
+                ],
+                "It opens full screen, without the browser bar.",
+              ],
+              [
+                "Pair the second phone",
+                [
+                  "On the primary phone: Family → Add a device. It shows a code.",
+                  "On the second phone: open your-hub.workers.dev → Join → enter the code; then install it as above.",
+                ],
+                "The second phone shows the same family. The primary phone lists it under Devices.",
+              ],
+              [
+                "Pair the TV",
+                [
+                  "On the TV open the browser at your-hub.workers.dev/tv (or the dev-mode app: tv/webos/README.md).",
+                  "On the primary phone: Family → + Add a TV, and type the 6-digit code the TV shows.",
+                ],
+                "The TV shows today's board and lists under Devices.",
+              ],
+              [
+                "Alexa: link the skill and paste the latest voice model",
+                [
+                  "Alexa developer console → Family board → Build → Interaction Model → JSON Editor.",
+                  "Paste alexa/interactionModels/custom/en-GB.json from the repo → Save → Build skill.",
+                  "If not linked yet: follow the M8 test Link the skill.",
+                ],
+                "The build succeeds. Alexa, ask family board what did I miss gets an answer.",
+              ],
+              [
+                "Echos: yellow light (optional, not set up yet)",
+                [
+                  "Follow alexa/README.md → Hearing notifications on the Echos → 2: add the notifications block with the ASK CLI.",
+                  "Alexa app → the skill → Manage permissions → Alexa Notifications on.",
+                  "npx wrangler secret put ALEXA_CLIENT_ID, then ALEXA_CLIENT_SECRET (from Build → Permissions).",
+                ],
+                "Nothing to see yet; the M10 Echo test checks it.",
+              ],
+              [
+                "Echos: said out loud with Voice Monkey (optional, not set up yet)",
+                [
+                  "Sign up at voicemonkey.io; enable the Voice Monkey skill in the Alexa app.",
+                  "Voice Monkey console: add a speaker for the Echo; copy its device ID and a v3 API token.",
+                  "npx wrangler secret put VOICEMONKEY_TOKEN, then VOICEMONKEY_DEVICE.",
+                ],
+                "Nothing to hear yet; the M10 Echo test checks it. Free plan: 200 a month; the app speaks up to 6 a day unless you change it (Family).",
+              ],
+              [
+                "Hub is up",
+                ["Open the app.", "Go to Family and scroll to the bottom."],
+                "Your household, people and this phone are listed. Nothing asks you to pair again.",
+              ],
+              [
+                "Notifications reach this phone",
+                ["Family → This device → turn notifications on.", "Tap Send a test."],
+                "A test notification arrives within a minute.",
+              ],
+            ],
+          },
+          {
+            id: "basics",
+            t: "Basics",
+            m: "The everyday things, on the primary phone.",
+            c: [
+              [
+                "Add, edit and delete an event",
+                [
+                  "+ → Event: Dentist, tomorrow 10 am, for one person → Save.",
+                  "Open it, change the time → Save. Open it again → Delete.",
+                ],
+                "It shows on Today/Week in that person's colour, moves when edited, and is gone after Delete; the other phone agrees within a minute.",
+              ],
+              [
+                "Repeating event",
+                [
+                  "+ → Event: Swimming, Saturday 9 am, Repeats weekly → Save.",
+                  "Open next week's one → This and later ones → change to 10 am. Delete one week only.",
+                ],
+                "Every Saturday shows; the change applies from that week on; the deleted week alone is gone.",
+              ],
+              [
+                "Week and Month",
+                ["Week → switch to Month, then back."],
+                "Each day shows its events in the person's colour; nothing overlaps.",
+              ],
+              [
+                "Lists",
+                [
+                  "Lists → Chores: add one, tick it off.",
+                  "Shopping: add milk; Car park: add a private item (Just me).",
+                ],
+                "Ticked chores leave the list; the private item doesn't show on the other phone.",
+              ],
+              [
+                "Family settings",
+                [
+                  "Family → tap a person → change name and colour → Save.",
+                  "Change the theme from the top; change the clock to 24-hour and back.",
+                ],
+                "The new name and colour show everywhere; the theme and clock change at once.",
+              ],
+            ],
+          },
+          {
+            id: "m3",
+            t: "M3 Smart capture",
+            m: "Reading messages, letters and calendars.",
+            c: [
+              [
+                "Share into OpenBaya on Android (#56)",
+                [
+                  "Install OpenBaya from Chrome (menu → Install app).",
+                  "In Chrome, Gmail or Files, or on a WhatsApp photo or document, tap Share → OpenBaya. WhatsApp text messages only offer Forward and Copy: for those, tap Copy, then in OpenBaya open Capture and tap Paste.",
+                ],
+                "OpenBaya opens on the capture screen with the text or file in it, and Read it shows an event card with the date and time filled in.",
+              ],
+              [
+                "Share a PDF or photo on Android",
+                ["From Files or Gmail, share a school letter PDF or photo to OpenBaya."],
+                "The capture screen reads the words, then shows the text or an event card to check.",
+              ],
+              [
+                "Paste on iPhone",
+                [
+                  "Copy a message with a date.",
+                  "Today → Paste a message or letter → paste → Read it.",
+                ],
+                "An event card appears with the right date and time.",
+              ],
+              [
+                "Mandir festival boxes",
+                ["Capture → photo → the festival boxes photo (Apr to Aug)."],
+                "The festival import opens with about 8 festivals: Panguni Utharam 1 Apr, Tamil New Year 14 Apr, Chitra Poornima 1 May, Varalakshmi Viradham 21 Aug among them. Untick any odd ones before saving.",
+              ],
+              [
+                "Mandir year grid",
+                ["Capture → photo → a year grid page (Pradosham, Karthigai rows)."],
+                "About 30 dates, e.g. Pradosham 15 Jan and 30 Mar 2026. Sankatahara dates show as “Chathurthi” (known gap).",
+              ],
+              [
+                "A single day's page is left alone",
+                ["Capture → photo → a daily calendar page."],
+                "No festival import; the words just land in the capture box.",
+              ],
+              [
+                "iCloud calendars (#9)",
+                [
+                  "At account.apple.com → Sign-In and Security → App-Specific Passwords, make one called OpenBaya.",
+                  "In OpenBaya: Family → + Add iCloud calendars → enter your Apple ID email and that password → Find my calendars.",
+                  "Tick your family calendar(s), choose whose they are, tap Add.",
+                  "Add an event on the iPhone Calendar app for tomorrow, wait up to 15 minutes (or tap ↻ next to the calendar).",
+                ],
+                'Your calendars are listed (Reminders lists are not). After Add, they show under Calendars with "Synced" and no problem; iPhone events, including repeating ones, appear on Today and Week, and the new one appears after the next sync. A wrong password says iCloud didn\'t accept it.',
+              ],
+              [
+                "Bin calendar PDF with coloured ticks",
+                [
+                  "Capture → Photo or PDF → pick a council timetable PDF laid out as month grids with coloured ticks (e.g. Sutton Kerbside Monday B, or Croydon Wednesday A).",
+                ],
+                "The Bin calendar screen opens with 52 collections on the right weekday and does not ask which bins go out first. Coming up shows the right bins each week (e.g. Sutton: 7 Dec Food + Plastics + Rubbish, 14 Dec Food + Paper & card). Holiday changes (marked * on the calendar) show as (moved).",
+              ],
+              [
+                "Bin calendar photo",
+                [
+                  "Take a photo of the same kind of calendar (on paper or on a screen), then Capture → Photo or PDF → pick it.",
+                ],
+                "Same as the PDF: 52 collections, bins read from the colours, holiday changes marked (moved). Photos of a screen take longer to read.",
+              ],
+              [
+                "Bin calendar as a list",
+                [
+                  "Capture → Photo or PDF of a timetable that lists dates as text, without coloured ticks.",
+                ],
+                "The Bin calendar screen asks which bins go out on the first date, then alternates the fortnightly bins from there.",
+              ],
+              [
+                "Unreadable bin calendar",
+                ["Capture → a blurry or cropped photo of a bin calendar."],
+                "Capture says it looks like a bin collection calendar but couldn't read the days, and asks for a clearer photo. It does not make a single garbled event.",
+              ],
+              [
+                "Saved bin days",
+                ["Finish any bin import and tap Add.", "Open Week and Today."],
+                "Each collection is an all-day Bins event, titled with its bins (e.g. Bins: Food, Paper & card). A moved day's notes say the council moved it.",
+              ],
+              [
+                "iPhone Share menu Shortcut (#57)",
+                [
+                  "Family → + iPhone Share menu → Copy link.",
+                  "In the Shortcuts app, make Add to OpenBaya as the setup screen describes (Show in Share Sheet; Get Contents of URL, POST, Form, field file = Shortcut Input; Show Notification).",
+                  "In Photos, share a photo of a letter → Add to OpenBaya, then open OpenBaya.",
+                  "In WhatsApp, press and hold a message with a date → More → Share (bottom right) → Add to OpenBaya, then open OpenBaya.",
+                ],
+                'The Shortcut shows "Sent to OpenBaya". When OpenBaya opens, the shared photo or text is on the capture screen, read and ready to check. If two things were sent, the second opens next.',
+              ],
+              [
+                "Share link safety",
+                [
+                  "Family → + iPhone Share menu again, to make a new link.",
+                  "Share something with the old Shortcut (before pasting the new link into it).",
+                ],
+                "The Shortcut says the link has been replaced. After pasting the new link, sharing works again. Another family member's phone never picks up what you sent.",
+              ],
+              [
+                "Privacy note (#59)",
+                ["Capture screen → What's read, and where.", "Both adults read it."],
+                "It explains that photos and PDFs are read on the phone, only the text you confirm reaches the hub, and what is stored. Note anything unclear.",
+              ],
+            ],
+          },
+          {
+            id: "m4",
+            t: "M4 Coming up",
+            m: "Looking ahead and reminders.",
+            c: [
+              [
+                "Coming up on Week",
+                ["Week tab → scroll to Coming up."],
+                "Birthdays, renewals, bins and festivals ahead are listed, each kind within its own lead time.",
+              ],
+              [
+                "Show or hide kinds",
+                ["Today → tap Bins, then Festivals in the chips row."],
+                "Those kinds disappear from the calendar and come back on a second tap; the choice sticks after a reload.",
+              ],
+              [
+                "Evening bin reminder",
+                [
+                  "Have a bin day tomorrow (import a bin calendar).",
+                  "Wait for the evening reminder time set in Family → Reminders.",
+                ],
+                "A notification says which bins go out.",
+              ],
+              [
+                "Next week's lookahead",
+                ["Family → Reminders → the lookahead reminder: check its day and time."],
+                "At that time a notification lists what's coming next week.",
+              ],
+            ],
+          },
+          {
+            id: "m5",
+            t: "M5 Meals and shopping",
+            m: "Two weekly shops (#75).",
+            c: [
+              [
+                "Import a meal plan photo",
+                ["Capture → photo of a weekly diet or meal planner."],
+                "The meal import shows each day with breakfast, lunch, dinner and snacks filled in. Fix any words, pick the week and whose plan, save.",
+              ],
+              [
+                "Meals on Today and Week",
+                ["Today and Week tabs."],
+                "Today's meals show under Meals; each day on Week shows its meals; the morning summary mentions dinner.",
+              ],
+              [
+                "Edit a meal",
+                ["Tap a meal → change the dish → save."],
+                "The new dish shows straight away.",
+              ],
+              [
+                "Shopping from the meal plan",
+                ["Lists → Shopping → Add what the meal plan needs."],
+                "Ingredients grouped by aisle; ones in stock or already on the list are marked. Adding puts the rest on the list.",
+              ],
+              [
+                "Shops and the at-shop view",
+                [
+                  "Lists → Shopping → Shops → add M&S (usual day Sat).",
+                  "Give some items the shop M&S; tap the M&S chip.",
+                ],
+                "Only that shop's items show, grouped by aisle.",
+              ],
+              [
+                "Tick an item records a purchase",
+                ["Tick an item in the M&S view.", "Add the same item again later."],
+                "It shows “Last time: date at M&S”, and it appears in Fridge & cupboard as in.",
+              ],
+              [
+                "Stock running low",
+                ["Lists → Fridge & cupboard → mark something Low."],
+                "It goes on the shopping list. Marking it Out strikes it off.",
+              ],
+            ],
+          },
+          {
+            id: "m6",
+            t: "M6 Routines",
+            m: "Three weeks of uniforms ready for Monday (#81).",
+            c: [
+              [
+                "Add the uniforms routine",
+                ["Family → Routines → + Add a routine → School uniforms."],
+                "Shows “Once a week · ready by Sun 18:00 · next: a day” with your name. Takes under a minute.",
+              ],
+              [
+                "Planned run is a chore",
+                ["Lists → Chores."],
+                "“School uniforms” is on the planned day, assigned to you.",
+              ],
+              [
+                "Dryer on and off",
+                [
+                  "Family → Home → + Tumble dryer.",
+                  "Untick it (broken), then look at the routine.",
+                ],
+                "With the dryer: about 5.5 h a run. Without: about 26.5 h, and the run never lands on Sunday.",
+              ],
+              [
+                "A busy day moves the run",
+                ["Add an event on the planned day (or two if the week is busy)."],
+                "The run moves to a quieter day before the deadline and you get a “School uniforms moved” notification.",
+              ],
+              [
+                "Edit a routine",
+                ["Tap the routine → twice a week, ready by Fri 20:00 → Save."],
+                "Two runs planned, both finishing by Friday evening, not on back-to-back days.",
+              ],
+              [
+                "Laundry three times a week",
+                ["Add Family wash."],
+                "Three runs spread across the week, avoiding your busiest days.",
+              ],
+              [
+                "Three weeks running",
+                ["Leave it alone for three weeks."],
+                "Each week a new run appears on its own and uniforms are ready for Monday.",
+              ],
+            ],
+          },
+          {
+            id: "m7",
+            t: "M7 TV display",
+            m: "On the 32-inch LG, from the sofa.",
+            c: [
+              [
+                "Pair the TV with the remote only (#23)",
+                [
+                  "On the TV open Web Browser, go to your-hub.workers.dev/tv and bookmark it.",
+                  "On your phone: Family → + Add a TV → type the 6-digit code from the TV.",
+                ],
+                "Within a few seconds the TV shows today. Nothing was typed on the remote. The TV appears under Family → Devices.",
+              ],
+              [
+                "Readable at 3 m (#20, #83)",
+                ["Sit on the sofa and read the Today view."],
+                "Clock, events, meals and chores are all easy to read. Bins show in their own list.",
+              ],
+              [
+                "Remote navigation",
+                ["Press right three times, then Back."],
+                "Views go Today → Tomorrow → Week → Coming up; Back returns to Today.",
+              ],
+              [
+                "Evening brief (#21)",
+                ["Open the TV after 17:00."],
+                "It opens on Tomorrow, with tomorrow's events, bins, meals and chores.",
+              ],
+              [
+                "Stays fresh",
+                ["Add an event on your phone, then wait 5 minutes with the TV on Today."],
+                "The new event appears on the TV without touching the remote.",
+              ],
+              [
+                "Record the key codes (#82)",
+                [
+                  "Open your-hub.workers.dev/tv?keys on the TV.",
+                  "Press up, down, left, right, OK and Back.",
+                ],
+                "Each press shows its code in the corner. Send me the numbers, especially Back.",
+              ],
+              [
+                "Dev-mode app (#22)",
+                ["Follow tv/webos/README.md to install the OpenBaya app, then pin it."],
+                "From the TV's Home screen, OpenBaya opens straight to today in 2 presses or fewer.",
+              ],
+            ],
+          },
+          {
+            id: "m8",
+            t: "M8 Alexa",
+            m: "On both Echos, set to English (UK). Setup steps: alexa/README.md.",
+            c: [
+              [
+                "Link the skill (#24, #84)",
+                [
+                  "Family → + Add Alexa → copy the address.",
+                  "Create the skill in the Alexa Developer Console, paste the voice model and set the HTTPS endpoint to that address.",
+                  "Say: Alexa, open family board.",
+                ],
+                "Both Echos answer “Family board here…”. Alexa shows under Family → Devices.",
+              ],
+              [
+                "What's on (#85)",
+                [
+                  "Say: Alexa, ask family board what's on tomorrow.",
+                  "Then: … what's on this weekend.",
+                ],
+                "The events match the Week screen on the phone, with times and who they're for.",
+              ],
+              [
+                "What to prepare (#85)",
+                ["Say: Alexa, ask family board what do I need to prepare."],
+                "Prep items for the coming week, each with its event.",
+              ],
+              [
+                "Read a shop's list (#85)",
+                ["Say: Alexa, ask family board to read the M and S list."],
+                "Only the items given the M&S shop are read out.",
+              ],
+              [
+                "Add to the lists (#86)",
+                [
+                  "Say: Alexa, tell family board add milk to the shopping.",
+                  "Then: put a new sofa in the thinking leaf, and park call the plumber in the car park.",
+                ],
+                "Each item appears on the phones within a minute, on the right list.",
+              ],
+              [
+                "Tick something off",
+                ["Say: Alexa, tell family board tick off the bins."],
+                "The bins chore is ticked off on the phones.",
+              ],
+              [
+                "Add an event with prep (#25, #87)",
+                [
+                  "Say: Alexa, tell family board add an event GP for Sam on Tuesday at 10.",
+                  "Say yes, then: prepare the red book, then no.",
+                ],
+                "It reads back the day and time before saving; the event and its prep item show on the phones.",
+              ],
+              [
+                "Mark an observance (#88)",
+                ["Say: Alexa, tell family board mark next Friday as Eid. Say no (not every year)."],
+                "Eid appears as a festival on that day only.",
+              ],
+              [
+                "Unlink",
+                ["Family → Devices → remove Alexa, then ask the skill anything."],
+                "Alexa says the skill isn't linked to a family board.",
+              ],
+            ],
+          },
+          {
+            id: "m10",
+            t: "M10 Family feedback",
+            m: "On the primary iPhone, a second phone and the TV. Close and reopen the app first.",
+            c: [
+              [
+                "Remind me before an event",
+                [
+                  "+ → Event, starting in 20 minutes. Tick 15 min before → Save.",
+                  "Wait with the phone locked.",
+                ],
+                "A notification arrives about 15 minutes before, once only.",
+              ],
+              [
+                "Birthdays repeat with reminders",
+                [
+                  "+ → Event → Kind: Birthday.",
+                  "Check All day, Every year, Evening before and Morning of are picked → Save.",
+                  "Open Week → Month and look a year ahead.",
+                ],
+                "The birthday is on the same day next year; reminders come at 7 pm the day before and 8 am.",
+              ],
+              [
+                "Gifts to give back",
+                [
+                  "Lists → Gifts → + → Gift: Lego set from Priya → Add.",
+                  "Add Priya's birthday, open it.",
+                  "Open the gift, fill What we gave back → Save.",
+                ],
+                "The birthday shows They gave you: Lego set; after saving, the gift moves to Given back.",
+              ],
+              [
+                "Echos: what did I miss, yellow light, said aloud",
+                [
+                  "Skip until the yellow light and Voice Monkey setups are done; what did I miss works without them.",
+                  "Do the three setups in alexa/README.md (Hearing notifications on the Echos).",
+                  "Make an event starting in 20 minutes with 15 min before, between 7 am and 9 pm.",
+                  "When it's due, listen; then say: Alexa, ask family board what did I miss. Ask again.",
+                ],
+                "The Echo says it twice and lights yellow; what did I miss reads it; the second time, nothing new.",
+              ],
+              [
+                "Echo announcements a day",
+                [
+                  "Skip until Voice Monkey is set up.",
+                  "Family → Echo announcements a day → set 1.",
+                  "Make two events with 15 min before, 30 minutes apart, between 7 am and 9 pm.",
+                ],
+                "Only the first is said out loud; both light up yellow and both are read by what did I miss. Set 0 and nothing is spoken.",
+              ],
+              [
+                "Add straight to a shop",
+                [
+                  "Lists → Shopping → tap At M&S (add the shop under Shops… if needed).",
+                  "Type Bread in the Add to M&S… box → Add.",
+                  "Tap Whole list; tap the item to see its shop.",
+                ],
+                "Bread shows in the M&S view straight away and is set to M&S, not any shop.",
+              ],
+              [
+                "An event for several people",
+                [
+                  "+ → Event: Swimming. Under Who's it for tap two people → Save.",
+                  "Look at Today's person cards, the event row and the TV.",
+                  "Open it, untick one → Save.",
+                ],
+                "Both cards show it; the row and TV say Name & Name. After unticking, only one. The last name can't be unticked.",
+              ],
+              [
+                "Pop-up messages are readable",
+                [
+                  "Theme: Blossom. Lists → Fridge & cupboard → tap Low on an item.",
+                  "Repeat in Meadow and Midnight.",
+                ],
+                "On the shopping list shows with light text on the dark box, easy to read in each theme.",
+              ],
+              [
+                "Alexa: running low or run out",
+                [
+                  "Paste the updated en-GB.json into the Alexa console → Save → Build.",
+                  "Say: Alexa, tell family board that eggs are running low.",
+                  "Say: Alexa, tell family board that we're out of milk.",
+                ],
+                "Alexa confirms each. Fridge & cupboard shows Eggs Running low and Milk Out; both are on the shopping list, once each.",
+              ],
+              [
+                "Gift budget",
+                [
+                  "Lists → Gifts → open an idea for Priya → Rough price 25 → Save. Add another at 10.",
+                  "Tap Set a budget next to For Priya → 30 → Save.",
+                  "Tick one idea as bought.",
+                ],
+                "Shows budget £30 · ideas £35 and “£5 over budget”; after ticking, the bought amount moves to bought.",
+              ],
+              [
+                "Birthday ages",
+                [
+                  "Open a birthday → Born in (year): 2018 → Save.",
+                  "Look at Today/Week, and the TV's Coming up a week before.",
+                  "Alexa: tell family board add Leo's birthday on the fourth of March 2018.",
+                ],
+                "Shows “(turns 8)” this year and the right age next year; Alexa says the age it turns.",
+              ],
+              [
+                "Thank-you nudge",
+                [
+                  "Record a gift dated today; leave Said thanks unticked.",
+                  "Record another and tick Said thanks.",
+                  "Wait until after 6 pm tomorrow.",
+                ],
+                "One “Say thank you” notification for the first gift only; ticking Said thanks clears “say thank you” from the list.",
+              ],
+              [
+                "Gift ideas",
+                [
+                  "Lists → Gifts → + Add an idea: For Priya, Blue scarf → Add.",
+                  "Open Priya's birthday. Then tick the idea off on the Gifts tab.",
+                  "Alexa: tell family board gift idea for Sam, a cookbook.",
+                ],
+                "The scarf shows under Gift ideas on her birthday; ticked, it moves to Bought; the cookbook appears for Sam.",
+              ],
+              [
+                "Alexa: birthdays, gifts, reminders",
+                [
+                  "Paste alexa/interactionModels/custom/en-GB.json into the Alexa console → Build.",
+                  "Say: Alexa, tell family board add Priya's birthday on the fourth of March.",
+                  "Say: Alexa, tell family board we got a book from Sam.",
+                  "Add an event by voice, say no to prepare, then: remind me the evening before.",
+                ],
+                "Birthday on Week every year; the book under Lists → Gifts; the event has Evening before ticked.",
+              ],
+              [
+                "Routine hours",
+                ["Family → a routine (Washing) → set Wash to 1 and Iron to 0.5 → Save."],
+                "Saves with no “Enter a valid value”.",
+              ],
+              [
+                "Back on every screen",
+                [
+                  "Open any screen (an event, a person, a device).",
+                  "Tap ‹ Back. Open it again and swipe back from the left edge.",
+                ],
+                "Both close the screen without saving.",
+              ],
+              [
+                "am/pm or 24-hour",
+                [
+                  "Look at the times on Today and the TV.",
+                  "Family → tap 14:30, then wait 5 minutes for the TV.",
+                ],
+                "Times show as 2:30 pm by default; after the switch, 14:30 on phones and the TV.",
+              ],
+              [
+                "Edit a person",
+                ["Family → tap a person → change the name and colour → Save."],
+                "The new name and colour show on Today, the month view and the TV.",
+              ],
+              [
+                "Primary device",
+                [
+                  "Family → Devices: the setup phone says Primary.",
+                  "On another phone, tap a different device.",
+                  "On the primary phone, tap the same device → Remove.",
+                ],
+                "Only the primary phone gets a Remove button for other devices; the removed device stops working. No “null” anywhere.",
+              ],
+              [
+                "Repeating class",
+                ["+ → Event: Art Class, Saturday 4:45 pm, Repeats: Every week → Add."],
+                "It shows every Saturday in the month view, on the TV and from Alexa.",
+              ],
+              [
+                "Skip the holidays",
+                [
+                  "Open Art Class on the first holiday Saturday → Delete.",
+                  "Pick the last holiday date → Skip these weeks.",
+                ],
+                "Those Saturdays are gone; the class is back the week after.",
+              ],
+              [
+                "Change later ones",
+                ["Open a future Art Class → change Where → This and later ones → Save."],
+                "Earlier weeks keep the old place; that week and later show the new one.",
+              ],
+              [
+                "Person cards and month",
+                [
+                  "Today: each person has their own card with today's events and chores.",
+                  "Week → Month: move between months, tap a day.",
+                ],
+                "Each event is a bar in its person's colour; the day's list opens below.",
+              ],
+              [
+                "The + menu",
+                [
+                  "Tap + and try each: Event, Photo or PDF, Paste a message (copy a WhatsApp message first), Speak it, To-do.",
+                ],
+                "Each opens the right screen; Paste fills in the event to check.",
+              ],
+              [
+                "Scrolling and zoom",
+                ["Open a long screen (Capture, an event) and scroll it; tap into boxes."],
+                "Only the screen scrolls, the page behind stays still, and the iPhone never zooms in.",
+              ],
+              [
+                "Themes",
+                [
+                  "Tap 🎨 at the top and try each theme.",
+                  "Family → TV theme → pick one, wait 5 minutes.",
+                ],
+                "Everything stays readable in every theme; the TV switches without a reload.",
+              ],
+              [
+                "TV detail",
+                ["On the TV, look at Today and Week (press 3)."],
+                "Each event shows where it is and when it ends; readable from the sofa.",
+              ],
+            ],
+          },
+        ];
+        const KEY = "openbaya-tests-v1";
+        let done = {};
+        try {
+          done = JSON.parse(localStorage.getItem(KEY) || "{}");
+        } catch (e) {}
+        const save = () => {
+          try {
+            localStorage.setItem(KEY, JSON.stringify(done));
+          } catch (e) {}
+        };
+        const esc = (s) =>
+          s.replace(
+            /[&<>"']/g,
+            (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" })[c],
+          );
+        const list = document.getElementById("list");
+        document.getElementById("nav").innerHTML = S.map(
+          (s) => `<a href="#${s.id}">${esc(s.t)}</a>`,
+        ).join("");
+        list.innerHTML = S.map(
+          (s) =>
+            `<section id="${s.id}"><h2>${esc(s.t)}</h2><div class="sec-meta">${esc(s.m)} <span data-sec="${s.id}"></span></div>${s.c
+              .map((c, i) => {
+                const k = s.id + "-" + i;
+                return `<div class="case" data-k="${k}"><label><input type="checkbox" data-k="${k}">${esc(c[0])}</label><ol>${c[1].map((x) => `<li>${esc(x)}</li>`).join("")}</ol><p class="exp"><b>Expect:</b> ${esc(c[2])}</p></div>`;
+              })
+              .join("")}</section>`,
+        ).join("");
+        function paint() {
+          let n = 0,
+            t = 0;
+          for (const s of S) {
+            let a = 0;
+            s.c.forEach((c, i) => {
+              const k = s.id + "-" + i;
+              if (done[k]) a++;
+            });
+            n += a;
+            t += s.c.length;
+            document.querySelector(`[data-sec="${s.id}"]`).textContent =
+              `${a} of ${s.c.length} done`;
+          }
+          document.getElementById("count").textContent = `${n}/${t}`;
+          document.getElementById("fill").style.width = (t ? (100 * n) / t : 0) + "%";
+          for (const b of list.querySelectorAll("input")) {
+            b.checked = !!done[b.dataset.k];
+            b.closest(".case").classList.toggle("done", b.checked);
+          }
+        }
+        list.addEventListener("change", (e) => {
+          const k = e.target.dataset.k;
+          if (!k) return;
+          if (e.target.checked) done[k] = 1;
+          else delete done[k];
+          save();
+          paint();
+        });
+        document.getElementById("reset").addEventListener("click", () => {
+          done = {};
+          save();
+          paint();
+        });
+        paint();
+      }
+    </script>
+  </body>
+</html>

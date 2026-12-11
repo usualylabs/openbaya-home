@@ -1,0 +1,13 @@
+node_modules/
+.wrangler/
+.dev.vars
+dist/
+*.log
+
+hub/public/vendor/pdf/
+hub/public/vendor/ocr/
+
+# Keys printed by npm run setup
+openbaya-keys.txt
+hub/.setup-secrets.json
+.claude/

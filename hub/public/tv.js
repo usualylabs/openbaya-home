@@ -1,0 +1,447 @@
+// TV mode (M7, #20-#23, #83): the family's day on the LG TV, driven by the remote.
+// Plain ES2017 (no ?. or ??): older webOS browsers are Chromium 68.
+(function () {
+  "use strict";
+  var TOKEN_KEY = "openbaya.token";
+  var REFRESH_MS = 5 * 60 * 1000;
+  // Remote keys: arrows, OK (Enter), and Back (461 on LG webOS; Escape/Backspace in browsers).
+  var KEY = { left: 37, up: 38, right: 39, down: 40, ok: 13, back: 461, esc: 27, bksp: 8 };
+  var VIEWS = [
+    { id: "today", label: "Today" },
+    { id: "tomorrow", label: "Tomorrow" },
+    { id: "week", label: "Week" },
+    { id: "coming", label: "Coming up" },
+  ];
+  var tz = undefined;
+  var twelve = true;
+  var people = {};
+  function hm(d) {
+    return fmt(
+      {
+        hour: twelve ? "numeric" : "2-digit",
+        minute: "2-digit",
+        hourCycle: twelve ? "h12" : "h23",
+      },
+      d,
+    ).replace(/\s?([ap])\.?m\.?$/i, function (_, x) {
+      return " " + x.toLowerCase() + "m";
+    });
+  }
+  var view = new Date().getHours() >= 17 ? "tomorrow" : "today";
+  var lastLoaded = 0;
+
+  var $ = function (id) {
+    return document.getElementById(id);
+  };
+  function named(e) {
+    return e.turns != null ? e.title + " (turns " + e.turns + ")" : e.title;
+  }
+
+  function esc(s) {
+    return String(s == null ? "" : s).replace(/[&<>"']/g, function (c) {
+      return { "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c];
+    });
+  }
+  function token() {
+    try {
+      return localStorage.getItem(TOKEN_KEY);
+    } catch (e) {
+      return null;
+    }
+  }
+
+  function api(method, path, body) {
+    var headers = {};
+    if (token()) headers.authorization = "Bearer " + token();
+    if (body !== undefined) headers["content-type"] = "application/json";
+    return fetch("/api/v0/" + path, {
+      method: method,
+      headers: headers,
+      body: body === undefined ? undefined : JSON.stringify(body),
+    }).then(function (res) {
+      if (res.status === 401 && token()) {
+        localStorage.removeItem(TOKEN_KEY);
+        location.reload();
+      }
+      return res
+        .json()
+        .catch(function () {
+          return null;
+        })
+        .then(function (data) {
+          return { status: res.status, ok: res.ok, data: data };
+        });
+    });
+  }
+
+  // ---- Clock ----
+  function fmt(opts, d) {
+    var o = {};
+    for (var k in opts) o[k] = opts[k];
+    if (tz) o.timeZone = tz;
+    return new Intl.DateTimeFormat("en-GB", o).format(d || new Date());
+  }
+  function tick() {
+    $("clock").innerHTML = esc(hm()).replace(/ ([ap]m)$/, " <small>$1</small>");
+    $("date").textContent = fmt({ weekday: "long", day: "numeric", month: "long" });
+  }
+  function timeOf(iso) {
+    return hm(new Date(iso));
+  }
+  function dayName(date, style) {
+    return new Intl.DateTimeFormat("en-GB", {
+      weekday: style || "short",
+      day: "numeric",
+      timeZone: "UTC",
+    }).format(new Date(date + "T00:00:00Z"));
+  }
+
+  // ---- Pairing (#23): code on the TV, confirmed on a phone ----
+  var pairTimer = null;
+
+  function keepPeople(list) {
+    people = {};
+    (list || []).forEach(function (p) {
+      people[p.id] = p.display_name;
+    });
+  }
+
+  /** Who an event is for: "Alex", or "Alex & Sam" when it is for several. */
+  function forText(e) {
+    var ids = e.for_ids && e.for_ids.length ? e.for_ids : e.owner ? [e.owner.id] : [];
+    var names = ids
+      .map(function (id) {
+        return people[id] || (e.owner && e.owner.id === id ? e.owner.display_name : "");
+      })
+      .filter(Boolean);
+    if (names.length < 2) return names[0] || "";
+    return names.slice(0, -1).join(", ") + " & " + names[names.length - 1];
+  }
+  function showPairing() {
+    $("views").innerHTML = "";
+    api("POST", "pair/tv").then(function (r) {
+      if (!r.ok) {
+        $("main").innerHTML =
+          '<div class="pair"><p>Couldn\'t reach the hub. Trying again…</p></div>';
+        pairTimer = setTimeout(showPairing, 30000);
+        return;
+      }
+      var p = r.data;
+      $("main").innerHTML =
+        '<div class="pair"><h1>Add this TV to your family</h1>' +
+        "<p>On a phone with OpenBaya: Family, then Add a TV, and enter</p>" +
+        '<div class="code">' +
+        esc(p.code) +
+        "</div>" +
+        "<p>The code changes every 10 minutes.</p></div>";
+      var poll = function () {
+        api("POST", "pair/tv/poll", { id: p.id, secret: p.secret }).then(
+          function (res) {
+            if (res.status === 200 && res.data && res.data.token) {
+              localStorage.setItem(TOKEN_KEY, res.data.token);
+              start();
+            } else if (res.status === 202) pairTimer = setTimeout(poll, 3000);
+            else showPairing(); // expired or gone: show a fresh code
+          },
+          function () {
+            pairTimer = setTimeout(poll, 10000);
+          },
+        );
+      };
+      pairTimer = setTimeout(poll, 3000);
+    });
+  }
+
+  // ---- Views ----
+  function eventRow(e) {
+    var colour = e.owner ? e.owner.colour : "#556";
+    return (
+      '<li><span class="time">' +
+      (e.all_day ? "All day" : esc(timeOf(e.starts_at))) +
+      "</span>" +
+      '<span class="dot" style="background:' +
+      esc(colour) +
+      '"></span>' +
+      '<span class="what">' +
+      esc(named(e)) +
+      details(e) +
+      "</span>" +
+      (forText(e) ? '<span class="who">' + esc(forText(e)) + "</span>" : "") +
+      "</li>"
+    );
+  }
+  // The second line under an event: where, until when, and the first line of its notes.
+  function details(e) {
+    var bits = [];
+    if (e.location) bits.push("📍 " + esc(e.location));
+    if (!e.all_day && e.ends_at) bits.push("until " + esc(timeOf(e.ends_at)));
+    var note = (e.notes || "").split("\n")[0];
+    if (note) bits.push(esc(note.length > 60 ? note.slice(0, 57) + "…" : note));
+    return bits.length ? '<span class="sub">' + bits.join(" · ") + "</span>" : "";
+  }
+  function choreRow(c) {
+    var colour = c.assignee ? c.assignee.colour : "#556";
+    return (
+      '<li><span class="dot" style="background:' +
+      esc(colour) +
+      '"></span>' +
+      '<span class="what">' +
+      esc(c.title) +
+      "</span>" +
+      (c.assignee ? '<span class="who">' + esc(c.assignee.display_name) + "</span>" : "") +
+      "</li>"
+    );
+  }
+  var SLOTS = { breakfast: "Breakfast", lunch: "Lunch", dinner: "Dinner", snack: "Snacks" };
+  function mealRow(m) {
+    return (
+      '<li><span class="time">' +
+      esc(SLOTS[m.slot] || m.slot) +
+      '</span><span class="what">' +
+      esc(m.dish) +
+      "</span></li>"
+    );
+  }
+  function list(title, items, row, empty) {
+    return (
+      "<h2>" +
+      esc(title) +
+      "</h2>" +
+      (items.length
+        ? "<ul>" + items.map(row).join("") + "</ul>"
+        : '<p class="empty">' + esc(empty) + "</p>")
+    );
+  }
+
+  function briefView(kind) {
+    return api("GET", "brief/" + kind).then(function (r) {
+      var b = r.data;
+      var bins = b.events.filter(function (e) {
+        return e.kind === "bin";
+      });
+      var events = b.events.filter(function (e) {
+        return e.kind !== "bin";
+      });
+      var when = kind === "morning" ? "today" : "tomorrow";
+      return (
+        '<div class="col wide">' +
+        list(
+          kind === "morning" ? "Today" : "Tomorrow, " + dayName(b.date, "long"),
+          events,
+          eventRow,
+          "Nothing in the calendar " + when + ".",
+        ) +
+        "</div>" +
+        '<div class="col">' +
+        (bins.length ? list("Bins", bins, eventRow, "") : "") +
+        list("Meals", b.meals, mealRow, "No meals planned.") +
+        list("Chores", b.chores.slice(0, 6), choreRow, "No chores due.") +
+        "</div>"
+      );
+    });
+  }
+
+  function weekView() {
+    return api("GET", "agenda?days=7").then(function (r) {
+      var days = r.data.days;
+      return (
+        '<div class="days">' +
+        days
+          .map(function (d, i) {
+            var dinner = d.meals.filter(function (m) {
+              return m.slot === "dinner";
+            })[0];
+            return (
+              '<div class="day' +
+              (i === 0 ? " today" : "") +
+              '"><h3>' +
+              esc(i === 0 ? "Today" : dayName(d.date)) +
+              "</h3>" +
+              (d.events.length
+                ? d.events
+                    .slice(0, 6)
+                    .map(function (e) {
+                      return (
+                        '<p style="border-left-color:' +
+                        esc(e.owner ? e.owner.colour : "transparent") +
+                        '">' +
+                        (e.all_day ? "" : "<small>" + esc(timeOf(e.starts_at)) + "</small>") +
+                        esc(named(e)) +
+                        (e.location ? '<small class="where">' + esc(e.location) + "</small>" : "") +
+                        "</p>"
+                      );
+                    })
+                    .join("")
+                : '<p class="empty">Free</p>') +
+              (dinner ? "<p><small>Dinner</small>" + esc(dinner.dish) + "</p>" : "") +
+              "</div>"
+            );
+          })
+          .join("") +
+        "</div>"
+      );
+    });
+  }
+
+  function comingView() {
+    return api("GET", "coming-up").then(function (r) {
+      var items = r.data.items.slice(0, 10);
+      return (
+        '<div class="col wide">' +
+        list(
+          "Coming up",
+          items,
+          function (it) {
+            return (
+              '<li><span class="time">' +
+              esc(it.days === 1 ? "Tomorrow" : "In " + it.days + " days") +
+              "</span>" +
+              '<span class="what">' +
+              esc(named(it.event)) +
+              "</span>" +
+              (it.prep.total
+                ? '<span class="who">' + it.prep.done + "/" + it.prep.total + " ready</span>"
+                : "") +
+              "</li>"
+            );
+          },
+          "Nothing coming up.",
+        ) +
+        "</div>"
+      );
+    });
+  }
+
+  function load() {
+    var work =
+      view === "today"
+        ? briefView("morning")
+        : view === "tomorrow"
+          ? briefView("evening")
+          : view === "week"
+            ? weekView()
+            : comingView();
+    return work.then(
+      function (html) {
+        $("main").innerHTML = html;
+        lastLoaded = Date.now();
+      },
+      function () {
+        // Keep what's on screen; say it may be out of date.
+        if (!$("main").querySelector(".stale"))
+          $("main").insertAdjacentHTML(
+            "beforeend",
+            '<p class="stale">Offline: showing the last update</p>',
+          );
+      },
+    );
+  }
+
+  function drawViews() {
+    $("views").innerHTML =
+      VIEWS.map(function (v) {
+        return (
+          '<button data-view="' +
+          v.id +
+          '" aria-current="' +
+          (v.id === view) +
+          '"><span class="num">' +
+          (VIEWS.indexOf(v) + 1) +
+          "</span> " +
+          v.label +
+          "</button>"
+        );
+      }).join("") + '<button data-refresh="1"><span class="num">0</span> Refresh</button>';
+  }
+  function go(id, focus) {
+    view = id;
+    drawViews();
+    if (focus !== false) {
+      var b = document.querySelector('[data-view="' + id + '"]');
+      if (b) b.focus();
+    }
+    load();
+  }
+
+  function start() {
+    if (pairTimer) clearTimeout(pairTimer);
+    api("GET", "household").then(function (r) {
+      if (r.ok && r.data && r.data.timezone) tz = r.data.timezone;
+      if (r.ok && r.data) twelve = r.data.clock !== "24h";
+      if (r.ok && r.data) keepPeople(r.data.people);
+      if (r.ok && r.data && r.data.tv_theme)
+        document.documentElement.setAttribute("data-theme", r.data.tv_theme);
+      tick();
+      go(view);
+    });
+  }
+
+  // ---- Remote ----
+  var showKeys = /[?&]keys\b/.test(location.search);
+  document.addEventListener("keydown", function (ev) {
+    if (showKeys) {
+      var k = $("keys");
+      k.hidden = false;
+      k.textContent = "key " + ev.keyCode + (ev.key ? " (" + ev.key + ")" : "");
+    }
+    if (!token()) return;
+    var i = VIEWS.map(function (v) {
+      return v.id;
+    }).indexOf(view);
+    // Number buttons: the LG browser keeps the arrows, OK and Back for itself, but passes
+    // numbers through, so 1 to 4 pick a view (#82). Top row and number pad both work.
+    var n =
+      ev.keyCode >= 49 && ev.keyCode <= 57
+        ? ev.keyCode - 48
+        : ev.keyCode >= 97 && ev.keyCode <= 105
+          ? ev.keyCode - 96
+          : 0;
+    if (ev.keyCode === 48 || ev.keyCode === 96) location.reload();
+    else if (n && n <= VIEWS.length) go(VIEWS[n - 1].id);
+    else if (ev.keyCode === KEY.right) go(VIEWS[(i + 1) % VIEWS.length].id);
+    else if (ev.keyCode === KEY.left) go(VIEWS[(i + VIEWS.length - 1) % VIEWS.length].id);
+    else if (
+      ev.keyCode === KEY.ok &&
+      document.activeElement &&
+      document.activeElement.dataset.refresh
+    )
+      location.reload();
+    else if (ev.keyCode === KEY.ok && document.activeElement && document.activeElement.dataset.view)
+      go(document.activeElement.dataset.view);
+    else if (ev.keyCode === KEY.back || ev.keyCode === KEY.esc || ev.keyCode === KEY.bksp) {
+      // Back goes home to Today; on Today the TV's own Back handling takes over.
+      if (view !== "today") {
+        ev.preventDefault();
+        go("today");
+      }
+    } else return;
+    if (ev.keyCode !== KEY.back) ev.preventDefault();
+  });
+  $("views").addEventListener("click", function (ev) {
+    var b = ev.target && ev.target.closest ? ev.target.closest("button") : ev.target;
+    if (b && b.dataset && b.dataset.refresh) return location.reload();
+    var v = b && b.dataset && b.dataset.view;
+    if (v) go(v);
+  });
+
+  // Auto-refresh: data every 5 minutes, clock every 20 seconds, and after the TV wakes.
+  setInterval(tick, 20000);
+  setInterval(function () {
+    if (!token()) return;
+    load();
+    // Pick up settings changed on a phone: theme, 12/24-hour clock.
+    api("GET", "household").then(function (r) {
+      if (!r.ok || !r.data) return;
+      twelve = r.data.clock !== "24h";
+      keepPeople(r.data.people);
+      if (r.data.tv_theme) document.documentElement.setAttribute("data-theme", r.data.tv_theme);
+    });
+  }, REFRESH_MS);
+  document.addEventListener("visibilitychange", function () {
+    if (!document.hidden && token() && Date.now() - lastLoaded > 60000) load();
+  });
+
+  tick();
+  if (token()) start();
+  else showPairing();
+})();

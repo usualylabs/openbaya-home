@@ -1,0 +1,3 @@
+hub/public/vendor/
+# Local tool settings, not part of the repo.
+.claude/

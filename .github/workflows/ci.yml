@@ -1,0 +1,42 @@
+name: CI
+on:
+  pull_request:
+  push:
+    branches: [main]
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - run: npm install
+      - run: npm run typecheck
+      - run: npm test
+      - name: Capture parser bundle is up to date
+        run: npm run build:capture -w hub && git diff --exit-code hub/public/vendor
+      - name: Migrations apply to a local D1
+        run: npm run db:migrate:local -w hub
+      - name: Worker bundles
+        run: npx wrangler deploy --dry-run
+        working-directory: hub
+      - name: Mock server answers from the contract
+        run: |
+          npm run mock > mock.log 2>&1 &
+          for n in $(seq 30); do curl -sf localhost:4010/health && break; sleep 1; done
+          for p in household agenda brief/morning chores push/vapid-key; do
+            curl -sfS -H 'authorization: Bearer mock' "localhost:4010/api/v0/$p" || { cat mock.log; exit 1; }
+            echo
+          done
+      - name: Worker serves the phone app
+        working-directory: hub
+        run: |
+          npx wrangler dev --port 8787 > dev.log 2>&1 &
+          for n in $(seq 30); do curl -sf localhost:8787/health && break; sleep 1; done
+          curl -sfS localhost:8787/health | grep '"db":"ok"' || { cat dev.log; exit 1; }
+          curl -sfS localhost:8787/ | grep -q '<title>OpenBaya</title>' || { cat dev.log; exit 1; }
+          for f in app.js app.css sw.js manifest.webmanifest icon-192.png; do
+            curl -sfS -o /dev/null "localhost:8787/$f" || { cat dev.log; exit 1; }
+          done
+          curl -sfS localhost:8787/api/v0/status | grep -q '"set_up":false' || { cat dev.log; exit 1; }

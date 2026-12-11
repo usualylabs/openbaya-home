@@ -1,0 +1,82 @@
+<!doctype html>
+<html lang="en-GB">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
+    <meta name="theme-color" content="#0b1426" />
+    <title>Capturing on iPhone · OpenBaya</title>
+    <link rel="icon" href="/icon-192.png" />
+    <link rel="stylesheet" href="/app.css" />
+  </head>
+  <body>
+    <main class="page">
+      <p><a href="/">← Back to OpenBaya</a></p>
+      <h1>Capturing on iPhone</h1>
+      <p class="sub">
+        iPhone doesn't let home screen apps appear in the Share menu, so OpenBaya can't be picked
+        there directly. These are the quickest ways round it.
+      </p>
+
+      <h2>Copy and paste</h2>
+      <ol>
+        <li>
+          In WhatsApp, Messages or Mail, press and hold the message, then tap <strong>Copy</strong>.
+        </li>
+        <li>Open OpenBaya and tap <strong>Paste a message or letter</strong>.</li>
+        <li>Tap <strong>Paste</strong> (top right of the box), then <strong>Read it</strong>.</li>
+      </ol>
+
+      <h2>Letters and screenshots</h2>
+      <p>
+        Tap <strong>Photo or PDF of a letter</strong> and take a picture, or pick a screenshot or a
+        PDF from Files. It's read on the phone.
+      </p>
+
+      <h2>Add OpenBaya to the Share menu (Shortcut)</h2>
+      <p>
+        A shortcut called <strong>Add to OpenBaya</strong> puts OpenBaya in the Share menu of
+        Photos, Mail, Safari, Files and WhatsApp. It sends what you share to your OpenBaya hub, and
+        OpenBaya opens it the next time you open the app. Set it up once per iPhone:
+      </p>
+      <ol>
+        <li>
+          In OpenBaya, go to <strong>Family</strong> → <strong>+ iPhone Share menu</strong> and tap
+          <strong>Copy link</strong>. The link can only send to OpenBaya, and only your phone picks
+          up what it sends.
+        </li>
+        <li>Open the <strong>Shortcuts</strong> app and tap <strong>+</strong>.</li>
+        <li>
+          Name it <strong>Add to OpenBaya</strong>. Tap the <strong>ⓘ</strong> button, turn on
+          <strong>Show in Share Sheet</strong>, and set it to receive <strong>Text</strong>,
+          <strong>Images</strong>, <strong>PDFs</strong> and <strong>Files</strong>.
+        </li>
+        <li>
+          Add the action <strong>Get Contents of URL</strong> and paste the link as the URL. Tap the
+          arrow to show more: <strong>Method</strong> POST, <strong>Request Body</strong> Form. Tap
+          <strong>Add new field</strong> → <strong>File</strong>, call it <code>file</code>, and set
+          it to <strong>Shortcut Input</strong>.
+        </li>
+        <li>
+          Add the action <strong>Show Notification</strong> and set its text to
+          <strong>Contents of URL</strong>. Tap <strong>Done</strong>.
+        </li>
+      </ol>
+      <p>To use it:</p>
+      <ul>
+        <li>
+          <strong>A photo, PDF or email:</strong> tap Share, then <strong>Add to OpenBaya</strong>.
+        </li>
+        <li>
+          <strong>A WhatsApp message:</strong> press and hold it, tap <strong>More</strong>, then
+          the Share button at the bottom right, then <strong>Add to OpenBaya</strong>.
+        </li>
+        <li>Then open OpenBaya. What you shared opens on the capture screen, ready to check.</li>
+      </ul>
+      <p class="sub">
+        Shared things wait on your hub for at most an hour, and are deleted as soon as your phone
+        picks them up. Make a new link in OpenBaya at any time; the old one stops working.
+      </p>
+      <p class="sub"><a href="/privacy.html">What capture reads, and where</a></p>
+    </main>
+  </body>
+</html>

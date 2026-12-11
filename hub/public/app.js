@@ -1,0 +1,5015 @@
+// OpenBaya phone app. Plain ES module, no build step. Talks to /api/v0 on the same origin.
+// All text from the API is inserted with textContent (calendar feeds are untrusted).
+
+const TOKEN_KEY = "openbaya.token";
+const app = document.getElementById("app");
+
+// Theme picker at the top: saved on this device.
+const themeSelect = document.getElementById("theme");
+if (themeSelect) {
+  themeSelect.value = document.documentElement.dataset.theme || "forest";
+  document.getElementById("refresh")?.addEventListener("click", hardRefresh);
+  themeSelect.addEventListener("change", () => {
+    document.documentElement.dataset.theme = themeSelect.value;
+    localStorage.setItem("openbaya.theme", themeSelect.value);
+    document
+      .querySelector('meta[name="theme-color"]')
+      ?.setAttribute(
+        "content",
+        getComputedStyle(document.documentElement).getPropertyValue("--bg2").trim(),
+      );
+  });
+}
+const tabs = document.getElementById("tabs");
+const sheet = document.getElementById("sheet");
+const sheetBody = sheet.querySelector(".sheet-body");
+const toastEl = document.getElementById("toast");
+
+const state = { tab: "today", household: null, me: null, refreshTimer: 0 };
+
+// ---------- DOM helper ----------
+
+/** h("div.item", {onclick}, child, "text") */
+function h(tag, attrs, ...children) {
+  const [name, ...classes] = tag.split(".");
+  const el = document.createElement(name || "div");
+  if (classes.length) el.className = classes.join(" ");
+  if (attrs && (typeof attrs !== "object" || attrs instanceof Node || Array.isArray(attrs))) {
+    children.unshift(attrs);
+    attrs = null;
+  }
+  for (const [k, v] of Object.entries(attrs || {})) {
+    if (v === undefined || v === null || v === false) continue;
+    if (k.startsWith("on")) el.addEventListener(k.slice(2), v);
+    else if (k === "style" && typeof v === "object") Object.assign(el.style, v);
+    else if (v === true) el.setAttribute(k, "");
+    else el.setAttribute(k, String(v));
+  }
+  for (const c of children.flat(Infinity)) {
+    if (c === null || c === undefined || c === false) continue;
+    el.append(c instanceof Node ? c : document.createTextNode(String(c)));
+  }
+  return el;
+}
+
+/** Attributes that make a row act as a button for mouse, keyboard and screen readers. */
+function tappable(fn, label) {
+  return {
+    role: "button",
+    tabindex: 0,
+    "aria-label": label,
+    style: { cursor: "pointer" },
+    onclick: fn,
+    onkeydown: (ev) => {
+      if (ev.key === "Enter" || ev.key === " ") {
+        ev.preventDefault();
+        fn(ev);
+      }
+    },
+  };
+}
+
+function render(...nodes) {
+  app.replaceChildren(
+    ...nodes.flat(Infinity).filter((n) => n !== null && n !== undefined && n !== false),
+  );
+}
+
+function toast(message) {
+  toastEl.textContent = message;
+  toastEl.hidden = false;
+  clearTimeout(toast.timer);
+  toast.timer = setTimeout(() => (toastEl.hidden = true), 3000);
+}
+
+// ---------- API ----------
+
+const token = () => localStorage.getItem(TOKEN_KEY);
+
+async function api(method, path, body) {
+  const headers = {};
+  if (token()) headers.authorization = `Bearer ${token()}`;
+  if (body !== undefined) headers["content-type"] = "application/json";
+  const res = await fetch(`/api/v0/${path}`, {
+    method,
+    headers,
+    body: body === undefined ? undefined : JSON.stringify(body),
+  });
+  if (res.status === 401 && token()) {
+    localStorage.removeItem(TOKEN_KEY);
+    location.reload();
+    throw new Error("Signed out");
+  }
+  const data = res.status === 204 ? null : await res.json().catch(() => null);
+  if (!res.ok) throw new Error(friendlyError(data));
+  return data;
+}
+
+function friendlyError(data) {
+  const messages = {
+    bad_code: "That code is wrong or has expired. Ask for a new one.",
+    bad_setup_key: "That setup key doesn't match the one set on the hub.",
+    already_set_up: "This hub is already set up. Join with a code instead.",
+    setup_disabled: "Setup is switched off on the hub (SETUP_KEY isn't set).",
+    config_key_missing: "Calendars need the CONFIG_KEY secret set on the hub.",
+  };
+  if (!data) return "Couldn't reach the hub. Check your connection.";
+  return messages[data.error] || data.message || data.error || "Something went wrong.";
+}
+
+// ---------- Time (household timezone) ----------
+
+const tz = () => state.household?.timezone || "Europe/London";
+
+function localDate(instant = new Date()) {
+  return new Intl.DateTimeFormat("en-CA", {
+    timeZone: tz(),
+    year: "numeric",
+    month: "2-digit",
+    day: "2-digit",
+  }).format(typeof instant === "string" ? new Date(instant) : instant);
+}
+
+function addDays(date, n) {
+  const d = new Date(date + "T00:00:00Z");
+  d.setUTCDate(d.getUTCDate() + n);
+  return d.toISOString().slice(0, 10);
+}
+
+/** HH:MM (24-hour), for time inputs, which always take that form. */
+function clock24(instant) {
+  return new Intl.DateTimeFormat("en-GB", {
+    timeZone: tz(),
+    hour: "2-digit",
+    minute: "2-digit",
+    hourCycle: "h23",
+  }).format(new Date(instant));
+}
+
+/** A time of day, as 2:30 pm or 14:30 depending on the household's setting (12-hour by default). */
+function clock(instant) {
+  const twelve = state.household?.clock !== "24h";
+  return new Intl.DateTimeFormat("en-GB", {
+    timeZone: tz(),
+    hour: "numeric",
+    minute: "2-digit",
+    hourCycle: twelve ? "h12" : "h23",
+  })
+    .format(new Date(instant))
+    .replace(/\s?([ap])\.?m\.?$/i, (_, x) => ` ${x.toLowerCase()}m`);
+}
+
+/** An event's title, with the age for a birthday when we know the birth year. */
+function named(e) {
+  return e.turns != null ? `${e.title} (turns ${e.turns})` : e.title;
+}
+
+function dayLabel(date, style = "long") {
+  const today = localDate();
+  if (date === today) return "Today";
+  if (date === addDays(today, 1)) return "Tomorrow";
+  return new Intl.DateTimeFormat("en-GB", {
+    weekday: style,
+    day: "numeric",
+    month: style === "long" ? "long" : "short",
+    timeZone: "UTC",
+  }).format(new Date(date + "T00:00:00Z"));
+}
+
+function offsetMinutes(ms, zone) {
+  const parts = new Intl.DateTimeFormat("en-US", {
+    timeZone: zone,
+    hourCycle: "h23",
+    year: "numeric",
+    month: "numeric",
+    day: "numeric",
+    hour: "numeric",
+    minute: "numeric",
+    second: "numeric",
+  }).formatToParts(new Date(ms));
+  const get = (t) => Number(parts.find((p) => p.type === t).value);
+  const asUtc = Date.UTC(
+    get("year"),
+    get("month") - 1,
+    get("day"),
+    get("hour"),
+    get("minute"),
+    get("second"),
+  );
+  return Math.round((asUtc - Math.floor(ms / 1000) * 1000) / 60000);
+}
+
+/** "2026-12-05" + "08:15" in the household zone -> ISO UTC instant. */
+function zonedInstant(date, time) {
+  const [y, m, d] = date.split("-").map(Number);
+  const [hh, mm] = time.split(":").map(Number);
+  const guess = Date.UTC(y, m - 1, d, hh, mm);
+  let result = guess - offsetMinutes(guess, tz()) * 60000;
+  const second = guess - offsetMinutes(result, tz()) * 60000;
+  if (second !== result) result = second;
+  return new Date(result).toISOString();
+}
+
+// ---------- Shared bits ----------
+
+const peopleById = () => new Map((state.household?.people || []).map((p) => [p.id, p]));
+
+/** Who an event is for, by name: "Alex", "Alex & Sam", "Alex, Sam & Jo". */
+function forNames(e) {
+  const people = peopleById();
+  const names = (e.for_ids?.length ? e.for_ids : e.owner ? [e.owner.id] : [])
+    .map((id) => people.get(id)?.display_name)
+    .filter(Boolean);
+  return names.length > 1 ? `${names.slice(0, -1).join(", ")} & ${names.at(-1)}` : names[0];
+}
+
+function eventItem(e) {
+  const colour = e.owner?.colour || "var(--muted)";
+  const time = e.all_day ? "All day" : clock(e.starts_at);
+  const meta = [forNames(e), e.location, e.source !== "native" ? sourceLabel(e.source) : null]
+    .filter(Boolean)
+    .join(" · ");
+  return h(
+    "li.item",
+    e.editable
+      ? tappable(() => openEventSheet(e), `${time}, ${named(e)}${meta ? `, ${meta}` : ""}. Edit`)
+      : null,
+    h("span.bar", { style: { background: colour } }),
+    h("span.time", time),
+    h("div.main", h("div.title", named(e)), meta ? h("div.meta", meta) : null),
+  );
+}
+
+function sourceLabel(kind) {
+  return { google: "Google", caldav: "iCloud", ics: "Feed" }[kind] || kind;
+}
+
+function choreItem(c) {
+  const due =
+    c.due_on && c.due_on < localDate() ? `Overdue · ${dayLabel(c.due_on, "short")}` : null;
+  const repeat = c.recurrence ? repeatLabel(c.recurrence) : null;
+  const meta = [c.assignee?.display_name, due, repeat].filter(Boolean).join(" · ");
+  const tick = h(
+    "button.tick",
+    {
+      "aria-label": `Done: ${c.title}`,
+      onclick: async (ev) => {
+        ev.stopPropagation();
+        tick.disabled = true;
+        try {
+          // In a shop's view, an item for any shop counts as bought there (#73).
+          const at =
+            c.list === "shopping" && currentList() === "shopping" && localStorage.getItem(SHOP_KEY);
+          await api("POST", `chores/${c.id}/complete${at ? `?shop=${at}` : ""}`);
+          toast(c.recurrence ? "Done. See you next time." : "Done!");
+          refresh();
+        } catch (err) {
+          tick.disabled = false;
+          toast(err.message);
+        }
+      },
+    },
+    "✓",
+  );
+  return h(
+    "li.item",
+    tick,
+    h("div.main", h("div.title", c.title), meta ? h("div.meta", meta) : null),
+    h("span.dot", { style: { background: c.assignee?.colour || "transparent" } }),
+  );
+}
+
+function repeatLabel(rrule) {
+  const days = { MO: "Mon", TU: "Tue", WE: "Wed", TH: "Thu", FR: "Fri", SA: "Sat", SU: "Sun" };
+  const freq = /FREQ=(\w+)/.exec(rrule)?.[1];
+  const interval = Number(/INTERVAL=(\d+)/.exec(rrule)?.[1] || 1);
+  const byday = /BYDAY=([\w,]+)/
+    .exec(rrule)?.[1]
+    ?.split(",")
+    .map((d) => days[d.slice(-2)] || d)
+    .join(", ");
+  if (freq === "DAILY") return interval === 1 ? "Every day" : `Every ${interval} days`;
+  if (freq === "WEEKLY") return `${interval === 2 ? "Every other" : "Every"} ${byday || "week"}`;
+  if (freq === "MONTHLY") return "Every month";
+  if (freq === "YEARLY") return "Every year";
+  return "Repeats";
+}
+
+/** Gets the newest app straight away: no need to close and reopen it. */
+async function hardRefresh() {
+  toast("Refreshing…");
+  try {
+    const reg = await navigator.serviceWorker?.getRegistration();
+    await reg?.update();
+    if (window.caches) for (const k of await caches.keys()) await caches.delete(k);
+  } catch {
+    // Reload anyway.
+  }
+  location.reload();
+}
+
+// ---------- Screens: first run ----------
+
+async function boot() {
+  // The LG TV gets the 10-foot TV mode (M7); ?phone keeps the phone layout.
+  if (platform() === "webos" && !location.search.includes("phone")) return location.replace("/tv");
+  if ("serviceWorker" in navigator) navigator.serviceWorker.register("/sw.js").catch(() => {});
+  if (!token()) return showWelcome();
+  try {
+    await loadHousehold();
+  } catch (err) {
+    return render(
+      h("h1", "OpenBaya"),
+      h("p.error", err.message),
+      h("button.primary", { onclick: () => location.reload() }, "Try again"),
+    );
+  }
+  if (!state.me.person_id) return showWhoAreYou();
+  showApp();
+  const q = new URLSearchParams(location.search);
+  if (q.has("shared")) takeShared();
+  else if (q.has("capture")) {
+    history.replaceState(null, "", "/");
+    openCaptureSheet();
+  } else checkInbox();
+}
+
+async function loadHousehold() {
+  const data = await api("GET", "household");
+  state.household = data;
+  state.me = data.me;
+}
+
+async function showWelcome() {
+  tabs.hidden = true;
+  let status = { set_up: true, setup_enabled: false };
+  try {
+    status = await api("GET", "status");
+  } catch {
+    // offline: show join screen
+  }
+  const standalone = navigator.standalone || matchMedia("(display-mode: standalone)").matches;
+  const installHint = standalone
+    ? null
+    : h(
+        "p.card",
+        "Tip: add OpenBaya to your Home Screen first, so reminders can reach you. iPhone: Share, then Add to Home Screen. Android: menu, then Install app.",
+      );
+  render(
+    h("h1", "OpenBaya"),
+    h("p.sub", "Your family's day, on the devices you already own."),
+    installHint,
+    status.set_up
+      ? joinForm()
+      : status.setup_enabled
+        ? setupForm()
+        : h(
+            "p",
+            "This hub isn't set up yet, and setup is switched off. Set the SETUP_KEY secret on the hub, then reload.",
+          ),
+  );
+}
+
+function platform() {
+  const ua = navigator.userAgent;
+  if (/iPhone|iPad|iPod/.test(ua)) return "ios";
+  if (/Android/.test(ua)) return "android";
+  if (/Web0S|webOS/.test(ua)) return "webos";
+  return "other";
+}
+
+function defaultDeviceName() {
+  return { ios: "iPhone", android: "Android phone", webos: "LG TV", other: "Browser" }[platform()];
+}
+
+function joinForm() {
+  const code = h("input", {
+    inputmode: "numeric",
+    autocomplete: "one-time-code",
+    maxlength: 6,
+    pattern: "[0-9]{6}",
+    placeholder: "123456",
+    required: true,
+    id: "code",
+  });
+  const name = h("input", {
+    value: defaultDeviceName(),
+    maxlength: 60,
+    required: true,
+    id: "dname",
+  });
+  const err = h("p.error");
+  const form = h(
+    "form",
+    {
+      onsubmit: async (ev) => {
+        ev.preventDefault();
+        err.textContent = "";
+        try {
+          const res = await api("POST", "pair", {
+            code: code.value.trim(),
+            device: { kind: "phone", platform: platform(), name: name.value },
+          });
+          localStorage.setItem(TOKEN_KEY, res.token);
+          boot();
+        } catch (e) {
+          err.textContent = e.message;
+        }
+      },
+    },
+    h("h2", "Join your family"),
+    h(
+      "p",
+      "On a phone that's already set up, open Family and tap Add a device. Enter the 6-digit code here.",
+    ),
+    h("label", { for: "code" }, "Code"),
+    code,
+    h("label", { for: "dname" }, "Name this device"),
+    name,
+    err,
+    h("button.primary", { type: "submit" }, "Join"),
+  );
+  return form;
+}
+
+function setupForm() {
+  const key = h("input", { type: "password", autocomplete: "off", required: true, id: "skey" });
+  const home = h("input", { value: "Home", maxlength: 60, required: true, id: "hname" });
+  const peopleBox = h("div");
+  const addRow = (name = "", child = false) => {
+    const input = h("input", { value: name, placeholder: "Name", maxlength: 40 });
+    const kid = h("input", { type: "checkbox", checked: child });
+    const row = h(
+      "div.row",
+      { style: { margin: "6px 0" } },
+      input,
+      h("label.check", { style: { flex: "0 0 auto", margin: 0 } }, kid, "Child"),
+    );
+    row.read = () => ({ display_name: input.value.trim(), role: kid.checked ? "child" : "adult" });
+    peopleBox.append(row);
+    return input;
+  };
+  addRow();
+  addRow();
+  const err = h("p.error");
+  return h(
+    "form",
+    {
+      onsubmit: async (ev) => {
+        ev.preventDefault();
+        err.textContent = "";
+        const people = [...peopleBox.children].map((r) => r.read()).filter((p) => p.display_name);
+        if (!people.length) return (err.textContent = "Add at least one person.");
+        try {
+          const res = await api("POST", "setup", {
+            setup_key: key.value,
+            name: home.value,
+            people,
+            me: 0,
+            device: { kind: "phone", platform: platform(), name: defaultDeviceName() },
+          });
+          localStorage.setItem(TOKEN_KEY, res.token);
+          toast(`Welcome to ${res.household.name}!`);
+          boot();
+        } catch (e) {
+          err.textContent = e.message;
+        }
+      },
+    },
+    h("h2", "Set up your family"),
+    h(
+      "p",
+      "This is the first device, so it creates your household. You'll need the setup key you saved on the hub.",
+    ),
+    h("label", { for: "skey" }, "Setup key"),
+    key,
+    h("label", { for: "hname" }, "Household name"),
+    home,
+    h("label", "Who's in the family? You first."),
+    peopleBox,
+    h("button.link", { type: "button", onclick: () => addRow().focus() }, "+ Add another person"),
+    err,
+    h("button.primary", { type: "submit" }, "Create household"),
+  );
+}
+
+function showWhoAreYou() {
+  tabs.hidden = true;
+  render(
+    h("h1", "Whose phone is this?"),
+    h("p.sub", "Reminders for that person will come here."),
+    h(
+      "ul.list",
+      state.household.people.map((p) =>
+        h(
+          "li.item",
+          tappable(
+            async () => {
+              await api("PATCH", `devices/${state.me.device_id}`, { person_id: p.id });
+              await loadHousehold();
+              showApp();
+            },
+            `${p.display_name}, ${p.role === "child" ? "child" : "adult"}`,
+          ),
+          h("span.dot", { style: { background: p.colour } }),
+          h(
+            "div.main",
+            h("div.title", p.display_name),
+            h("div.meta", p.role === "child" ? "Child" : "Adult"),
+          ),
+        ),
+      ),
+    ),
+    h("button.link", { onclick: () => showApp() }, "Skip: this is a shared device"),
+  );
+}
+
+// ---------- Main app ----------
+
+function showApp() {
+  tabs.hidden = false;
+  const saved = location.hash.slice(1);
+  if (["today", "week", "chores", "family"].includes(saved)) state.tab = saved;
+  refresh();
+  clearInterval(state.refreshTimer);
+  state.refreshTimer = setInterval(
+    () => document.visibilityState === "visible" && !sheetOpen() && refresh(),
+    60_000,
+  );
+}
+
+tabs.addEventListener("click", (ev) => {
+  const button = ev.target.closest("button[data-tab]");
+  if (!button) return;
+  state.tab = button.dataset.tab;
+  history.replaceState(null, "", `#${state.tab}`);
+  window.scrollTo(0, 0);
+  refresh();
+});
+
+document.addEventListener("visibilitychange", () => {
+  if (document.visibilityState === "visible" && token() && !tabs.hidden && !sheetOpen()) {
+    refresh();
+    checkInbox();
+  }
+});
+
+async function refresh() {
+  for (const b of tabs.querySelectorAll("button")) {
+    b.toggleAttribute("aria-current", b.dataset.tab === state.tab);
+    if (b.dataset.tab === state.tab) b.setAttribute("aria-current", "page");
+  }
+  const screen = {
+    today: renderToday,
+    week: renderWeek,
+    chores: renderChores,
+    family: renderFamily,
+  }[state.tab];
+  try {
+    await screen();
+  } catch (err) {
+    if (err.message !== "Signed out")
+      render(h("p.error", err.message), h("button.primary", { onclick: refresh }, "Try again"));
+  }
+}
+
+/**
+ * The + button opens a menu of every way to add something: this page's own action first,
+ * then an event, a photo or PDF, a pasted message, speaking it, or a to-do.
+ */
+function fab(onclick, label) {
+  const actions = [
+    [label.replace(/^Add an? /, "").replace(/^./, (x) => x.toUpperCase()), "➕", onclick],
+    ...(label === "Add an event" ? [] : [["Event", "📅", () => openEventSheet()]]),
+    ["Photo or PDF", "📷", () => openCaptureSheet({}, { mode: "file" })],
+    ["Paste a message", "📋", () => openCaptureSheet({}, { mode: "paste" })],
+    ["Speak it", "🎤", () => openCaptureSheet({}, { mode: "speak" })],
+    ...(label === "Add a chore" ? [] : [["To-do", "✓", () => openChoreSheet()]]),
+  ].sort((a, b) => a[0].length - b[0].length); // shortest at the top, longest by the +
+  const wrap = h("div.speed-dial");
+  const toggle = (open) => {
+    wrap.classList.toggle("open", open);
+    main.setAttribute("aria-expanded", String(open));
+    main.textContent = open ? "×" : "+";
+  };
+  const main = h(
+    "button.fab",
+    {
+      type: "button",
+      "aria-label": "Add",
+      "aria-expanded": "false",
+      onclick: () => toggle(!wrap.classList.contains("open")),
+    },
+    "+",
+  );
+  wrap.append(
+    h("div.dial-scrim", { onclick: () => toggle(false) }),
+    h(
+      "div.dial-menu",
+      { role: "menu" },
+      actions.map(([text, icon, act]) =>
+        h(
+          "button.dial-item",
+          {
+            type: "button",
+            role: "menuitem",
+            onclick: () => {
+              toggle(false);
+              act();
+            },
+          },
+          h("span.dial-label", text),
+          h("span.dial-icon", { "aria-hidden": "true" }, icon),
+        ),
+      ),
+    ),
+    main,
+  );
+  return wrap;
+}
+
+async function renderToday() {
+  const [agenda, coming] = await Promise.all([
+    api("GET", `agenda?from=${localDate()}&days=1`),
+    api("GET", "coming-up").catch(() => ({ items: [] })),
+  ]);
+  const day = agenda.days[0];
+  const now = Date.now();
+  const greeting =
+    new Date().getHours() < 12
+      ? "Good morning"
+      : new Date().getHours() < 18
+        ? "Good afternoon"
+        : "Good evening";
+  const me = peopleById().get(state.me.person_id);
+
+  render(
+    h("h1", `${greeting}${me ? `, ${me.display_name}` : ""}`),
+    h(
+      "p.sub",
+      new Intl.DateTimeFormat("en-GB", {
+        weekday: "long",
+        day: "numeric",
+        month: "long",
+        timeZone: tz(),
+      }).format(new Date()),
+    ),
+    personCards(day, now),
+    h(
+      "div.cards",
+      card(
+        h("h2", "Calendar"),
+        kindFilter(),
+        shown(day.events).length
+          ? h("ul.list", shown(day.events).map(eventItem))
+          : h("p.empty", "Nothing in the calendar today."),
+      ),
+      card(mealsSection(day.meals)),
+      card(comingUpSection(coming.items)),
+      card(
+        h("h2", "Chores"),
+        day.chores.length
+          ? h("ul.list", day.chores.map(choreItem))
+          : h("p.empty", "No chores due. Nice."),
+      ),
+    ),
+    fab(() => openEventSheet(), "Add an event"),
+  );
+}
+
+/** A glass card around a section; nothing when the section is empty. */
+function card(...nodes) {
+  const kids = nodes.flat(Infinity).filter((n) => n !== null && n !== undefined && n !== false);
+  return kids.length ? h("section.card", ...kids) : null;
+}
+
+/** One card per person: what they're doing now, then their events and chores today. */
+function personCards(day, now) {
+  return h(
+    "div.person-cards",
+    state.household.people.map((p) => {
+      const events = day.events.filter((e) => (e.for_ids ?? [e.owner_id]).includes(p.id));
+      const chores = day.chores.filter((c) => c.assignee_id === p.id || c.assignee?.id === p.id);
+      const current = events.find(
+        (e) =>
+          !e.all_day &&
+          Date.parse(e.starts_at) <= now &&
+          (e.ends_at ? Date.parse(e.ends_at) : Date.parse(e.starts_at) + 3600e3) > now,
+      );
+      const rows = [
+        ...events.map((e) =>
+          h(
+            "li",
+            { onclick: () => e.editable && openEventSheet(e) },
+            h("span.time", e.all_day ? "All day" : clock(e.starts_at)),
+            h(
+              "div",
+              named(e),
+              e.location || e.ends_at
+                ? h(
+                    "small",
+                    [
+                      e.location && `📍 ${e.location}`,
+                      !e.all_day && e.ends_at && `until ${clock(e.ends_at)}`,
+                    ]
+                      .filter(Boolean)
+                      .join(" · "),
+                  )
+                : null,
+            ),
+          ),
+        ),
+        ...chores.map((c) => h("li", h("span.time", "To do"), h("div", c.title))),
+      ];
+      return h(
+        "article.person-card",
+        { style: { borderTopColor: p.colour } },
+        h(
+          "header",
+          h("span.avatar", { style: { background: p.colour } }, p.display_name.slice(0, 1)),
+          h("div", h("b", p.display_name), h("div.now", current ? `Now: ${current.title}` : "")),
+        ),
+        rows.length ? h("ul", rows) : h("p.free", "Nothing planned today."),
+      );
+    }),
+  );
+}
+async function renderWeek() {
+  const mode = localStorage.getItem("openbaya.weekmode") || "week";
+  const toggle = h(
+    "div.segmented",
+    { role: "group", "aria-label": "Week or month" },
+    ...[
+      ["week", "Week"],
+      ["month", "Month"],
+    ].map(([v, l]) =>
+      h(
+        "button",
+        {
+          type: "button",
+          "aria-pressed": String(mode === v),
+          onclick: () => {
+            localStorage.setItem("openbaya.weekmode", v);
+            refresh();
+          },
+        },
+        l,
+      ),
+    ),
+  );
+  if (mode === "month") return renderMonth(toggle);
+  const today = localDate();
+  const agenda = await api("GET", `agenda?from=${today}&days=7`);
+  render(
+    h("div.month-head", h("h1", "This week"), toggle),
+    kindFilter(),
+    h(
+      "div.cards",
+      agenda.days.map((d) =>
+        h(
+          `section.card.day${d.date === today ? ".today" : ""}`,
+          h("h2", dayLabel(d.date)),
+          mealsLine(d.meals),
+          shown(d.events).length || d.chores.length
+            ? h("ul.list", shown(d.events).map(eventItem), d.chores.map(choreItem))
+            : h("p.empty", "Free"),
+        ),
+      ),
+    ),
+    fab(() => openEventSheet(), "Add an event"),
+  );
+}
+
+let monthOffset = 0;
+let monthPicked = null;
+
+/** A month at a glance: each event a pill in its person's colour; tap a day for its list. */
+async function renderMonth(toggle) {
+  const today = localDate();
+  const [y, m] = today.split("-").map(Number);
+  const first = new Date(Date.UTC(y, m - 1 + monthOffset, 1));
+  const monthKey = first.toISOString().slice(0, 7);
+  // Start the grid on the Monday on or before the 1st; always six weeks.
+  const lead = (first.getUTCDay() + 6) % 7;
+  const start = addDays(first.toISOString().slice(0, 10), -lead);
+  const agenda = await api("GET", `agenda?from=${start}&days=42`);
+  const picked = monthPicked && monthPicked.startsWith(monthKey) ? monthPicked : null;
+  const title = new Intl.DateTimeFormat("en-GB", {
+    month: "long",
+    year: "numeric",
+    timeZone: "UTC",
+  }).format(first);
+  const move = (n) => {
+    monthOffset += n;
+    monthPicked = null;
+    refresh();
+  };
+  const cells = agenda.days.map((d) => {
+    const events = shown(d.events);
+    return h(
+      `button.cell${d.date.startsWith(monthKey) ? "" : ".other"}${d.date === today ? ".today" : ""}`,
+      {
+        type: "button",
+        "aria-pressed": String(d.date === picked),
+        "aria-label": `${dayLabel(d.date)}: ${events.length} events`,
+        onclick: () => {
+          monthPicked = d.date;
+          refresh();
+        },
+      },
+      h("span.num", String(Number(d.date.slice(8)))),
+      events
+        .slice(0, 3)
+        .map((e) =>
+          h("span.pill", { style: { background: e.owner?.colour || "#a7b5a8" } }, named(e)),
+        ),
+      events.length > 3 ? h("span.more", `+${events.length - 3}`) : null,
+    );
+  });
+  const day = picked && agenda.days.find((d) => d.date === picked);
+  render(
+    h("div.month-head", h("h1", "Calendar"), toggle),
+    card(
+      h(
+        "div.month-head",
+        h("button", { type: "button", onclick: () => move(-1), "aria-label": "Last month" }, "‹"),
+        h("h2", { style: { margin: "8px 0" } }, title),
+        h("button", { type: "button", onclick: () => move(1), "aria-label": "Next month" }, "›"),
+      ),
+      h(
+        "div.month",
+        ["Mon", "Tue", "Wed", "Thu", "Fri", "Sat", "Sun"].map((n) => h("span.dow", n)),
+        cells,
+      ),
+      h(
+        "div.legend",
+        state.household.people.map((p) => h("span", { style: `--c: ${p.colour}` }, p.display_name)),
+      ),
+    ),
+    day
+      ? card(
+          h("h2", dayLabel(day.date)),
+          shown(day.events).length
+            ? h("ul.list", shown(day.events).map(eventItem))
+            : h("p.empty", "Free"),
+        )
+      : null,
+    fab(() => openEventSheet(), "Add an event"),
+  );
+}
+// ---------- Plan ahead (M4) ----------
+
+/** Week ahead (#60) and how far ahead each kind shows in Coming up (#61). */
+function lookaheadItem(rule, save) {
+  const t = rule.trigger;
+  const leads = Object.entries(KIND_PLURALS).map(([kind, label]) =>
+    h(
+      "label.lead",
+      h("span", label),
+      h("input", {
+        type: "number",
+        min: 0,
+        max: 90,
+        inputmode: "numeric",
+        value: t.lead_days?.[kind] ?? 0,
+        "aria-label": `${label}: days ahead`,
+        onchange: (ev) => {
+          const n = Math.max(0, Math.min(90, Math.round(Number(ev.target.value) || 0)));
+          save({ lead_days: { [kind]: n } });
+        },
+      }),
+      h("span.sub", "days"),
+    ),
+  );
+  return h(
+    "li.item.lookahead",
+    h("input", {
+      type: "checkbox",
+      checked: rule.enabled,
+      "aria-label": `${rule.name} on`,
+      onchange: (ev) => save({ enabled: ev.target.checked }),
+    }),
+    h(
+      "div.main",
+      h("div.title", rule.name),
+      h("div.meta", "What's coming up next week, to everyone"),
+      h(
+        "span.rule-when",
+        h("input", {
+          type: "time",
+          value: t.time,
+          "aria-label": "Time",
+          onchange: (ev) => ev.target.value && save({ time: ev.target.value }),
+        }),
+        h(
+          "select",
+          {
+            "aria-label": "Which day",
+            onchange: (ev) => save({ days: ev.target.value.split(",") }),
+          },
+          [
+            ["fri", "Fridays"],
+            ["sat", "Saturdays"],
+            ["sun", "Sundays"],
+            ["fri,sat", "Fri and Sat"],
+          ].map(([v, label]) => h("option", { value: v, selected: t.days.join(",") === v }, label)),
+        ),
+      ),
+      h(
+        "details.leads",
+        h("summary", "How far ahead things show in Coming up"),
+        h("p.sub", "0 means only when it has prep still to do."),
+        h("div.lead-grid", leads),
+      ),
+    ),
+  );
+}
+
+const KIND_PLURALS = {
+  birthday: "Birthdays",
+  appointment: "Appointments",
+  school: "School",
+  social: "Social",
+  bin: "Bins",
+  observance: "Festivals",
+  renewal: "Renewals",
+  other: "Other",
+};
+const HIDDEN_KEY = "openbaya.hidden-kinds";
+
+/** Kinds hidden on this phone only (#65). */
+function hiddenKinds() {
+  try {
+    return new Set(JSON.parse(localStorage.getItem(HIDDEN_KEY) || "[]"));
+  } catch {
+    return new Set();
+  }
+}
+
+function shown(events) {
+  const hidden = hiddenKinds();
+  return events.filter((e) => !hidden.has(e.kind ?? "other"));
+}
+
+/** "Show" chips: tap a kind to hide it on this phone. */
+function kindFilter() {
+  const hidden = hiddenKinds();
+  // Meals are a layer of their own (#70), switched on and off with the kinds.
+  const chips = Object.entries({ ...KIND_PLURALS, meals: "Meals" }).map(([kind, label]) =>
+    h(
+      `button.chip${hidden.has(kind) ? ".off" : ""}`,
+      {
+        type: "button",
+        "aria-pressed": String(!hidden.has(kind)),
+        onclick: () => {
+          const now = hiddenKinds();
+          now.has(kind) ? now.delete(kind) : now.add(kind);
+          localStorage.setItem(HIDDEN_KEY, JSON.stringify([...now]));
+          refresh();
+        },
+      },
+      label,
+    ),
+  );
+  return h(
+    "details.kind-filter",
+    { open: hidden.size > 0 },
+    h("summary", hidden.size ? `Showing all but ${hidden.size}` : "Show or hide kinds"),
+    h("div.chips", chips),
+  );
+}
+
+/** Coming up (#66): events within their lead time, with prep progress. */
+function comingUpSection(items) {
+  const list = items.filter((i) => !hiddenKinds().has(i.event.kind ?? "other"));
+  if (!list.length) return null;
+  return [
+    h("h2", "Coming up"),
+    h(
+      "ul.list.coming",
+      list.map((i) =>
+        h(
+          "li.item",
+          {
+            role: "button",
+            tabIndex: 0,
+            onclick: () => openEventSheet(i.event),
+            onkeydown: (ev) => ev.key === "Enter" && openEventSheet(i.event),
+          },
+          h("span.when", dayLabel(i.date, "short")),
+          h(
+            "div.main",
+            h("div.title", i.event.title),
+            h(
+              "div.meta",
+              [
+                i.days === 1 ? "tomorrow" : `in ${i.days} days`,
+                i.prep.total ? `${i.prep.done} of ${i.prep.total} ready` : null,
+                i.event.notes,
+              ]
+                .filter(Boolean)
+                .join(" · "),
+            ),
+          ),
+        ),
+      ),
+    ),
+  ];
+}
+
+// ---------- Lists: chores, car park, shopping, thinking leaf (M2.5) ----------
+
+const LISTS = [
+  { id: "chores", label: "Chores" },
+  { id: "carpark", label: "Car park" },
+  { id: "shopping", label: "Shopping" },
+  { id: "stock", label: "Fridge & cupboard" },
+  { id: "thinking", label: "Thinking leaf" },
+  { id: "gifts", label: "Gifts" },
+];
+const LIST_KEY = "openbaya.list";
+
+function currentList() {
+  const saved = localStorage.getItem(LIST_KEY);
+  return LISTS.some((l) => l.id === saved) ? saved : "chores";
+}
+
+function deleteButton(c) {
+  return h(
+    "button.icon-btn",
+    {
+      "aria-label": `Delete ${c.title}`,
+      onclick: async (ev) => {
+        ev.stopPropagation();
+        if (!confirm(`Delete "${c.title}"?`)) return;
+        await api("DELETE", `chores/${c.id}`);
+        refresh();
+      },
+    },
+    "🗑",
+  );
+}
+
+/** A list row: tick, title, details; tap to edit. */
+function listRow(c) {
+  const li = choreItem(c);
+  const meta = [];
+  if (c.visibility === "private") meta.push("Just me");
+  if (c.due_on && c.due_on >= localDate()) meta.push(dayLabel(c.due_on, "short"));
+  if (c.event) meta.push(`for ${c.event.title}`);
+  if (c.last_bought)
+    meta.push(
+      `Last time: ${dayLabel(c.last_bought.on, "short")}${c.last_bought.shop ? ` at ${c.last_bought.shop}` : ""}`,
+    );
+  if (meta.length) {
+    const box = li.querySelector(".meta") || li.querySelector(".main").appendChild(h("div.meta"));
+    box.append(`${box.textContent ? " · " : ""}${meta.join(" · ")}`);
+  }
+  const main = li.querySelector(".main");
+  main.setAttribute("role", "button");
+  main.tabIndex = 0;
+  main.addEventListener("click", () => openItemSheet(c));
+  main.addEventListener("keydown", (ev) => ev.key === "Enter" && openItemSheet(c));
+  li.append(deleteButton(c));
+  return li;
+}
+
+/** One-line add box for the quick lists. */
+function quickAdd(list, extra = {}, hint) {
+  const input = h("input", {
+    maxlength: 120,
+    placeholder:
+      hint ??
+      {
+        carpark: "Park something…",
+        shopping: "Add an item…",
+        thinking: "An idea to weigh up…",
+      }[list],
+    "aria-label": "New item",
+  });
+  const privateBox = h("input", { type: "checkbox", id: "qa-private" });
+  const form = h(
+    "form.quick-add",
+    {
+      onsubmit: async (ev) => {
+        ev.preventDefault();
+        if (!input.value.trim()) return;
+        try {
+          await api("POST", "chores", {
+            title: input.value,
+            list,
+            visibility: list === "carpark" && privateBox.checked ? "private" : "family",
+            ...extra,
+          });
+          input.value = "";
+          await refresh();
+          document.querySelector(".quick-add input")?.focus();
+        } catch (err) {
+          toast(err.message);
+        }
+      },
+    },
+    h("div.row", input, h("button.primary", { type: "submit" }, "Add")),
+    list === "carpark" ? h("label.inline", privateBox, " Just me (only my phones see it)") : null,
+  );
+  return form;
+}
+
+/** Shares a list with the phone's share sheet (WhatsApp, Messages…), or opens WhatsApp. */
+async function shareList(title, items) {
+  const text = `${title}\n${items.map((c) => `• ${c.title}`).join("\n")}`;
+  if (navigator.share) {
+    try {
+      await navigator.share({ title, text });
+      return;
+    } catch (err) {
+      if (err.name === "AbortError") return;
+    }
+  }
+  window.open(`https://wa.me/?text=${encodeURIComponent(text)}`, "_blank", "noopener");
+}
+
+// ---------- Gifts received (M10) ----------
+
+/** Gifts the family has been given, so we remember to give something back. */
+async function renderGifts(tabsRow) {
+  const [gifts, ideas, budgets] = await Promise.all([
+    api("GET", "gifts"),
+    api("GET", "gift-ideas"),
+    api("GET", "gift-budgets"),
+  ]);
+  const people = peopleById();
+  const open = gifts.filter((g) => !g.given_back);
+  const done = gifts.filter((g) => g.given_back);
+  const item = (g) =>
+    h(
+      "li.item.tappable",
+      { onclick: () => openGiftSheet(g), role: "button", tabindex: 0 },
+      h("span", { "aria-hidden": "true" }, g.given_back ? "💝" : "🎁"),
+      h(
+        "div.main",
+        h("div.title", `${g.what} from ${g.from_name}`),
+        h(
+          "div.meta",
+          [
+            g.to_person_id
+              ? `to ${people.get(g.to_person_id)?.display_name ?? "?"}`
+              : "to the family",
+            g.occasion,
+            dayLabel(g.received_on, "short"),
+            g.given_back ? `we gave: ${g.given_back}` : null,
+            g.thanked_on || g.given_back ? null : "say thank you",
+          ]
+            .filter(Boolean)
+            .join(" · "),
+        ),
+      ),
+    );
+  render(
+    h("h1", "Lists"),
+    tabsRow,
+    h("p.sub", "Gifts we've been given, and ideas for the ones we give."),
+    card(
+      h("h2", "To give back"),
+      open.length ? h("ul.list", open.map(item)) : h("p.empty", "Nothing waiting. Lovely."),
+    ),
+    ideasCard(ideas, budgets),
+    done.length ? card(h("h2", "Given back"), h("ul.list", done.map(item))) : null,
+    fab(() => openGiftSheet(), "Add a gift"),
+  );
+}
+
+/** On a birthday: gifts from that person we haven't given back yet. Fills in when loaded. */
+function owedGifts(title) {
+  const name = /^(.+?)(?:'s|’s|s')?\s+birthday\b/i.exec(title.trim())?.[1]?.trim().toLowerCase();
+  const box = h("div");
+  if (!name) return box;
+  api("GET", "gifts?open=1")
+    .then((gifts) => {
+      const mine = gifts.filter((g) => {
+        const from = g.from_name.toLowerCase();
+        return from === name || from.startsWith(name + " ") || from.startsWith(name + "'s");
+      });
+      if (mine.length)
+        box.append(
+          h("label", "They gave you"),
+          h(
+            "ul.list",
+            mine.map((g) =>
+              h(
+                "li.item",
+                h("span", { "aria-hidden": "true" }, "🎁"),
+                h(
+                  "div.main",
+                  h("div.title", g.what),
+                  h(
+                    "div.meta",
+                    [g.occasion, dayLabel(g.received_on, "short")].filter(Boolean).join(" · "),
+                  ),
+                ),
+              ),
+            ),
+          ),
+          h("p.sub", "Time to give back the love. Mark it in Lists → Gifts once you have."),
+        );
+    })
+    .catch(() => {});
+  api("GET", `gift-ideas?for=${encodeURIComponent(name)}`)
+    .then((ideas) => {
+      const open = ideas.filter((i) => !i.done_on);
+      if (open.length) box.append(h("label", "Gift ideas"), h("ul.list", open.map(ideaItem)));
+    })
+    .catch(() => {});
+  return box;
+}
+
+/** One gift idea: tick it off once bought, tap to edit. */
+function ideaItem(i) {
+  return h(
+    "li.item",
+    h(
+      "button.icon-btn",
+      {
+        type: "button",
+        "aria-label": i.done_on ? `Not bought: ${i.idea}` : `Bought: ${i.idea}`,
+        onclick: async (ev) => {
+          ev.stopPropagation();
+          await api("PATCH", `gift-ideas/${i.id}`, { done: !i.done_on });
+          toast(i.done_on ? "Back on the ideas" : "Ticked off");
+          refresh();
+        },
+      },
+      i.done_on ? "☑" : "☐",
+    ),
+    h(
+      "div.main.tappable",
+      { role: "button", tabindex: 0, onclick: () => openIdeaSheet(i) },
+      h("div.title", i.idea),
+      h("div.meta", [money(i.price), i.notes].filter(Boolean).join(" · ")),
+    ),
+  );
+}
+
+const money = (n) => (n == null ? null : `£${Number(n) % 1 ? Number(n).toFixed(2) : n}`);
+
+/** Gift ideas, one group per person: their budget, and what the open ideas add up to. */
+function ideasCard(ideas, budgets = []) {
+  const budgetOf = new Map(budgets.map((b) => [b.name.toLowerCase(), b.amount]));
+  const groups = new Map();
+  for (const i of ideas) {
+    const key = i.for_name.trim().toLowerCase();
+    if (!groups.has(key)) groups.set(key, { name: i.for_name.trim(), items: [] });
+    groups.get(key).items.push(i);
+  }
+  const group = ({ name, items }) => {
+    const open = items.filter((i) => !i.done_on);
+    const done = items.filter((i) => i.done_on);
+    const budget = budgetOf.get(name.toLowerCase());
+    const spent = done.reduce((s, i) => s + (i.price ?? 0), 0);
+    const planned = open.reduce((s, i) => s + (i.price ?? 0), 0);
+    const parts = [
+      budget != null ? `budget ${money(budget)}` : null,
+      spent ? `bought ${money(spent)}` : null,
+      planned ? `ideas ${money(planned)}` : null,
+    ].filter(Boolean);
+    const over = budget != null && spent + planned > budget;
+    return h(
+      "div.idea-group",
+      h(
+        "div.row.idea-head",
+        h("strong", `For ${name}`),
+        h(
+          "button.link",
+          { type: "button", onclick: () => openBudgetSheet(name, budget) },
+          parts.length ? parts.join(" · ") : "Set a budget",
+        ),
+      ),
+      over ? h("p.sub.warn", `That's ${money(spent + planned - budget)} over budget.`) : null,
+      open.length ? h("ul.list", open.map(ideaItem)) : null,
+      done.length
+        ? h("details", h("summary", `Bought (${done.length})`), h("ul.list", done.map(ideaItem)))
+        : null,
+    );
+  };
+  return card(
+    h("h2", "Gift ideas"),
+    groups.size
+      ? [...groups.values()].map(group)
+      : h("p.empty", "Heard someone say they'd love something? Note it here."),
+    h("button", { type: "button", onclick: () => openIdeaSheet() }, "+ Add an idea"),
+  );
+}
+
+function openBudgetSheet(name, current) {
+  const amount = h("input", {
+    id: "bamount",
+    type: "number",
+    inputmode: "decimal",
+    min: 0,
+    step: "any",
+    value: current ?? "",
+    placeholder: "30",
+  });
+  const err = h("p.error");
+  openSheet(
+    h(
+      "form",
+      {
+        onsubmit: async (ev) => {
+          ev.preventDefault();
+          try {
+            await api("PUT", "gift-budgets", {
+              name,
+              amount: amount.value === "" ? null : Number(amount.value),
+            });
+            closeSheet();
+            toast(amount.value === "" ? "Budget removed" : "Budget saved");
+            refresh();
+          } catch (e) {
+            err.textContent = e.message;
+          }
+        },
+      },
+      h("h1", `Budget for ${name}`),
+      h("p.sub", "Roughly how much we'd like to spend on them. Leave empty for no budget."),
+      h("label", { for: "bamount" }, "Budget (£)"),
+      amount,
+      err,
+      h(
+        "div.row",
+        { style: { marginTop: "16px" } },
+        h("button", { type: "button", onclick: closeSheet }, "Cancel"),
+        h("button.primary", { type: "submit" }, "Save"),
+      ),
+    ),
+  );
+}
+
+function openIdeaSheet(i = null) {
+  const editing = Boolean(i);
+  const input = (id, value, attrs) => h("input", { id, value: value ?? "", ...attrs });
+  const forName = input("ifor", i?.for_name, {
+    required: true,
+    maxlength: 80,
+    placeholder: "Priya",
+  });
+  const idea = input("iidea", i?.idea, {
+    required: true,
+    maxlength: 200,
+    placeholder: "Blue scarf",
+  });
+  const notes = input("inotes", i?.notes, { maxlength: 1000, placeholder: "Size, shop, link…" });
+  const price = input("iprice", i?.price, {
+    type: "number",
+    inputmode: "decimal",
+    min: 0,
+    step: "any",
+    placeholder: "Optional",
+  });
+  const err = h("p.error");
+  openSheet(
+    h(
+      "form",
+      {
+        onsubmit: async (ev) => {
+          ev.preventDefault();
+          const body = {
+            for_name: forName.value,
+            idea: idea.value,
+            notes: notes.value || null,
+            price: price.value === "" ? null : Number(price.value),
+          };
+          try {
+            if (editing) await api("PATCH", `gift-ideas/${i.id}`, body);
+            else await api("POST", "gift-ideas", body);
+            closeSheet();
+            toast(editing ? "Saved" : "Idea noted");
+            refresh();
+          } catch (e) {
+            err.textContent = e.message;
+          }
+        },
+      },
+      h("h1", editing ? "Gift idea" : "Add a gift idea"),
+      h("label", { for: "ifor" }, "For"),
+      forName,
+      h("label", { for: "iidea" }, "Idea"),
+      idea,
+      h("label", { for: "inotes" }, "Notes"),
+      notes,
+      h("label", { for: "iprice" }, "Rough price (£)"),
+      price,
+      err,
+      h(
+        "div.row",
+        { style: { marginTop: "16px" } },
+        editing
+          ? h(
+              "button.danger",
+              {
+                type: "button",
+                onclick: async () => {
+                  if (!confirm(`Delete the idea "${i.idea}"?`)) return;
+                  await api("DELETE", `gift-ideas/${i.id}`);
+                  closeSheet();
+                  refresh();
+                },
+              },
+              "Delete",
+            )
+          : h("button", { type: "button", onclick: closeSheet }, "Cancel"),
+        h("button.primary", { type: "submit" }, editing ? "Save" : "Add"),
+      ),
+    ),
+  );
+}
+
+function openGiftSheet(g = null) {
+  const editing = Boolean(g);
+  const field = (id, label, value, attrs = {}) => {
+    const input = h("input", { id, value: value ?? "", ...attrs });
+    return [h("label", { for: id }, label), input];
+  };
+  const [fromL, from] = field("gfrom", "From", g?.from_name, {
+    required: true,
+    maxlength: 80,
+    placeholder: "Priya's family",
+  });
+  const [whatL, what] = field("gwhat", "What", g?.what, {
+    required: true,
+    maxlength: 200,
+    placeholder: "Lego set",
+  });
+  const [occL, occ] = field("gocc", "Occasion", g?.occasion, {
+    maxlength: 80,
+    placeholder: "Birthday, Diwali, Christmas…",
+  });
+  const [onL, on] = field("gon", "When", g?.received_on || localDate(), {
+    type: "date",
+    required: true,
+  });
+  const who = personChips(g ? g.to_person_id : null, { allowNone: true });
+  const thanked = h("input", { type: "checkbox", id: "gthanks", checked: Boolean(g?.thanked_on) });
+  const [backL, back] = field("gback", "What we gave back", g?.given_back, {
+    maxlength: 200,
+    placeholder: "Leave empty until we have",
+  });
+  const err = h("p.error");
+  openSheet(
+    h(
+      "form",
+      {
+        onsubmit: async (ev) => {
+          ev.preventDefault();
+          const body = {
+            from_name: from.value,
+            what: what.value,
+            occasion: occ.value || null,
+            received_on: on.value,
+            to_person_id: who.value(),
+            given_back: back.value || null,
+            given_back_on: back.value ? (g?.given_back_on ?? localDate()) : null,
+            thanked_on: thanked.checked ? (g?.thanked_on ?? localDate()) : null,
+          };
+          try {
+            if (editing) await api("PATCH", `gifts/${g.id}`, body);
+            else await api("POST", "gifts", body);
+            closeSheet();
+            toast(editing ? "Saved" : "Gift recorded");
+            refresh();
+          } catch (e) {
+            err.textContent = e.message;
+          }
+        },
+      },
+      h("h1", editing ? "Gift" : "Record a gift"),
+      whatL,
+      what,
+      fromL,
+      from,
+      h("label", "Given to"),
+      who,
+      occL,
+      occ,
+      onL,
+      on,
+      h("label.inline", { for: "gthanks" }, thanked, " Said thanks"),
+      backL,
+      back,
+      err,
+      h(
+        "div.row",
+        { style: { marginTop: "16px" } },
+        editing
+          ? h(
+              "button.danger",
+              {
+                type: "button",
+                onclick: async () => {
+                  if (!confirm(`Delete "${g.what}" from ${g.from_name}?`)) return;
+                  await api("DELETE", `gifts/${g.id}`);
+                  closeSheet();
+                  refresh();
+                },
+              },
+              "Delete",
+            )
+          : h("button", { type: "button", onclick: closeSheet }, "Cancel"),
+        h("button.primary", { type: "submit" }, editing ? "Save" : "Add"),
+      ),
+    ),
+  );
+}
+
+async function renderChores() {
+  const list = currentList();
+  const items = ["stock", "shopping", "gifts"].includes(list)
+    ? []
+    : await api("GET", `chores?status=open&list=${list}`);
+  const today = localDate();
+  const tabsRow = h(
+    "div.chips.list-tabs",
+    { role: "tablist" },
+    LISTS.map((l) =>
+      h(
+        "button.chip",
+        {
+          role: "tab",
+          "aria-pressed": l.id === list ? "true" : "false",
+          "aria-selected": l.id === list ? "true" : "false",
+          onclick: () => {
+            localStorage.setItem(LIST_KEY, l.id);
+            refresh();
+          },
+        },
+        l.label,
+      ),
+    ),
+  );
+
+  if (list === "gifts") return renderGifts(tabsRow);
+  if (list === "chores") {
+    const due = items.filter((c) => !c.due_on || c.due_on <= today);
+    const later = items.filter((c) => c.due_on && c.due_on > today);
+    return render(
+      h("h1", "Lists"),
+      tabsRow,
+      h("h2", "To do"),
+      due.length ? h("ul.list", due.map(listRow)) : h("p.empty", "Nothing due."),
+      later.length ? [h("h2", "Coming up"), h("ul.list", later.map(listRow))] : null,
+      fab(() => openChoreSheet(), "Add a chore"),
+    );
+  }
+
+  if (list === "carpark") {
+    const mine = items.filter((c) => c.visibility === "private");
+    const family = items.filter((c) => c.visibility === "family");
+    return render(
+      h("h1", "Lists"),
+      tabsRow,
+      h("p.sub", "Park anything to do. Add a date or a person later by tapping it."),
+      quickAdd(list),
+      h("h2", "Just me"),
+      mine.length ? h("ul.list", mine.map(listRow)) : h("p.empty", "Nothing parked privately."),
+      h("h2", "Family"),
+      family.length ? h("ul.list", family.map(listRow)) : h("p.empty", "Nothing parked."),
+    );
+  }
+
+  if (list === "shopping") return renderShopping(tabsRow);
+  if (list === "stock") return renderStock(tabsRow);
+
+  const title = list === "shopping" ? "Shopping list" : "Thinking leaf";
+  return render(
+    h("h1", "Lists"),
+    tabsRow,
+    h(
+      "p.sub",
+      list === "shopping"
+        ? "Things we must buy. Tick them off in the shop."
+        : "Ideas to weigh up later. Move one to the car park when it's decided.",
+    ),
+    quickAdd(list),
+    items.length ? h("ul.list", items.map(listRow)) : h("p.empty", "Empty."),
+    items.length
+      ? h(
+          "button.link",
+          { onclick: () => shareList(title, items) },
+          list === "shopping" ? "Share list (WhatsApp, Messages…)" : "Share",
+        )
+      : null,
+    list === "shopping" ? await tickedSection(list) : null,
+  );
+}
+
+// ---------- Shopping and stock (M5) ----------
+
+const AISLES = {
+  fruit: "Fruit",
+  veg: "Veg",
+  dairy: "Dairy & eggs",
+  meat: "Meat & fish",
+  groceries: "Groceries",
+  frozen: "Frozen",
+  snacks: "Snacks",
+  household: "Household",
+};
+const SHOP_KEY = "openbaya.shop";
+const SHOP_DAYS = {
+  mon: "Mon",
+  tue: "Tue",
+  wed: "Wed",
+  thu: "Thu",
+  fri: "Fri",
+  sat: "Sat",
+  sun: "Sun",
+};
+
+/** Items in aisle order under small headings; ungrouped ones last. */
+function byAisle(items, row) {
+  const groups = new Map();
+  for (const c of items) {
+    const key = c.category ?? "";
+    if (!groups.has(key)) groups.set(key, []);
+    groups.get(key).push(c);
+  }
+  const order = [...Object.keys(AISLES), ""];
+  return [...groups.entries()]
+    .sort((a, b) => order.indexOf(a[0]) - order.indexOf(b[0]))
+    .map(([key, group]) => [h("h3.aisle", AISLES[key] ?? "Other"), h("ul.list", group.map(row))]);
+}
+
+/**
+ * Shopping (#71, #72, #73): the list grouped by aisle, a view per shop with big tick
+ * targets ("I'm at M&S"), when each item was last bought, and a list built from meals.
+ */
+async function renderShopping(tabsRow) {
+  state.shops = await api("GET", "shops");
+  let shopId = localStorage.getItem(SHOP_KEY);
+  if (!state.shops.some((s) => s.id === shopId)) shopId = null;
+  const shop = state.shops.find((s) => s.id === shopId);
+  const items = await api(
+    "GET",
+    `chores?status=open&list=shopping${shopId ? `&shop=${shopId}` : ""}`,
+  );
+  const pick = (id) => {
+    id ? localStorage.setItem(SHOP_KEY, id) : localStorage.removeItem(SHOP_KEY);
+    refresh();
+  };
+  const shopChips = h(
+    "div.chips.shop-chips",
+    h(
+      "button.chip",
+      { type: "button", "aria-pressed": String(!shop), onclick: () => pick(null) },
+      "Whole list",
+    ),
+    state.shops.map((s) =>
+      h(
+        "button.chip",
+        { type: "button", "aria-pressed": String(s.id === shopId), onclick: () => pick(s.id) },
+        `At ${s.name}${s.usual_day ? ` · ${SHOP_DAYS[s.usual_day]}` : ""}`,
+      ),
+    ),
+    h(
+      "button.chip",
+      { type: "button", onclick: openShopsSheet },
+      state.shops.length ? "Shops…" : "+ Add a shop",
+    ),
+  );
+  return render(
+    h("h1", "Lists"),
+    tabsRow,
+    shopChips,
+    h(
+      "p.sub",
+      shop
+        ? `What to get at ${shop.name}: its items and the ones for any shop. Tick as you go.`
+        : "Things we must buy, by aisle. Tick them off in the shop.",
+    ),
+    shop
+      ? quickAdd("shopping", { shop_id: shop.id }, `Add to ${shop.name}…`)
+      : quickAdd("shopping"),
+    shop
+      ? null
+      : h(
+          "button.capture-btn",
+          { type: "button", onclick: openBuildFromMeals },
+          h("span", { "aria-hidden": "true" }, "🥗"),
+          " Add what the meal plan needs",
+        ),
+    items.length
+      ? h(`div${shop ? ".at-shop" : ""}`, byAisle(items, listRow))
+      : h("p.empty", shop ? `Nothing to get at ${shop.name}.` : "Empty."),
+    items.length
+      ? h(
+          "button.link",
+          { onclick: () => shareList(shop ? `${shop.name} list` : "Shopping list", items) },
+          "Share list (WhatsApp, Messages…)",
+        )
+      : null,
+    await tickedSection("shopping"),
+  );
+}
+
+/** Add, rename or remove shops and their usual day. */
+function openShopsSheet() {
+  const name = h("input", {
+    maxlength: 60,
+    placeholder: "M&S, Lidl, the corner shop…",
+    required: true,
+  });
+  const day = h(
+    "select",
+    h("option", { value: "" }, "Any day"),
+    Object.entries(SHOP_DAYS).map(([v, l]) => h("option", { value: v }, l)),
+  );
+  const err = h("p.error");
+  const rows = (state.shops ?? []).map((s) =>
+    h(
+      "li.item",
+      h(
+        "div.main",
+        h("div.title", s.name),
+        h("div.meta", s.usual_day ? `Usually ${SHOP_DAYS[s.usual_day]}` : "Any day"),
+      ),
+      h(
+        "button.icon-btn",
+        {
+          type: "button",
+          "aria-label": `Remove ${s.name}`,
+          onclick: async () => {
+            if (!confirm(`Remove ${s.name}? Its items stay on the list.`)) return;
+            await api("DELETE", `shops/${s.id}`);
+            closeSheet();
+            refresh();
+          },
+        },
+        "🗑",
+      ),
+    ),
+  );
+  openSheet(
+    h(
+      "form",
+      {
+        onsubmit: async (ev) => {
+          ev.preventDefault();
+          try {
+            await api("POST", "shops", { name: name.value, usual_day: day.value || null });
+            closeSheet();
+            refresh();
+          } catch (e) {
+            err.textContent = e.message;
+          }
+        },
+      },
+      h("h1", "Shops"),
+      rows.length
+        ? h("ul.list", rows)
+        : h("p.sub", "Add the shops you use; each gets its own view."),
+      h("label", "New shop", name),
+      h("label", "Usual day", day),
+      err,
+      h(
+        "div.row",
+        { style: { marginTop: "16px" } },
+        h("button", { type: "button", onclick: closeSheet }, "Done"),
+        h("button.primary", { type: "submit" }, "Add shop"),
+      ),
+    ),
+  );
+}
+
+/**
+ * The week's meals as one list (#71): everything the dishes need, by aisle, with what's
+ * already in the cupboard or on the list unticked. One tap adds the rest.
+ */
+async function openBuildFromMeals() {
+  const from = h("input", { type: "date", value: localDate() });
+  const body = h("div");
+  const save = h("button.primary", { type: "submit", disabled: true }, "Add");
+  const err = h("p.error");
+  let boxes = [];
+  const count = () => {
+    const n = boxes.filter((b) => b.box.checked).length;
+    save.textContent = `Add ${n} ${n === 1 ? "item" : "items"}`;
+    save.disabled = n === 0;
+  };
+  const load = async () => {
+    const preview = await api("GET", `shopping/from-meals?from=${from.value}&days=7`);
+    boxes = preview.items.map((i) => ({
+      item: i,
+      box: h("input", { type: "checkbox", checked: !i.have, onchange: count }),
+    }));
+    body.replaceChildren(
+      ...(boxes.length
+        ? byAisle(
+            boxes.map((b) => ({ ...b.item, category: b.item.category, b })),
+            ({ b }) =>
+              h(
+                "li.item.pick",
+                h(
+                  "label.inline",
+                  b.box,
+                  ` ${b.item.name}`,
+                  h(
+                    "span.meta",
+                    b.item.have === "in_stock"
+                      ? " · in the cupboard"
+                      : b.item.have === "on_list"
+                        ? " · already on the list"
+                        : b.item.meals > 1
+                          ? ` · ${b.item.meals} meals`
+                          : "",
+                  ),
+                ),
+              ),
+          ).flat()
+        : [
+            h("p.empty", "No meals planned for those 7 days. Import a meal plan from Today first."),
+          ]),
+    );
+    count();
+  };
+  from.addEventListener("change", load);
+  openSheet(
+    h(
+      "form",
+      {
+        onsubmit: async (ev) => {
+          ev.preventDefault();
+          save.disabled = true;
+          try {
+            const picked = boxes
+              .filter((b) => b.box.checked)
+              .map((b) => ({ title: b.item.name, category: b.item.category }));
+            const { added } = await api("POST", "shopping/items", { items: picked });
+            closeSheet();
+            toast(`Added ${added} to the shopping list`);
+            refresh();
+          } catch (e) {
+            err.textContent = e.message;
+            save.disabled = false;
+          }
+        },
+      },
+      h("h1", "From the meal plan"),
+      h("label", "7 days from", from),
+      body,
+      err,
+      h(
+        "div.row",
+        { style: { marginTop: "16px" } },
+        h("button", { type: "button", onclick: closeSheet }, "Cancel"),
+        save,
+      ),
+    ),
+  );
+  await load();
+}
+
+/**
+ * Fridge and cupboard (#74): what's in, by aisle. Tap to strike off when it's used;
+ * "Low" puts it on the shopping list. Bought items arrive here when ticked in the shop.
+ */
+async function renderStock(tabsRow) {
+  const stock = await api("GET", "stock");
+  const input = h("input", {
+    maxlength: 120,
+    placeholder: "Add something we have…",
+    "aria-label": "New stock item",
+  });
+  const set = async (s, status, done) => {
+    const res = await api("PATCH", `stock/${s.id}`, { status });
+    if (done) toast(res.added_to_shopping ? `${s.name} is on the shopping list` : done);
+    refresh();
+  };
+  const row = (s) =>
+    h(
+      `li.item.stock-${s.status}`,
+      h(
+        "div.main",
+        {
+          role: "button",
+          tabIndex: 0,
+          onclick: () => set(s, s.status === "out" ? "in" : "out"),
+          onkeydown: (ev) => ev.key === "Enter" && set(s, s.status === "out" ? "in" : "out"),
+        },
+        h("div.title", s.name),
+        h(
+          "div.meta",
+          { in: "In", low: "Running low", out: "Used up · tap if it's back" }[s.status],
+        ),
+      ),
+      s.status === "in"
+        ? h(
+            "button.link",
+            { type: "button", onclick: () => set(s, "low", "On the shopping list") },
+            "Low",
+          )
+        : null,
+      h(
+        "button.icon-btn",
+        {
+          type: "button",
+          "aria-label": `Stop keeping ${s.name}`,
+          onclick: async () => {
+            if (!confirm(`Stop keeping track of ${s.name}?`)) return;
+            await api("DELETE", `stock/${s.id}`);
+            refresh();
+          },
+        },
+        "🗑",
+      ),
+    );
+  return render(
+    h("h1", "Lists"),
+    tabsRow,
+    h(
+      "p.sub",
+      "What's in. Bought items arrive here when ticked in the shop. Tap one when it's used up.",
+    ),
+    h(
+      "form.quick-add",
+      {
+        onsubmit: async (ev) => {
+          ev.preventDefault();
+          if (!input.value.trim()) return;
+          try {
+            await api("POST", "stock", { name: input.value });
+            input.value = "";
+            await refresh();
+          } catch (e) {
+            toast(e.message);
+          }
+        },
+      },
+      h("div.row", input, h("button.primary", { type: "submit" }, "Add")),
+    ),
+    stock.length ? byAisle(stock, row) : h("p.empty", "Nothing tracked yet."),
+  );
+}
+
+/** Items ticked in the last 2 hours can be undone; all ticked items can be cleared. */
+async function tickedSection(list) {
+  const done = await api("GET", `chores?status=done&list=${list}`);
+  if (!done.length) return null;
+  const since = Date.now() - 2 * 3600 * 1000;
+  const recent = done.filter((c) => Date.parse(c.done_at) >= since);
+  return [
+    recent.length ? h("h2", "Recently ticked") : null,
+    recent.length
+      ? h(
+          "ul.list.ticked",
+          recent.map((c) =>
+            h(
+              "li.item",
+              h("div.main", h("div.title", c.title)),
+              h(
+                "button.link",
+                {
+                  "aria-label": `Undo: ${c.title}`,
+                  onclick: async () => {
+                    await api("POST", `chores/${c.id}/reopen`);
+                    refresh();
+                  },
+                },
+                "Undo",
+              ),
+            ),
+          ),
+        )
+      : null,
+    h(
+      "button.link",
+      {
+        onclick: async () => {
+          if (!confirm(`Remove ${done.length} ticked item${done.length === 1 ? "" : "s"}?`)) return;
+          await api("POST", `chores/clear?list=${list}`);
+          toast("Cleared");
+          refresh();
+        },
+      },
+      `Clear ticked (${done.length})`,
+    ),
+  ];
+}
+
+/** Edit any list item: title, date, who, which list, private or family. */
+function openItemSheet(c) {
+  const title = h("input", { maxlength: 120, required: true, value: c.title, id: "ititle" });
+  const due = h("input", { type: "date", id: "idue", value: c.due_on || "" });
+  const who = personChips(c.assignee_id, { allowNone: true });
+  const list = h(
+    "select",
+    { id: "ilist" },
+    LISTS.filter((l) => l.id !== "stock").map((l) =>
+      h("option", { value: l.id, selected: l.id === c.list }, l.label),
+    ),
+  );
+  const mine = c.created_by && c.created_by === state.me.person_id;
+  const priv = h("input", { type: "checkbox", id: "ipriv", checked: c.visibility === "private" });
+  const err = h("p.error");
+  const shopping = c.list === "shopping";
+  const aisle = h(
+    "select",
+    { id: "iaisle" },
+    h("option", { value: "" }, "Not sure"),
+    Object.entries(AISLES).map(([v, l]) =>
+      h("option", { value: v, selected: v === c.category }, l),
+    ),
+  );
+  const shop = h(
+    "select",
+    { id: "ishop" },
+    h("option", { value: "" }, "Any shop"),
+    (state.shops ?? []).map((s) =>
+      h("option", { value: s.id, selected: s.id === c.shop_id }, s.name),
+    ),
+  );
+  openSheet(
+    h(
+      "form",
+      {
+        onsubmit: async (ev) => {
+          ev.preventDefault();
+          const body = {
+            title: title.value,
+            list: list.value,
+            due_on: c.recurrence ? undefined : due.value || null,
+            assignee_id: who.value() || null,
+          };
+          if (mine) body.visibility = priv.checked ? "private" : "family";
+          if (shopping)
+            Object.assign(body, { category: aisle.value || null, shop_id: shop.value || null });
+          try {
+            await api("PATCH", `chores/${c.id}`, body);
+            closeSheet();
+            refresh();
+          } catch (e) {
+            err.textContent = e.message;
+          }
+        },
+      },
+      h("h1", "Edit"),
+      h("label", { for: "ititle" }, "What"),
+      title,
+      c.recurrence ? null : [h("label", { for: "idue" }, "Date (optional)"), due],
+      h("label", "Who"),
+      who,
+      h("label", { for: "ilist" }, "List"),
+      list,
+      shopping
+        ? [
+            h("label", { for: "iaisle" }, "Aisle"),
+            aisle,
+            h("label", { for: "ishop" }, "Shop"),
+            shop,
+          ]
+        : null,
+      mine ? h("label.inline", priv, " Just me (only my phones see it)") : null,
+      c.event ? h("p.sub", `Prep for ${c.event.title}`) : null,
+      err,
+      h(
+        "div.row",
+        { style: { marginTop: "16px" } },
+        h("button", { type: "button", onclick: closeSheet }, "Cancel"),
+        h("button.primary", { type: "submit" }, "Save"),
+      ),
+    ),
+  );
+}
+
+// ---- Routines (M6, #76-#80) ----
+
+const hoursText = (minutes) => {
+  const hrs = minutes / 60;
+  return hrs >= 1 ? `${Math.round(hrs * 10) / 10} h` : `${minutes} min`;
+};
+
+function routineItem(r, people) {
+  const next = r.runs.find((x) => !x.done);
+  const meta = [
+    r.times_per_week === 1 ? "Once a week" : `${r.times_per_week}× a week`,
+    r.ready_by_day ? `ready by ${SHOP_DAYS[r.ready_by_day]} ${r.ready_by_time}` : null,
+    `${hoursText(r.run_minutes)} a run`,
+    next ? `next: ${dayLabel(next.start_on, "short")}` : null,
+    people.get(r.owner_id)?.display_name,
+  ];
+  return h(
+    "li.item",
+    { onclick: () => openRoutineSheet(r) },
+    h("div.main", h("div.title", r.name), h("div.meta", meta.filter(Boolean).join(" · "))),
+  );
+}
+
+function openRoutineTemplates() {
+  const pick = (body) => async () => {
+    try {
+      const r = await api("POST", "routines", body);
+      closeSheet();
+      toast(`${r.name} added`);
+      refresh();
+    } catch (e) {
+      toast(e.message);
+    }
+  };
+  api("GET", "routine-templates").then((templates) =>
+    openSheet(
+      h("h1", "Add a routine"),
+      h("p.sub", "Pick one to start; you can change anything afterwards."),
+      h(
+        "ul.list",
+        templates.map((t) =>
+          h(
+            "li.item",
+            { onclick: pick({ template: t.id, owner_id: state.me.person_id ?? null }) },
+            h(
+              "div.main",
+              h("div.title", t.name),
+              h(
+                "div.meta",
+                [
+                  t.times_per_week === 1 ? "Once a week" : `${t.times_per_week}× a week`,
+                  t.ready_by_day
+                    ? `ready by ${SHOP_DAYS[t.ready_by_day]} ${t.ready_by_time}`
+                    : null,
+                  t.steps.map((s) => s.name).join(", "),
+                ]
+                  .filter(Boolean)
+                  .join(" · "),
+              ),
+            ),
+          ),
+        ),
+      ),
+      h("button", { type: "button", onclick: closeSheet }, "Cancel"),
+    ),
+  );
+}
+
+function openRoutineSheet(r) {
+  const name = h("input", { maxlength: 60, value: r.name, required: true });
+  const times = h(
+    "select",
+    [1, 2, 3, 4, 5, 6, 7].map((n) =>
+      h("option", { value: n, selected: n === r.times_per_week }, n === 1 ? "Once" : `${n} times`),
+    ),
+  );
+  const day = h(
+    "select",
+    h("option", { value: "" }, "Any time in the week"),
+    Object.entries(SHOP_DAYS).map(([v, l]) =>
+      h("option", { value: v, selected: v === r.ready_by_day }, l),
+    ),
+  );
+  const time = h("input", { type: "time", value: r.ready_by_time });
+  const owner = h(
+    "select",
+    h("option", { value: "" }, "Anyone"),
+    state.household.people.map((p) =>
+      h("option", { value: p.id, selected: p.id === r.owner_id }, p.display_name),
+    ),
+  );
+  const stepRows = r.steps.map((s) => {
+    const hours = h("input", {
+      type: "number",
+      min: 0.1,
+      step: "any",
+      inputmode: "decimal",
+      value: s.minutes / 60,
+    });
+    const withRes =
+      s.resource != null
+        ? h("input", {
+            type: "number",
+            min: 0.1,
+            step: "any",
+            inputmode: "decimal",
+            value: s.minutes_with / 60,
+          })
+        : null;
+    return { s, hours, withRes };
+  });
+  const err = h("p.error");
+  openSheet(
+    h(
+      "form",
+      {
+        onsubmit: async (ev) => {
+          ev.preventDefault();
+          const mins = (input) => Math.max(1, Math.round(Number(input.value) * 60));
+          try {
+            await api("PATCH", `routines/${r.id}`, {
+              name: name.value,
+              times_per_week: Number(times.value),
+              ready_by_day: day.value || null,
+              ready_by_time: time.value || "18:00",
+              owner_id: owner.value || null,
+              steps: stepRows.map(({ s, hours, withRes }) =>
+                withRes
+                  ? {
+                      name: s.name,
+                      minutes: mins(hours),
+                      resource: s.resource,
+                      minutes_with: mins(withRes),
+                    }
+                  : { name: s.name, minutes: mins(hours) },
+              ),
+            });
+            closeSheet();
+            refresh();
+          } catch (e) {
+            err.textContent = e.message;
+          }
+        },
+      },
+      h("h1", r.name),
+      h("label", "Name", name),
+      h("label", "How often each week", times),
+      h("label", "Ready by", day),
+      h("label", "At", time),
+      h("label", "Whose job", owner),
+      h("h2", "Steps (hours)"),
+      stepRows.map(({ s, hours, withRes }) =>
+        h(
+          "div.row",
+          h("label", s.name, hours),
+          withRes
+            ? h("label", `with the ${s.resource === "dryer" ? "dryer" : s.resource}`, withRes)
+            : null,
+        ),
+      ),
+      h(
+        "p.sub",
+        "Runs are planned on quieter days so they finish in time, and move if the calendar fills up.",
+      ),
+      err,
+      h(
+        "div.row",
+        { style: { marginTop: "16px" } },
+        h(
+          "button.danger",
+          {
+            type: "button",
+            onclick: async () => {
+              if (!confirm(`Remove ${r.name} and its planned runs?`)) return;
+              await api("DELETE", `routines/${r.id}`);
+              closeSheet();
+              refresh();
+            },
+          },
+          "Remove",
+        ),
+        h("button.primary", { type: "submit" }, "Save"),
+      ),
+    ),
+  );
+}
+
+/** Family → Home: equipment the plans depend on (#77). */
+function homeEquipment({ resources, suggestions }) {
+  return [
+    resources.length
+      ? h(
+          "ul.list",
+          resources.map((x) =>
+            h(
+              "li.item",
+              h(
+                "div.main",
+                h("div.title", x.name),
+                h("div.meta", x.available ? "Working" : "Off: plans allow for it"),
+              ),
+              h("input", {
+                type: "checkbox",
+                checked: x.available,
+                "aria-label": `${x.name} available`,
+                onchange: async (ev) => {
+                  await api("PATCH", `resources/${x.id}`, { available: ev.target.checked });
+                  refresh();
+                },
+              }),
+            ),
+          ),
+        )
+      : h("p.sub", "Say what equipment you have; a broken dryer means longer drying."),
+    suggestions.map((s) =>
+      h(
+        "button.link",
+        {
+          onclick: async () => {
+            await api("POST", "resources", s);
+            refresh();
+          },
+        },
+        `+ ${s.name}`,
+      ),
+    ),
+  ];
+}
+
+/** Family → Add Alexa (M8): makes the address the Alexa skill sends requests to. */
+async function openAlexaSheet() {
+  if (!confirm("Make a new Alexa link? It works like a password: keep it to the skill console."))
+    return;
+  try {
+    const { endpoint } = await api("POST", "alexa/link");
+    const box = h("textarea", { rows: 3, readonly: true }, endpoint);
+    openSheet(
+      h("h1", "Add Alexa"),
+      h(
+        "p.sub",
+        "In the Alexa Developer Console, set the skill's HTTPS endpoint to this address. It's shown only once. Remove Alexa from Devices to cut it off.",
+      ),
+      box,
+      h(
+        "div.row",
+        { style: { marginTop: "16px" } },
+        h(
+          "button",
+          {
+            type: "button",
+            onclick: async () => {
+              try {
+                await navigator.clipboard.writeText(endpoint);
+                toast("Copied");
+              } catch {
+                box.select();
+              }
+            },
+          },
+          "Copy",
+        ),
+        h(
+          "button.primary",
+          {
+            type: "button",
+            onclick: () => {
+              closeSheet();
+              refresh();
+            },
+          },
+          "Done",
+        ),
+      ),
+    );
+  } catch (e) {
+    toast(e.message);
+  }
+}
+
+/** Family → Add a TV (#23): the TV shows a code; type it here. */
+function openTvPairSheet() {
+  const code = h("input", {
+    inputmode: "numeric",
+    maxlength: 6,
+    pattern: "[0-9]{6}",
+    placeholder: "123456",
+    required: true,
+  });
+  const name = h("input", { value: "Living room TV", maxlength: 60, required: true });
+  const err = h("p.error");
+  openSheet(
+    h(
+      "form",
+      {
+        onsubmit: async (ev) => {
+          ev.preventDefault();
+          err.textContent = "";
+          try {
+            await api("POST", "pair/tv/confirm", { code: code.value.trim(), name: name.value });
+            closeSheet();
+            toast("TV added. It will show your day in a few seconds.");
+            setTimeout(refresh, 5000);
+          } catch (e) {
+            err.textContent = e.message;
+          }
+        },
+      },
+      h("h1", "Add a TV"),
+      h(
+        "p.sub",
+        "On the TV, open OpenBaya (or the browser at this hub's address plus /tv). It shows a 6-digit code.",
+      ),
+      h("label", "Code on the TV", code),
+      h("label", "Name", name),
+      err,
+      h(
+        "div.row",
+        { style: { marginTop: "16px" } },
+        h("button", { type: "button", onclick: closeSheet }, "Cancel"),
+        h("button.primary", { type: "submit" }, "Add TV"),
+      ),
+    ),
+  );
+}
+
+async function renderFamily() {
+  await loadHousehold();
+  const sources = await api("GET", "sources");
+  const push = await pushStatus();
+  const rules = await api("GET", "rules");
+  const routines = await api("GET", "routines");
+  const equipment = await api("GET", "resources");
+  const hh = state.household;
+  const people = peopleById();
+  render(
+    h("h1", hh.name),
+    h("p.sub", `Times shown in ${hh.timezone}`),
+    h(
+      "div.segmented",
+      { role: "group", "aria-label": "Time format" },
+      ...[
+        ["12h", "2:30 pm"],
+        ["24h", "14:30"],
+      ].map(([value, label]) =>
+        h(
+          "button",
+          {
+            type: "button",
+            "aria-pressed": String((hh.clock || "12h") === value),
+            onclick: async () => {
+              await api("PATCH", "household", { clock: value }).catch((e) => toast(e.message));
+              refresh();
+            },
+          },
+          label,
+        ),
+      ),
+    ),
+    hh.devices.some((d) => d.kind === "tv")
+      ? h(
+          "label.tv-theme",
+          "TV theme ",
+          h(
+            "select",
+            {
+              onchange: async (ev) => {
+                await api("PATCH", "household", { tv_theme: ev.target.value }).catch((e) =>
+                  toast(e.message),
+                );
+                toast("The TV changes at its next refresh");
+                refresh();
+              },
+            },
+            [
+              ["forest", "Forest"],
+              ["ocean", "Ocean"],
+              ["sunset", "Sunset"],
+              ["blossom", "Blossom (light)"],
+              ["meadow", "Meadow (light)"],
+              ["midnight", "Midnight"],
+            ].map(([v, l]) =>
+              h("option", { value: v, selected: (hh.tv_theme || "forest") === v }, l),
+            ),
+          ),
+        )
+      : null,
+    h("h2", "People"),
+    h(
+      "ul.list",
+      hh.people.map((p) =>
+        h(
+          "li.item.tappable",
+          { onclick: () => openPersonSheet(p), role: "button", tabindex: 0 },
+          h("span.dot", { style: { background: p.colour } }),
+          h(
+            "div.main",
+            h("div.title", p.display_name),
+            h("div.meta", p.role === "child" ? "Child" : "Adult"),
+          ),
+          h("span.chev", { "aria-hidden": "true" }, "›"),
+        ),
+      ),
+    ),
+    h("button.link", { onclick: openPersonSheet }, "+ Add a person"),
+    h("h2", "Devices"),
+    h(
+      "ul.list",
+      hh.devices.map((d) =>
+        h(
+          "li.item.tappable",
+          { onclick: () => openDeviceSheet(d), role: "button", tabindex: 0 },
+          h(
+            "span",
+            { "aria-hidden": "true" },
+            { phone: "📱", tv: "📺", speaker: "🔊" }[d.kind] || "•",
+          ),
+          h(
+            "div.main",
+            h(
+              "div.title",
+              d.name,
+              d.id === state.me.device_id ? " (this one)" : "",
+              d.is_primary ? h("span.badge", "Primary") : null,
+            ),
+            h(
+              "div.meta",
+              [
+                people.get(d.person_id)?.display_name || "Shared",
+                d.notifications ? "notifications on" : null,
+                d.last_seen_at
+                  ? `seen ${dayLabel(localDate(d.last_seen_at), "short").toLowerCase()}`
+                  : null,
+              ]
+                .filter(Boolean)
+                .join(" · "),
+            ),
+          ),
+        ),
+      ),
+    ),
+    hh.devices.some((d) => d.kind === "speaker")
+      ? [
+          h(
+            "label.tv-theme",
+            "Echo announcements a day ",
+            h("input", {
+              type: "number",
+              inputmode: "numeric",
+              min: 0,
+              max: 50,
+              step: 1,
+              value: hh.voice_daily_limit ?? 6,
+              style: "width: 4.5em",
+              onchange: async (ev) => {
+                const n = Number(ev.target.value);
+                try {
+                  await api("PATCH", "household", { voice_daily_limit: n });
+                  toast(
+                    n
+                      ? `The Echos speak up to ${n} a day`
+                      : "The Echos won't speak; they still light up",
+                  );
+                } catch (e) {
+                  toast(e.message);
+                }
+              },
+            }),
+          ),
+          h(
+            "p.sub",
+            "Spoken out loud with Voice Monkey (its free plan: 200 a month). 0 = never. The rest still light up yellow; ask Alexa what did I miss.",
+          ),
+          h(
+            "button.link",
+            {
+              type: "button",
+              onclick: async () => {
+                try {
+                  const r = await api("POST", "voice/test");
+                  const say = (v) => (v === "ok" ? "sent" : v);
+                  alert(
+                    `Yellow light: ${say(r.yellow)}\nAlexa permission: ${r.permission}\nSaid out loud: ${say(r.voice)}`,
+                  );
+                } catch (e) {
+                  toast(e.message);
+                }
+              },
+            },
+            "Test the Echos",
+          ),
+        ]
+      : null,
+    h("button.link", { onclick: openPairSheet }, "+ Add a device"),
+    h("button.link", { onclick: openTvPairSheet }, "+ Add a TV"),
+    h("button.link", { onclick: openAlexaSheet }, "+ Add Alexa"),
+    /iPhone|iPad/.test(navigator.userAgent) || location.search.includes("ios")
+      ? h("button.link", { onclick: openShareLinkSheet }, "+ iPhone Share menu")
+      : null,
+    h("h2", "Calendars"),
+    sources.length
+      ? h(
+          "ul.list",
+          sources.map((s) =>
+            h(
+              "li.item",
+              h(
+                "div.main",
+                h("div.title", s.name),
+                h(
+                  "div.meta",
+                  s.last_error
+                    ? `Problem: ${s.last_error}`
+                    : s.last_synced_at
+                      ? `Synced ${clock(s.last_synced_at)} ${dayLabel(localDate(s.last_synced_at), "short").toLowerCase()}`
+                      : "Not synced yet",
+                  people.get(s.person_id) ? ` · ${people.get(s.person_id).display_name}` : "",
+                ),
+              ),
+              h(
+                "button.icon-btn",
+                {
+                  "aria-label": `Sync ${s.name} now`,
+                  onclick: async (ev) => {
+                    ev.target.disabled = true;
+                    await api("POST", `sources/${s.id}/sync`).catch((e) => toast(e.message));
+                    refresh();
+                  },
+                },
+                "↻",
+              ),
+              h(
+                "button.icon-btn",
+                {
+                  "aria-label": `Remove ${s.name}`,
+                  onclick: async () => {
+                    if (confirm(`Remove "${s.name}" and its events?`)) {
+                      await api("DELETE", `sources/${s.id}`);
+                      refresh();
+                    }
+                  },
+                },
+                "🗑",
+              ),
+            ),
+          ),
+        )
+      : h(
+          "p.empty",
+          "No calendars yet. Add a school, bin collection or holiday feed (an .ics link).",
+        ),
+    h("button.link", { onclick: openIcloudSheet }, "+ Add iCloud calendars"),
+    h("button.link", { onclick: openSourceSheet }, "+ Add a calendar link"),
+    h("h2", "Routines"),
+    routines.length
+      ? h(
+          "ul.list",
+          routines.map((r) => routineItem(r, people)),
+        )
+      : h("p.empty", "Wash, uniforms, bedding: planned backwards so they're ready in time."),
+    h("button.link", { onclick: openRoutineTemplates }, "+ Add a routine"),
+    h("h2", "Home"),
+    homeEquipment(equipment),
+    h("h2", "Reminders"),
+    h("ul.list", rules.map(ruleItem)),
+    h(
+      "p.sub",
+      push === "on"
+        ? "Reminders go to the phones that have notifications on."
+        : "Turn on notifications below to get these on this phone.",
+    ),
+    h("h2", "This device"),
+    notificationControls(push),
+    h(
+      "button.danger",
+      {
+        onclick: async () => {
+          if (!confirm("Unpair this device? You'll need a code to join again.")) return;
+          await (await browserSubscription())?.unsubscribe().catch(() => {});
+          await api("DELETE", `devices/${state.me.device_id}`).catch(() => {});
+          localStorage.removeItem(TOKEN_KEY);
+          location.hash = "";
+          location.reload();
+        },
+      },
+      "Unpair this device",
+    ),
+    hh.devices?.find((d) => d.id === state.me.device_id)?.is_primary ? factoryResetBox(hh) : null,
+  );
+}
+
+/** Factory reset: deletes everything on the hub and every pairing; back to first-run setup. */
+function factoryResetBox(hh) {
+  return h(
+    "details.danger-zone",
+    h("summary", "Factory reset"),
+    h(
+      "p.sub",
+      "Deletes everything: people, events, lists, meals, gifts, calendars, reminders, and every paired phone, TV and Alexa. You start again from setup, with the setup key. Settings kept by Cloudflare (Alexa and Voice Monkey keys) stay. This can't be undone.",
+    ),
+    h(
+      "button.danger",
+      {
+        type: "button",
+        onclick: async () => {
+          const said = prompt(`To delete everything, type the household's name: ${hh.name}`);
+          if (said === null) return;
+          if (said.trim().toLowerCase() !== hh.name.trim().toLowerCase())
+            return toast("The name didn't match. Nothing was deleted.");
+          try {
+            await (await browserSubscription())?.unsubscribe().catch(() => {});
+            await api("DELETE", "household", { confirm: said });
+            localStorage.clear();
+            location.hash = "";
+            location.reload();
+          } catch (e) {
+            toast(e.message);
+          }
+        },
+      },
+      "Delete everything and start again",
+    ),
+  );
+}
+
+// ---------- Reminder rules (issue #18) ----------
+
+const WEEKDAYS = ["mon", "tue", "wed", "thu", "fri"];
+const ALL_DAYS = ["mon", "tue", "wed", "thu", "fri", "sat", "sun"];
+
+function daysLabel(days) {
+  const set = new Set(days);
+  if (ALL_DAYS.every((d) => set.has(d))) return "every day";
+  if (set.size === 5 && WEEKDAYS.every((d) => set.has(d))) return "weekdays";
+  if (set.size === 2 && set.has("sat") && set.has("sun")) return "weekends";
+  return ALL_DAYS.filter((d) => set.has(d))
+    .map((d) => d[0].toUpperCase() + d.slice(1))
+    .join(", ");
+}
+
+function ruleItem(rule) {
+  const save = async (patch) => {
+    try {
+      await api("PATCH", `rules/${rule.id}`, patch);
+    } catch (err) {
+      toast(err.message);
+    }
+    refresh();
+  };
+  const t = rule.trigger;
+  if (t.when === "lookahead") return lookaheadItem(rule, save);
+  const detail =
+    t.when === "event.before"
+      ? h(
+          "select",
+          {
+            "aria-label": "How long before",
+            onchange: (ev) => save({ minutes: Number(ev.target.value) }),
+          },
+          [5, 10, 15, 30, 60, 120].map((m) =>
+            h(
+              "option",
+              { value: String(m), selected: m === t.minutes },
+              m >= 60 ? `${m / 60} hour${m === 60 ? "" : "s"} before` : `${m} min before`,
+            ),
+          ),
+        )
+      : h(
+          "span.rule-when",
+          h("input", {
+            type: "time",
+            value: t.time,
+            "aria-label": "Time",
+            onchange: (ev) => ev.target.value && save({ time: ev.target.value }),
+          }),
+          t.days &&
+            h(
+              "select",
+              {
+                "aria-label": "Which days",
+                onchange: (ev) =>
+                  save({ days: ev.target.value === "weekdays" ? WEEKDAYS : ALL_DAYS }),
+              },
+              h(
+                "option",
+                { value: "weekdays", selected: daysLabel(t.days) === "weekdays" },
+                "Weekdays",
+              ),
+              h(
+                "option",
+                { value: "every", selected: daysLabel(t.days) === "every day" },
+                "Every day",
+              ),
+            ),
+        );
+  const meta = {
+    "event.before": "To whoever the event is for (adults for shared and children's events)",
+    daily: `Today's plan for everyone, ${t.days && daysLabel(t.days)}`,
+    "bins.evening": "The evening before a collection: which bins go out",
+    renewal: `Renewals ${(t.days_before ?? []).join(", ")} days ahead, to the adults`,
+    "prep.due": "Prep and car park items due that day, to whoever they're for",
+    "calendar.ending": "When the bin or festival calendar is running out, to the adults",
+  }[t.when];
+  return h(
+    "li.item",
+    h("input", {
+      type: "checkbox",
+      checked: rule.enabled,
+      "aria-label": `${rule.name} on`,
+      onchange: (ev) => save({ enabled: ev.target.checked }),
+    }),
+    h("div.main", h("div.title", rule.name), h("div.meta", meta), rule.enabled ? detail : null),
+  );
+}
+
+// ---------- Notifications (Web Push, issue #17) ----------
+
+const isStandalone = () =>
+  navigator.standalone === true || matchMedia("(display-mode: standalone)").matches;
+
+async function browserSubscription() {
+  if (!("serviceWorker" in navigator) || !("PushManager" in window)) return null;
+  const reg = await navigator.serviceWorker.getRegistration();
+  return reg ? reg.pushManager.getSubscription() : null;
+}
+
+/** "install" (iPhone needs the Home Screen app), "unsupported", "blocked", "on" or "off". */
+async function pushStatus() {
+  if (!("serviceWorker" in navigator) || !("PushManager" in window) || !("Notification" in window))
+    return /iPhone|iPad|iPod/.test(navigator.userAgent) && !isStandalone()
+      ? "install"
+      : "unsupported";
+  if (Notification.permission === "denied") return "blocked";
+  const mine = state.household.devices.find((d) => d.id === state.me.device_id);
+  const sub = await browserSubscription().catch(() => null);
+  return sub && mine?.notifications ? "on" : "off";
+}
+
+function base64UrlToBytes(value) {
+  const bin = atob(value.replace(/-/g, "+").replace(/_/g, "/"));
+  return Uint8Array.from(bin, (c) => c.charCodeAt(0));
+}
+
+async function turnOnNotifications() {
+  const { key } = await api("GET", "push/vapid-key");
+  if ((await Notification.requestPermission()) !== "granted")
+    throw new Error("Notifications weren't allowed. You can allow them in your phone's settings.");
+  const reg = await navigator.serviceWorker.ready;
+  let sub = await reg.pushManager.getSubscription();
+  const serverKey = base64UrlToBytes(key);
+  const sameKey = (s) =>
+    s.options.applicationServerKey &&
+    new Uint8Array(s.options.applicationServerKey).every((b, i) => b === serverKey[i]);
+  if (sub && !sameKey(sub)) {
+    await sub.unsubscribe(); // the hub's keys changed; old subscriptions can't be used
+    sub = null;
+  }
+  if (!sub)
+    sub = await reg.pushManager.subscribe({
+      userVisibleOnly: true,
+      applicationServerKey: serverKey,
+    });
+  await api("POST", "push/subscriptions", sub.toJSON());
+}
+
+function notificationControls(status) {
+  const busy = (fn) => async (ev) => {
+    ev.target.disabled = true;
+    try {
+      await fn();
+    } catch (err) {
+      toast(err.message);
+    }
+    refresh();
+  };
+  if (status === "install")
+    return h(
+      "p.sub",
+      "To get notifications on iPhone, add OpenBaya to your Home Screen (Share, then Add to Home Screen) and open it from there.",
+    );
+  if (status === "unsupported") return h("p.sub", "This browser can't show notifications.");
+  if (status === "blocked")
+    return h(
+      "p.sub",
+      "Notifications are blocked for this app. Allow them in your phone's settings, then come back here.",
+    );
+  if (status === "off")
+    return h(
+      "button.primary",
+      { onclick: busy(async () => (await turnOnNotifications(), toast("Notifications on"))) },
+      "Turn on notifications",
+    );
+  return h(
+    "div",
+    h("p.sub", "Notifications are on for this device."),
+    h(
+      "div.row",
+      h(
+        "button.primary",
+        {
+          onclick: busy(async () => {
+            await api("POST", "push/test");
+            toast("Test sent. It can take a minute to arrive.");
+          }),
+        },
+        "Send a test",
+      ),
+      h(
+        "button",
+        {
+          onclick: busy(async () => {
+            await (await browserSubscription())?.unsubscribe();
+            await api("DELETE", "push/subscriptions");
+            toast("Notifications off");
+          }),
+        },
+        "Turn off",
+      ),
+    ),
+  );
+}
+
+// Tapping a notification opens a link like /#today; switch to that tab if the app is already open.
+window.addEventListener("hashchange", () => {
+  const tab = location.hash.slice(1);
+  if (!tabs.hidden && ["today", "week", "chores", "family"].includes(tab) && tab !== state.tab) {
+    state.tab = tab;
+    refresh();
+  }
+});
+
+// ---------- Sheets ----------
+
+const sheetOpen = () => !sheet.hidden;
+
+/**
+ * Every screen opens with a Back button at the top, and the phone's own back gesture
+ * (or Android's back button) closes it too: opening a screen adds a history step.
+ */
+function openSheet(...all) {
+  const nodes = all.flat(Infinity).filter((n) => n !== null && n !== undefined && n !== false);
+  const back = h(
+    "button.sheet-back",
+    { type: "button", onclick: () => closeSheet(), "aria-label": "Back, without saving" },
+    "‹ Back",
+  );
+  sheetBody.replaceChildren(back, ...nodes);
+  // A screen that closes and opens the next one keeps the same history step.
+  if (pendingBack) {
+    clearTimeout(pendingBack);
+    pendingBack = null;
+  } else if (sheet.hidden) history.pushState({ sheet: true }, "");
+  sheet.hidden = false;
+  document.body.classList.add("sheet-open");
+  sheetBody.scrollTop = 0;
+  // No automatic focus: on phones it pops the keyboard and can zoom the page.
+}
+
+function closeSheet({ fromHistory = false } = {}) {
+  if (sheet.hidden) return;
+  sheet.hidden = true;
+  document.body.classList.remove("sheet-open");
+  sheetBody.replaceChildren();
+  if (!fromHistory && history.state?.sheet)
+    pendingBack = setTimeout(() => {
+      pendingBack = null;
+      history.back();
+    }, 0);
+}
+let pendingBack = null;
+
+window.addEventListener("popstate", () => {
+  if (sheetOpen() && !history.state?.sheet) closeSheet({ fromHistory: true });
+});
+
+sheet.addEventListener("click", (ev) => ev.target === sheet && closeSheet());
+document.addEventListener("keydown", (ev) => ev.key === "Escape" && sheetOpen() && closeSheet());
+
+function personChips(selected, { allowNone = false, multi = false } = {}) {
+  if (multi) return peopleMulti(selected);
+  let value = selected ?? null;
+  const box = h("div.chips");
+  const options = [
+    ...(allowNone ? [{ id: null, display_name: "Anyone", colour: null }] : []),
+    ...state.household.people,
+  ];
+  for (const p of options) {
+    const chip = h(
+      "button.chip",
+      {
+        type: "button",
+        "aria-pressed": String(p.id === value),
+        style: p.colour ? { borderColor: p.colour } : undefined,
+        onclick: () => {
+          value = p.id;
+          for (const c of box.children) c.setAttribute("aria-pressed", String(c === chip));
+        },
+      },
+      p.display_name,
+    );
+    box.append(chip);
+  }
+  box.value = () => value;
+  return box;
+}
+
+/** Person chips where several can be on; at least one stays on. value() is a list of ids. */
+function peopleMulti(selected) {
+  const chosen = new Set(selected ?? []);
+  const box = h("div.chips");
+  for (const p of state.household.people) {
+    const chip = h(
+      "button.chip",
+      {
+        type: "button",
+        "aria-pressed": String(chosen.has(p.id)),
+        style: p.colour ? { borderColor: p.colour } : undefined,
+        onclick: () => {
+          if (chosen.has(p.id)) {
+            if (chosen.size > 1) chosen.delete(p.id);
+          } else chosen.add(p.id);
+          chip.setAttribute("aria-pressed", String(chosen.has(p.id)));
+        },
+      },
+      p.display_name,
+    );
+    box.append(chip);
+  }
+  // In the order the family is listed, so the first is the main one.
+  box.value = () => state.household.people.map((p) => p.id).filter((id) => chosen.has(id));
+  return box;
+}
+
+// ---------- Smart capture (M3): paste a message, get a draft event ----------
+
+/** Minutes from "14:00" to "16:00"; an end before the start runs past midnight. */
+function minutesBetween(a, b) {
+  const m = (t) => Number(t.slice(0, 2)) * 60 + Number(t.slice(3, 5));
+  const diff = m(b) - m(a);
+  return diff > 0 ? diff : diff + 1440;
+}
+
+const KIND_LABELS = {
+  other: "Other",
+  birthday: "Birthday",
+  appointment: "Appointment",
+  school: "School",
+  social: "Social",
+  bin: "Bins",
+  observance: "Observance",
+  renewal: "Renewal",
+};
+
+let parserModule = null;
+/** The parser is ~50 KB, so it only loads the first time someone captures. */
+async function loadParser() {
+  parserModule ??= await import("/vendor/capture.js");
+  return parserModule;
+}
+
+/** { text, plan } from a PDF. Scanned PDFs have no text layer, so page 1 is read as a photo. */
+async function readPdf(file, onStatus) {
+  const pdfjs = await import("/vendor/pdf/pdf.min.mjs");
+  pdfjs.GlobalWorkerOptions.workerSrc = "/vendor/pdf/pdf.worker.min.mjs";
+  const doc = await pdfjs.getDocument({ data: await file.arrayBuffer() }).promise;
+  const pages = [];
+  for (let i = 1; i <= Math.min(doc.numPages, 5); i++) {
+    const content = await (await doc.getPage(i)).getTextContent();
+    pages.push(content.items.map((it) => it.str + (it.hasEOL ? "\n" : " ")).join(""));
+  }
+  const text = pages
+    .join("\n")
+    .replace(/[ \t]+/g, " ")
+    .trim();
+  if (text.length > 20) {
+    const cap = await loadParser();
+    // A council calendar drawn as month grids with coloured ticks: the text has the days
+    // but not which bins, so the page is drawn and the ticks' colours are read too.
+    if (/recycl|\bbins?\b|waste|rubbish/i.test(text)) {
+      const bins = await readPdfBinGrid(doc, cap).catch(() => null);
+      if (bins) {
+        const listed = cap.parseBinCalendar(text);
+        if (listed?.put_out_by) bins.put_out_by = listed.put_out_by;
+        return { text, plan: null, bins };
+      }
+    }
+    return { text, plan: cap.parseMealPlan(text) };
+  }
+  onStatus("No text in this PDF, reading it as a picture…");
+  const page = await doc.getPage(1);
+  const viewport = page.getViewport({ scale: 2 });
+  const canvas = Object.assign(document.createElement("canvas"), {
+    width: viewport.width,
+    height: viewport.height,
+  });
+  await page.render({ canvasContext: canvas.getContext("2d"), viewport }).promise;
+  return readImage(canvas, onStatus);
+}
+
+/**
+ * Bin days from a PDF's first page: word boxes from its text (exact, no OCR needed) and
+ * colours from the page drawn about 1600px wide, the size the grid reader expects.
+ */
+async function readPdfBinGrid(doc, cap) {
+  const page = await doc.getPage(1);
+  const scale = 1600 / page.getViewport({ scale: 1 }).width;
+  const viewport = page.getViewport({ scale });
+  const canvas = Object.assign(document.createElement("canvas"), {
+    width: Math.round(viewport.width),
+    height: Math.round(viewport.height),
+  });
+  const g = canvas.getContext("2d", { willReadFrequently: true });
+  await page.render({ canvasContext: g, viewport }).promise;
+  const words = [];
+  for (const it of (await page.getTextContent()).items) {
+    const str = it.str ?? "";
+    if (!str.trim()) continue;
+    const [x, y] = viewport.convertToViewportPoint(it.transform[4], it.transform[5]);
+    const h = Math.hypot(it.transform[2], it.transform[3]) * scale;
+    const w = it.width * scale;
+    // One text run can hold several words ("December 2026"): split it by letters.
+    for (const m of str.matchAll(/\S+/g)) {
+      const x0 = x + (w * m.index) / str.length;
+      words.push({
+        text: m[0],
+        conf: 95,
+        x0,
+        x1: x0 + (w * m[0].length) / str.length,
+        y0: y - h,
+        y1: y,
+      });
+    }
+  }
+  const px = g.getImageData(0, 0, canvas.width, canvas.height);
+  const map = cap.colourMap(px.data, canvas.width, canvas.height, 4);
+  return cap.parseBinPdfGrid(words, map.at, 4);
+}
+
+/**
+ * Small screenshots read badly ("23 Mar" came out as "33 Mar"), and big phone photos
+ * split words, so images are scaled to about 1600px wide and turned grey before reading.
+ */
+async function enlarge(image, filter = "grayscale(1) contrast(1.2)") {
+  const bitmap = image instanceof HTMLCanvasElement ? image : await createImageBitmap(image);
+  // About 1600px wide reads best: small screenshots go up, big phone photos come down.
+  const scale = Math.min(3, Math.max(0.3, 1600 / bitmap.width));
+  const canvas = Object.assign(document.createElement("canvas"), {
+    width: Math.round(bitmap.width * scale),
+    height: Math.round(bitmap.height * scale),
+  });
+  const g = canvas.getContext("2d", { willReadFrequently: true });
+  g.filter = filter;
+  g.imageSmoothingQuality = "high";
+  g.drawImage(bitmap, 0, 0, canvas.width, canvas.height);
+  return canvas;
+}
+
+/** Word boxes from a Tesseract result, for laying out photos with columns. */
+function wordsOf(data) {
+  const words = [];
+  for (const b of data.blocks ?? [])
+    for (const p of b.paragraphs)
+      for (const l of p.lines)
+        for (const w of l.words) words.push({ text: w.text, conf: w.confidence, ...w.bbox });
+  return words;
+}
+
+/**
+ * Text from a photo, read on this phone with Tesseract. Nothing is uploaded.
+ * A photo that looks like a weekly meal plan is read a second time for white text on
+ * coloured boxes, laid out box by box, and returned as `plan` (M5, #69). Returns { text, plan }.
+ */
+async function readImage(image, onStatus) {
+  const mod = await import("/vendor/ocr/tesseract.esm.min.js");
+  const { createWorker } = mod.default ?? mod;
+  let pass = "Reading";
+  const worker = await createWorker("eng", 1, {
+    workerPath: "/vendor/ocr/worker.min.js",
+    corePath: "/vendor/ocr",
+    langPath: "/vendor/ocr",
+    logger: (m) => {
+      if (m.status === "recognizing text") onStatus(`${pass}… ${Math.round(m.progress * 100)}%`);
+    },
+  });
+  try {
+    const { data } = await worker.recognize(await enlarge(image), {}, { blocks: true, text: true });
+    const text = data.text.trim();
+    const cap = await loadParser();
+    const binLike = /recycl|\bbins?\b|waste|collection|rubbish/i.test(text);
+    if (!cap.looksLikeMealPlan(text) && binLike) {
+      // A council calendar as month grids with coloured ticks: read the day numbers
+      // from a softened copy (photos of screens shimmer) and the bins from the colours.
+      pass = "Reading the bin calendar";
+      const soft = await enlarge(image);
+      const sg = soft.getContext("2d", { willReadFrequently: true });
+      const sp = sg.getImageData(0, 0, soft.width, soft.height);
+      cap.softenForOcr(sp.data, soft.width, soft.height);
+      sg.putImageData(sp, 0, 0);
+      await worker.setParameters({ tessedit_pageseg_mode: "11" });
+      const grid = await worker.recognize(soft, {}, { blocks: true });
+      const colour = await enlarge(image, "none");
+      const px = colour.getContext("2d").getImageData(0, 0, colour.width, colour.height);
+      const map = cap.colourMap(px.data, colour.width, colour.height, 4);
+      const bins = cap.parseBinGrid(wordsOf(grid.data), map.at, 4);
+      if (bins) {
+        const listed = cap.parseBinCalendar(text);
+        if (listed?.put_out_by) bins.put_out_by = listed.put_out_by;
+        return { text, plan: null, bins };
+      }
+    }
+    if (!cap.looksLikeMealPlan(text)) {
+      // A temple calendar laid out as a grid of dates (observances by month).
+      const festivals = cap.parseObservanceGrid(cap.mergeReadings([wordsOf(data)]));
+      return { text, plan: null, festivals, binLike };
+    }
+
+    pass = "Reading the coloured boxes";
+    const colour = await enlarge(image, "none");
+    const g = colour.getContext("2d", { willReadFrequently: true });
+    const pixels = g.getImageData(0, 0, colour.width, colour.height);
+    cap.lightTextMask(pixels.data);
+    g.putImageData(pixels, 0, 0);
+    const light = await worker.recognize(colour, {}, { blocks: true });
+    const dark = wordsOf(data);
+    const plans = [cap.mergeReadings([dark, wordsOf(light.data)]), cap.mergeReadings([dark])].map(
+      (words) => cap.parseMealPlan(cap.layoutText(words)),
+    );
+    const plan = plans.reduce((a, b) => (cap.mealCount(b) > cap.mealCount(a) ? b : a));
+    return { text, plan };
+  } finally {
+    await worker.terminate();
+  }
+}
+
+/** Opens capture; shared = { text, file } when another app shared something to OpenBaya. */
+function openCaptureSheet(shared = {}, { mode } = {}) {
+  let via = shared.text || shared.file ? "share" : mode === "speak" ? "voice" : "paste";
+  const text = h("textarea", {
+    id: "ctext",
+    rows: 8,
+    maxlength: 20000,
+    placeholder: "Paste a WhatsApp message, an email or a text…",
+  });
+  const err = h("p.error");
+  const status = h("p.sub");
+  const file = h("input", {
+    type: "file",
+    accept: "image/*,application/pdf",
+    hidden: true,
+    onchange: () => readFile(file.files[0]),
+  });
+  async function readFile(f) {
+    if (!f) return;
+    err.textContent = "";
+    const isPdf = f.type === "application/pdf" || /\.pdf$/i.test(f.name);
+    status.textContent = isPdf ? "Opening the PDF…" : "Getting the reader ready…";
+    try {
+      const read = isPdf
+        ? await readPdf(f, (s) => (status.textContent = s))
+        : await readImage(f, (s) => (status.textContent = s));
+      const got = read.text;
+      if (!got) throw new Error("no words found");
+      const { cleanScanned, parseBinCalendar } = await loadParser();
+      // A week of meals from a diet sheet (#69).
+      if (read.plan) {
+        closeSheet();
+        openMealImport(read.plan, isPdf ? "pdf" : "photo");
+        return;
+      }
+      if (read.bins) {
+        closeSheet();
+        openBinImport(read.bins, "photo");
+        return;
+      }
+      if (read.festivals) {
+        closeSheet();
+        openObservanceImport(read.festivals, "photo");
+        return;
+      }
+      // A council collection timetable is a year of bin days, not one event.
+      const bins = parseBinCalendar(got);
+      if (bins) {
+        closeSheet();
+        openBinImport(bins, isPdf ? "pdf" : "photo");
+        return;
+      }
+      if (await openListIfFestivals(got, isPdf ? "pdf" : "photo")) return;
+      if (read.binLike && !read.festivals?.length) {
+        // A collection timetable we couldn't lay out: one garbled event would be worse.
+        status.textContent = "";
+        err.textContent =
+          "That looks like a bin collection calendar, but the days couldn't be read. Try a straight-on photo of the whole calendar, or a screenshot or PDF of it.";
+        return;
+      }
+      text.value = cleanScanned(got);
+      if (via !== "share") via = isPdf ? "pdf" : "photo";
+      status.textContent = "Check the words below, fix anything odd, then tap Read it.";
+    } catch (e) {
+      status.textContent = "";
+      err.textContent = `Couldn't read that file: ${e.message}`;
+    } finally {
+      file.value = "";
+    }
+  }
+  text.addEventListener("input", () => {
+    if (!text.value) via = "paste";
+  });
+  const form = h(
+    "form",
+    {
+      onsubmit: async (ev) => {
+        ev.preventDefault();
+        if (!text.value.trim()) return;
+        try {
+          if (await openListIfFestivals(text.value, via)) return;
+          const { parseCapture, parseMealPlan } = await loadParser();
+          const plan = parseMealPlan(text.value);
+          if (plan) {
+            closeSheet();
+            openMealImport(plan, via);
+            return;
+          }
+          const draft = parseCapture(text.value, {
+            people: state.household.people.map((p) => p.display_name),
+          });
+          closeSheet();
+          openEventSheet(null, { ...draft, captured_via: via, source_text: text.value });
+        } catch (e) {
+          err.textContent = `Couldn't read that: ${e.message}`;
+        }
+      },
+    },
+    h("h1", "Capture"),
+    h(
+      "p.sub",
+      "Paste a message, or pick a photo or PDF of a letter. OpenBaya fills in an event for you to check. It's read on this phone; nothing is saved until you tap Add. ",
+      h("a", { href: "/privacy.html" }, "What's read, and where"),
+    ),
+    file,
+    h(
+      "button.capture-btn",
+      { type: "button", onclick: () => file.click() },
+      "Photo or PDF of a letter",
+    ),
+    status,
+    h(
+      "div.label-row",
+      h("label", { for: "ctext" }, "Message"),
+      navigator.clipboard?.readText
+        ? h(
+            "button.link",
+            {
+              type: "button",
+              onclick: async () => {
+                try {
+                  text.value = await navigator.clipboard.readText();
+                  via = "paste";
+                } catch {
+                  err.textContent = "Couldn't open the clipboard. Long-press the box and Paste.";
+                }
+              },
+            },
+            "Paste",
+          )
+        : null,
+    ),
+    text,
+    err,
+    shareTip(),
+    h(
+      "div.row",
+      { style: { marginTop: "16px" } },
+      h("button", { type: "button", onclick: closeSheet }, "Cancel"),
+      h("button.primary", { type: "submit" }, "Read it"),
+    ),
+  );
+  openSheet(form);
+  if (shared.file) readFile(shared.file);
+  else if (shared.text) {
+    text.value = shared.text;
+    form.requestSubmit();
+  } else if (mode === "file") file.click();
+  else if (mode === "paste" && navigator.clipboard?.readText)
+    navigator.clipboard
+      .readText()
+      .then((t) => {
+        if (!t.trim()) return;
+        text.value = t;
+        form.requestSubmit();
+      })
+      .catch(() => text.focus());
+  else if (mode === "speak") listen(text, status);
+  else setTimeout(() => text.focus(), 50);
+}
+
+/**
+ * Speak it: the browser's own speech recognition where there is one (Chrome, Safari),
+ * otherwise the keyboard's microphone key does the same job.
+ */
+function listen(text, status) {
+  const Rec = window.SpeechRecognition || window.webkitSpeechRecognition;
+  if (!Rec) {
+    status.textContent = "Tap the microphone on your keyboard and say what's happening.";
+    text.focus();
+    return;
+  }
+  const rec = new Rec();
+  rec.lang = navigator.language || "en-GB";
+  rec.interimResults = true;
+  rec.continuous = false;
+  status.textContent = "Listening… say something like “Swimming on Saturday at 10”.";
+  rec.onresult = (ev) => {
+    text.value = [...ev.results].map((r) => r[0].transcript).join(" ");
+  };
+  rec.onerror = () => {
+    status.textContent = "Couldn't hear that. Tap the microphone on your keyboard instead.";
+    text.focus();
+  };
+  rec.onend = () => {
+    if (text.value.trim()) {
+      status.textContent = "Check the words, then tap Read it.";
+    }
+  };
+  try {
+    rec.start();
+  } catch {
+    rec.onerror();
+  }
+}
+
+/** How to get things from other apps into OpenBaya, for this kind of phone. */
+function shareTip() {
+  const ios = /iPhone|iPad|iPod/.test(navigator.userAgent);
+  const installed = navigator.standalone || matchMedia("(display-mode: standalone)").matches;
+  let tip;
+  if (ios)
+    tip =
+      "iPhone can't share straight into a home screen app. In WhatsApp, Messages or Mail, long-press the message, tap Copy, then come here and tap Paste. For a paper letter, tap Photo or PDF and take a picture.";
+  else if (!installed)
+    tip =
+      "Install OpenBaya (browser menu, then Install app) and it appears in the Share menu of WhatsApp, Gmail and Files.";
+  else
+    tip =
+      "You can also share to OpenBaya: in WhatsApp, Gmail or Files tap Share and pick OpenBaya.";
+  return h(
+    "details.tip",
+    h("summary", "Sharing from other apps"),
+    h("p", tip),
+    ios
+      ? h("p", h("a", { href: "/iphone.html" }, "iPhone guide, with an optional Share shortcut"))
+      : null,
+  );
+}
+
+/**
+ * Bin calendar import (#53). The person ticks which bins go out on the first
+ * collection; fortnightly bins alternate from there. Each future collection
+ * becomes an all-day "bin" event, so it shows on Today, the week and the TV.
+ */
+async function openBinImport(cal, via) {
+  const { binSchedule } = await loadParser();
+  const today = localDate();
+  const upcoming = { ...cal, dates: cal.dates.filter((d) => d.date >= today) };
+  const fortnightly = cal.streams.filter((s) => s.every === 2);
+  const weekly = cal.streams.filter((s) => s.every === 1);
+  const first = upcoming.dates[0]?.date;
+  // Read from the calendar's colours, so there's nothing to pick.
+  const known = upcoming.dates.length > 0 && upcoming.dates.every((d) => d.bins);
+  const picks = fortnightly.map((s, i) =>
+    h("input", { type: "checkbox", id: `bin${i}`, value: s.name, checked: i === 0 }),
+  );
+  // Councils tell bins apart by colour; the person names each one once (#53).
+  const COLOURS = [
+    "",
+    "black",
+    "grey",
+    "green",
+    "blue",
+    "brown",
+    "purple",
+    "red",
+    "yellow",
+    "white",
+  ];
+  const colourPicks = cal.streams.map((s) =>
+    h(
+      "select",
+      { "aria-label": `${s.name} bin colour`, onchange: () => showPreview() },
+      ...COLOURS.map((c) =>
+        h("option", { value: c }, c ? c[0].toUpperCase() + c.slice(1) : "Colour?"),
+      ),
+    ),
+  );
+  const SWATCH = {
+    brown: "#7a4a24",
+    green: "#2e8b57",
+    blue: "#2f6fd1",
+    grey: "#8a8f98",
+    yellow: "#e6c229",
+    purple: "#7d4fc9",
+    red: "#d64545",
+  };
+  const colourOf = (name) => colourPicks[cal.streams.findIndex((s) => s.name === name)]?.value;
+  const binLabel = (name) => (colourOf(name) ? `${name} (${colourOf(name)})` : name);
+  const dot = (name) =>
+    colourOf(name)
+      ? h("span.bin-dot", { style: { background: SWATCH[colourOf(name)] ?? colourOf(name) } })
+      : null;
+  const preview = h("ul.bin-preview");
+  const chosen = () => picks.filter((p) => p.checked).map((p) => p.value);
+  const plan = () => binSchedule(upcoming, chosen());
+  const showPreview = () =>
+    preview.replaceChildren(
+      ...plan()
+        .slice(0, 4)
+        .map((d) =>
+          h(
+            "li",
+            h("strong", dayLabel(d.date, "short")),
+            " ",
+            ...d.bins.flatMap((b, i) => [i ? ", " : null, dot(b), b]),
+            d.revised ? h("span.sub", " (moved)") : null,
+          ),
+        ),
+    );
+  picks.forEach((p) => p.addEventListener("change", showPreview));
+  showPreview();
+  const err = h("p.error");
+  const save = h("button.primary", { type: "submit" }, `Add ${upcoming.dates.length} bin days`);
+  let remaining = null; // after a failure, only the days not yet added
+  if (!first) {
+    toast("Every date in that timetable has passed.");
+    return;
+  }
+  openSheet(
+    h(
+      "form",
+      {
+        onsubmit: async (ev) => {
+          ev.preventDefault();
+          save.disabled = true;
+          const days = remaining ?? plan();
+          let added = 0;
+          try {
+            for (const d of days) {
+              await api("POST", "events", {
+                title: `Bins: ${d.bins.map(binLabel).join(", ")}`,
+                starts_at: d.date,
+                all_day: true,
+                kind: "bin",
+                captured_via: via,
+                notes:
+                  [
+                    cal.put_out_by && `Out by ${cal.put_out_by}`,
+                    d.revised && "Day moved by the council",
+                  ]
+                    .filter(Boolean)
+                    .join(". ") || null,
+                meta: {
+                  bins: d.bins.join(", "),
+                  colours: d.bins.map((b) => colourOf(b) || "?").join(", "),
+                },
+              });
+              added++;
+              save.textContent = `Adding… ${added} of ${days.length}`;
+            }
+            closeSheet();
+            toast(`Added ${added} bin days`);
+            showApp();
+          } catch (e) {
+            err.textContent = `Stopped after ${added} of ${days.length}: ${e.message}`;
+            save.disabled = false;
+            save.textContent = "Try the rest again";
+            remaining = days.slice(added);
+            [...picks, ...colourPicks].forEach((p) => (p.disabled = true));
+          }
+        },
+      },
+      h("h1", "Bin calendar"),
+      h(
+        "p.sub",
+        `${upcoming.dates.length} collections${cal.collection_day ? ` on ${cal.collection_day}s` : ""}, ` +
+          `${dayLabel(first, "short")} to ${dayLabel(upcoming.dates.at(-1).date, "short")}` +
+          (cal.put_out_by ? `. Bins out by ${cal.put_out_by}.` : "."),
+      ),
+      weekly.length ? h("p", `Every week: ${weekly.map((s) => s.name).join(", ")}.`) : null,
+      fortnightly.length && !known
+        ? h(
+            "fieldset.bin-picks",
+            h(
+              "legend",
+              `Which bins go out ${/^To/.test(dayLabel(first)) ? dayLabel(first).toLowerCase() : `on ${dayLabel(first)}`}? Check the colours on the calendar.`,
+            ),
+            ...fortnightly.map((s, i) =>
+              h("label.check", { for: `bin${i}` }, picks[i], ` ${s.name}`),
+            ),
+            h("p.sub", "The others go out the week after, and they swap each week from then on."),
+          )
+        : null,
+      h("h2", "Bin colours"),
+      h("div.bin-colours", ...cal.streams.flatMap((s, i) => [h("span", s.name), colourPicks[i]])),
+      h("h2", "Coming up"),
+      preview,
+      ...cal.notes.map((n) => h("p.sub", n)),
+      err,
+      h(
+        "div.row",
+        { style: { marginTop: "16px" } },
+        h("button", { type: "button", onclick: closeSheet }, "Cancel"),
+        save,
+      ),
+    ),
+  );
+}
+
+/** A temple's festival list opens the festival import instead of a single event. */
+async function openListIfFestivals(text, via) {
+  const { parseObservanceList } = await loadParser();
+  const list = parseObservanceList(text);
+  if (!list) return false;
+  closeSheet();
+  openObservanceImport(list, via);
+  return true;
+}
+
+/**
+ * Festival import (#55): the temple's dates for the year, each with a tick box.
+ * Ticked ones become all-day "observance" events for the whole family.
+ */
+function openObservanceImport(list, via) {
+  const today = localDate();
+  const upcoming = list.filter((o) => o.date >= today);
+  if (!upcoming.length) {
+    toast("Every date in that calendar has passed.");
+    return;
+  }
+  const boxes = upcoming.map((o, i) =>
+    h("input", { type: "checkbox", id: `obs${i}`, checked: true, onchange: () => count() }),
+  );
+  const names = upcoming.map((o) => h("input.obs-name", { value: o.name, maxlength: 80 }));
+  const save = h("button.primary", { type: "submit" });
+  const count = () => {
+    const n = boxes.filter((b) => b.checked).length;
+    save.textContent = `Add ${n} ${n === 1 ? "festival" : "festivals"}`;
+    save.disabled = n === 0;
+  };
+  count();
+  const err = h("p.error");
+  const done = new Set(); // indexes already added, so a retry doesn't add them twice
+  openSheet(
+    h(
+      "form",
+      {
+        onsubmit: async (ev) => {
+          ev.preventDefault();
+          save.disabled = true;
+          const picked = upcoming.map((o, i) => i).filter((i) => boxes[i].checked && !done.has(i));
+          let added = 0;
+          try {
+            for (const i of picked) {
+              await api("POST", "events", {
+                title: names[i].value.trim() || upcoming[i].name,
+                starts_at: upcoming[i].date,
+                all_day: true,
+                kind: "observance",
+                captured_via: via,
+              });
+              done.add(i);
+              save.textContent = `Adding… ${++added} of ${picked.length}`;
+            }
+            closeSheet();
+            toast(`Added ${done.size} festivals`);
+            showApp();
+          } catch (e) {
+            err.textContent = `Stopped after ${done.size}: ${e.message}`;
+            save.disabled = false;
+            save.textContent = "Try the rest again";
+          }
+        },
+      },
+      h("h1", "Festivals"),
+      h(
+        "p.sub",
+        `${upcoming.length} dates from ${dayLabel(upcoming[0].date, "short")} to ${dayLabel(upcoming.at(-1).date, "short")}. ` +
+          "Untick any you don't keep, and fix a name if it reads oddly.",
+      ),
+      h(
+        "ul.obs-list",
+        ...upcoming.map((o, i) =>
+          h("li", boxes[i], h("label", { for: `obs${i}` }, dayLabel(o.date, "short")), names[i]),
+        ),
+      ),
+      err,
+      h(
+        "div.row",
+        { style: { marginTop: "16px" } },
+        h("button", { type: "button", onclick: closeSheet }, "Cancel"),
+        save,
+      ),
+    ),
+  );
+}
+
+// ---------- Meals (M5) ----------
+
+const MEAL_SLOTS = [
+  ["breakfast", "Breakfast"],
+  ["lunch", "Lunch"],
+  ["dinner", "Dinner"],
+];
+const SLOT_LABELS = { breakfast: "Breakfast", lunch: "Lunch", dinner: "Dinner", snack: "Snacks" };
+const DAY_NAMES = ["Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday", "Sunday"];
+
+/** The Monday after today (plans usually arrive before the week they're for). */
+function nextMonday() {
+  const today = localDate();
+  const dow = (new Date(`${today}T12:00:00Z`).getUTCDay() + 6) % 7; // 0 = Monday
+  return addDays(today, 7 - dow);
+}
+
+/**
+ * Meal plan import (#69): the week as read, one box per meal to fix before saving.
+ * Saved for a chosen week and, for a diet, for one person.
+ */
+function openMealImport(plan, via) {
+  const start = h("input", { type: "date", value: nextMonday(), required: true });
+  const who = personChips(null, { allowNone: true });
+  who.firstChild.textContent = "Family";
+  const byDay = new Map(plan.days.map((d) => [d.day, d.meals]));
+  const heads = [];
+  const boxes = DAY_NAMES.map((name, day) => {
+    const head = h("h3.meal-day", name);
+    heads.push(head);
+    return {
+      head,
+      inputs: MEAL_SLOTS.map(([slot, label]) =>
+        h("input.meal-dish", {
+          value: byDay.get(day)?.[slot] ?? "",
+          maxlength: 200,
+          placeholder: label,
+          "aria-label": `${name} ${label.toLowerCase()}`,
+        }),
+      ),
+    };
+  });
+  const snacks = h("input.meal-dish", {
+    value: plan.snacks ?? "",
+    maxlength: 200,
+    placeholder: "Snacks for every day (optional)",
+  });
+  const label = () => {
+    if (!start.value) return;
+    boxes.forEach((b, i) => (b.head.textContent = dayLabel(addDays(start.value, i), "short")));
+  };
+  start.addEventListener("change", label);
+  label();
+  const found = plan.days.reduce((n, d) => n + Object.keys(d.meals).length, 0);
+  const err = h("p.error");
+  const save = h("button.primary", { type: "submit" }, "Save the week");
+  openSheet(
+    h(
+      "form",
+      {
+        onsubmit: async (ev) => {
+          ev.preventDefault();
+          const meals = boxes.flatMap((b, i) => {
+            const date = addDays(start.value, i);
+            const rows = b.inputs
+              .map((input, s) => ({ date, slot: MEAL_SLOTS[s][0], dish: input.value.trim() }))
+              .filter((m) => m.dish);
+            if (snacks.value.trim()) rows.push({ date, slot: "snack", dish: snacks.value.trim() });
+            return rows;
+          });
+          if (!meals.length) {
+            err.textContent = "Add at least one meal.";
+            return;
+          }
+          save.disabled = true;
+          try {
+            await api("POST", "meal-plans", {
+              title: plan.title || `Week of ${dayLabel(start.value, "short")}`,
+              person_id: who.value(),
+              meals,
+            });
+            closeSheet();
+            toast(`Saved ${meals.length} meals`);
+            showApp();
+          } catch (e) {
+            err.textContent = e.message;
+            save.disabled = false;
+          }
+        },
+      },
+      h("h1", "Meal plan"),
+      h(
+        "p.sub",
+        `Found ${found} of 21 meals${via === "photo" ? " in the photo" : ""}. ` +
+          "Fix anything that reads oddly, fill any gaps, then save.",
+      ),
+      h("label", "Week starting", start),
+      h("label", "Whose plan", who),
+      ...boxes.map((b) => h("div.meal-day-box", b.head, ...b.inputs)),
+      h("h3.meal-day", "Snacks"),
+      snacks,
+      err,
+      h(
+        "div.row",
+        { style: { marginTop: "16px" } },
+        h("button", { type: "button", onclick: closeSheet }, "Cancel"),
+        save,
+      ),
+    ),
+  );
+}
+
+/** Fix or remove one meal, or the whole plan it came from. */
+function openMealSheet(meal) {
+  const dish = h("input", { value: meal.dish, maxlength: 200, required: true });
+  const err = h("p.error");
+  const act = async (fn, done) => {
+    try {
+      await fn();
+      closeSheet();
+      toast(done);
+      refresh();
+    } catch (e) {
+      err.textContent = e.message;
+    }
+  };
+  openSheet(
+    h(
+      "form",
+      {
+        onsubmit: (ev) => {
+          ev.preventDefault();
+          act(() => api("PATCH", `meals/${meal.id}`, { dish: dish.value.trim() }), "Saved");
+        },
+      },
+      h("h1", `${SLOT_LABELS[meal.slot]} · ${dayLabel(meal.date, "short")}`),
+      h("label", "Dish", dish),
+      meal.ingredients.length
+        ? h("p.sub", `Needs: ${meal.ingredients.map((i) => i.name).join(", ")}`)
+        : null,
+      err,
+      h(
+        "div.row",
+        { style: { marginTop: "16px" } },
+        h(
+          "button",
+          {
+            type: "button",
+            onclick: () => act(() => api("DELETE", `meals/${meal.id}`), "Removed"),
+          },
+          "Remove",
+        ),
+        h("button.primary", { type: "submit" }, "Save"),
+      ),
+      h(
+        "button.link.danger",
+        {
+          type: "button",
+          onclick: () =>
+            confirm("Delete every meal from this plan?") &&
+            act(() => api("DELETE", `meal-plans/${meal.plan_id}`), "Plan deleted"),
+        },
+        "Delete the whole plan",
+      ),
+    ),
+  );
+}
+
+const showMeals = () => !hiddenKinds().has("meals");
+
+/** Today's meals (#70), breakfast to snacks; tap one to fix it. */
+function mealsSection(meals) {
+  if (!showMeals() || !meals?.length) return null;
+  const people = peopleById();
+  return [
+    h("h2", "Meals"),
+    h(
+      "ul.list.meals",
+      meals.map((m) =>
+        h(
+          "li.item",
+          {
+            role: "button",
+            tabIndex: 0,
+            onclick: () => openMealSheet(m),
+            onkeydown: (ev) => ev.key === "Enter" && openMealSheet(m),
+          },
+          h("span.when", SLOT_LABELS[m.slot]),
+          h(
+            "div.main",
+            h("div.title", m.dish),
+            m.person_id
+              ? h("div.meta", `${people.get(m.person_id)?.display_name ?? ""}'s plan`)
+              : null,
+          ),
+        ),
+      ),
+    ),
+  ];
+}
+
+/** A day's meals in one short line for the week view. */
+function mealsLine(meals) {
+  if (!showMeals() || !meals?.length) return null;
+  const main = meals.filter((m) => m.slot !== "snack");
+  if (!main.length) return null;
+  return h(
+    "p.meals-line",
+    main.map((m) =>
+      h(
+        "button.meal-chip",
+        { type: "button", onclick: () => openMealSheet(m) },
+        h("b", `${SLOT_LABELS[m.slot]} `),
+        m.dish,
+      ),
+    ),
+  );
+}
+
+/** Something shared from another app waits in the service worker's cache. */
+async function takeShared() {
+  history.replaceState(null, "", "/");
+  try {
+    const cache = await caches.open("openbaya-share");
+    const meta = await cache.match("/share/meta");
+    if (!meta) return;
+    const { text, file } = await meta.json();
+    const blob = file ? await (await cache.match("/share/file"))?.blob() : null;
+    await caches.delete("openbaya-share");
+    openCaptureSheet({
+      text,
+      file: blob ? new File([blob], file.name, { type: file.type }) : null,
+    });
+  } catch {
+    toast("Couldn't open what was shared. Try copy and paste.");
+  }
+}
+
+/**
+ * Something sent from the iPhone Share menu through the Shortcut waits on the hub for
+ * an hour. It's taken (and deleted there) when this phone opens, then read here as usual.
+ */
+let inboxBusy = false;
+async function checkInbox() {
+  if (inboxBusy || sheetOpen() || !state.me?.person_id) return;
+  inboxBusy = true;
+  try {
+    const { item, waiting } = await api("POST", "inbox/take");
+    if (!item) return;
+    let file = null;
+    if (item.file) {
+      const bytes = Uint8Array.from(atob(item.file), (ch) => ch.charCodeAt(0));
+      file = new File([bytes], item.name || "shared", { type: item.mime || "" });
+    }
+    openCaptureSheet({ text: item.text, file });
+    if (waiting)
+      toast(
+        `${waiting} more shared ${waiting === 1 ? "item waits" : "items wait"}: they open next.`,
+      );
+  } catch {
+    // Offline or an older hub: nothing to pick up.
+  } finally {
+    inboxBusy = false;
+  }
+}
+
+/** The Share menu Shortcut for iPhone: a send-only link for this person. */
+async function openShareLinkSheet() {
+  if (!confirm("Make a new Share menu link? Any older link you set up stops working.")) return;
+  try {
+    const { url } = await api("POST", "share-link");
+    const box = h("textarea", { rows: 3, readonly: true }, url);
+    openSheet(
+      h("h1", "iPhone Share menu"),
+      h(
+        "p.sub",
+        "This link lets your Shortcut send things to OpenBaya. It can only send, and only your phone picks them up. It's shown once.",
+      ),
+      box,
+      h(
+        "div.row",
+        { style: { marginTop: "12px" } },
+        h(
+          "button",
+          {
+            type: "button",
+            onclick: async () => {
+              try {
+                await navigator.clipboard.writeText(url);
+                toast("Copied");
+              } catch {
+                box.select();
+              }
+            },
+          },
+          "Copy link",
+        ),
+      ),
+      h("h2", "Make the Shortcut (once)"),
+      h(
+        "ol",
+        h("li", "Copy the link above, then open the Shortcuts app and tap +."),
+        h(
+          "li",
+          "Name it Add to OpenBaya. Tap the ⓘ button, turn on Show in Share Sheet, and set it to receive Text, Images, PDFs and Files.",
+        ),
+        h(
+          "li",
+          "Add the action Get Contents of URL. Paste the link as the URL. Tap the arrow: Method POST, Request Body Form. Add a field of type File, called file, set to Shortcut Input.",
+        ),
+        h("li", "Add the action Show Notification with Contents of URL as the text. Tap Done."),
+      ),
+      h(
+        "p.sub",
+        "Then in Photos, Mail, Safari or Files: Share → Add to OpenBaya, and open OpenBaya. For a WhatsApp message, tap and hold it, tap More, then the Share button at the bottom. ",
+        h("a", { href: "/iphone.html" }, "Full guide"),
+      ),
+      h(
+        "div.row",
+        { style: { marginTop: "16px" } },
+        h("button.primary", { type: "button", onclick: closeSheet }, "Done"),
+      ),
+    );
+  } catch (e) {
+    toast(e.message);
+  }
+}
+
+/** Suggested prep items from a capture, each one can be unticked or renamed. */
+function draftPrep(draft, dateInput) {
+  const rows = (draft.prep || []).map((p) => {
+    const on = h("input", { type: "checkbox", checked: true, "aria-label": `Add ${p.title}` });
+    const title = h("input", { value: p.title, maxlength: 120, "aria-label": "Prep item" });
+    const when = h("span.muted");
+    const due = () => {
+      if (!dateInput.value) return null;
+      const d = addDays(dateInput.value, -p.days_before);
+      return d < localDate() ? localDate() : d;
+    };
+    const show = () => (when.textContent = due() ? `by ${dayLabel(due(), "short")}` : "");
+    dateInput.addEventListener("change", show);
+    show();
+    return { el: h("li.draft-prep", on, title, when), on, title, due };
+  });
+  const box = rows.length
+    ? h(
+        "div.prep",
+        h("label", "Also add to the car park"),
+        h(
+          "ul.prep-list",
+          rows.map((r) => r.el),
+        ),
+      )
+    : null;
+  return {
+    box,
+    chosen: () =>
+      rows
+        .filter((r) => r.on.checked && r.title.value.trim())
+        .map((r) => ({ title: r.title.value, due_on: r.due() })),
+  };
+}
+
+/** Prep items for an event ("buy a present"), kept on the car park list. */
+function prepSection(event, eventDate) {
+  const box = h("div.prep");
+  const twoBefore = new Date(`${eventDate}T12:00:00`);
+  twoBefore.setDate(twoBefore.getDate() - 2);
+  const suggested = localDate(twoBefore.toISOString());
+  const input = h("input", {
+    maxlength: 120,
+    placeholder: "Buy a present…",
+    "aria-label": "New prep item",
+  });
+  const due = h("input", {
+    type: "date",
+    value: suggested < localDate() ? localDate() : suggested,
+    "aria-label": "Prep item due date",
+  });
+  const listEl = h("ul.prep-list");
+  const load = async () => {
+    const items = await api("GET", `chores?status=all&event_id=${event.id}`);
+    listEl.replaceChildren(
+      ...items.map((c) => {
+        const box = h("input", { type: "checkbox", checked: Boolean(c.done_at) });
+        box.addEventListener("change", async () => {
+          try {
+            await api("POST", `chores/${c.id}/${box.checked ? "complete" : "reopen"}`);
+          } catch (e) {
+            box.checked = !box.checked;
+            toast(e.message);
+          }
+        });
+        const when = c.due_on ? ` · by ${dayLabel(c.due_on, "short")}` : "";
+        return h("li", h("label.inline", box, ` ${c.title}`, h("span.muted", when)));
+      }),
+    );
+    if (!items.length) listEl.append(h("li.muted", "Nothing to prepare yet."));
+  };
+  const add = async () => {
+    if (!input.value.trim()) return;
+    try {
+      await api("POST", "chores", {
+        title: input.value,
+        list: "carpark",
+        due_on: due.value || null,
+        event_id: event.id,
+      });
+      input.value = "";
+      await load();
+      toast("Added to the car park");
+    } catch (e) {
+      toast(e.message);
+    }
+  };
+  input.addEventListener("keydown", (ev) => {
+    if (ev.key === "Enter") {
+      ev.preventDefault();
+      add();
+    }
+  });
+  box.append(
+    h("label", "To prepare"),
+    listEl,
+    h("div.row", input, due, h("button", { type: "button", onclick: add }, "Add")),
+  );
+  load().catch((e) => listEl.replaceChildren(h("li.muted", e.message)));
+  return box;
+}
+
+/**
+ * New or edit event. `draft` (from capture) pre-fills a new event; blanks the parser
+ * couldn't fill are highlighted so they get checked.
+ */
+function openEventSheet(existing, draft) {
+  const isEdit = Boolean(existing);
+  const startDate = existing
+    ? existing.all_day
+      ? existing.starts_at.slice(0, 10)
+      : localDate(existing.starts_at)
+    : draft?.date || localDate();
+  const title = h("input", {
+    value: existing?.title || draft?.title || "",
+    maxlength: 200,
+    required: true,
+    placeholder: "Swimming, dentist, school run…",
+    id: "etitle",
+  });
+  const date = h("input", { type: "date", value: startDate, required: true, id: "edate" });
+  const allDay = h("input", {
+    type: "checkbox",
+    checked: existing?.all_day || draft?.all_day || false,
+  });
+  const start = h("input", {
+    type: "time",
+    value:
+      existing && !existing.all_day ? clock24(existing.starts_at) : draft?.start_time || "09:00",
+    id: "estart",
+  });
+  const durations = [
+    ["15", "15 min"],
+    ["30", "30 min"],
+    ["60", "1 hour"],
+    ["90", "1½ hours"],
+    ["120", "2 hours"],
+    ["240", "4 hours"],
+    ["0", "No end time"],
+  ];
+  const currentDuration =
+    existing && !existing.all_day && existing.ends_at
+      ? String(Math.round((Date.parse(existing.ends_at) - Date.parse(existing.starts_at)) / 60000))
+      : existing
+        ? "0"
+        : draft?.start_time && draft?.end_time
+          ? String(minutesBetween(draft.start_time, draft.end_time))
+          : "60";
+  const duration = h(
+    "select",
+    { id: "edur" },
+    durations.map(([v, l]) => h("option", { value: v, selected: v === currentDuration }, l)),
+  );
+  if (![...duration.options].some((o) => o.selected))
+    duration.append(
+      h("option", { value: currentDuration, selected: true }, `${currentDuration} min`),
+    );
+  const location = h("input", {
+    value: existing?.location || draft?.location || "",
+    maxlength: 200,
+    placeholder: "Optional",
+    id: "eloc",
+  });
+  const named = state.household.people.find((p) => draft?.person_names?.includes(p.display_name));
+  const who = personChips(
+    existing
+      ? existing.for_ids?.length
+        ? existing.for_ids
+        : [existing.owner_id].filter(Boolean)
+      : [named?.id ?? state.me.person_id].filter(Boolean),
+    { multi: true },
+  );
+  const kind = h(
+    "select",
+    { id: "ekind" },
+    Object.entries(KIND_LABELS).map(([v, l]) =>
+      h("option", { value: v, selected: v === (existing?.kind || draft?.kind || "other") }, l),
+    ),
+  );
+  // The weekday next to the date makes a misread date obvious.
+  const weekday = h("span.muted.weekday");
+  const showWeekday = () =>
+    (weekday.textContent = date.value
+      ? new Intl.DateTimeFormat("en-GB", { weekday: "long", timeZone: "UTC" }).format(
+          new Date(date.value + "T00:00:00Z"),
+        )
+      : "");
+  date.addEventListener("change", showWeekday);
+  showWeekday();
+  const prep = draft ? draftPrep(draft, date) : null;
+  if (draft) {
+    if (!draft.title) title.classList.add("blank");
+    if (!draft.date) date.classList.add("blank");
+    if (!draft.all_day && !draft.start_time) start.classList.add("blank");
+  }
+  const timeRow = h(
+    "div.row",
+    h("div", h("label", { for: "estart" }, "Starts"), start),
+    h("div", h("label", { for: "edur" }, "Lasts"), duration),
+  );
+  // Repeating: classes and clubs that happen every week.
+  const repeat = h(
+    "select",
+    { id: "erepeat" },
+    [
+      ["none", "Doesn't repeat"],
+      ["weekly", "Every week"],
+      ["fortnightly", "Every 2 weeks"],
+      ["daily", "Every day"],
+      ["monthly", "Every month"],
+      ["yearly", "Every year"],
+    ].map(([v, l]) => h("option", { value: v }, l)),
+  );
+  const repeatUntil = h("input", { type: "date", id: "euntil" });
+  const untilBox = h(
+    "div",
+    { hidden: true },
+    h("label", { for: "euntil" }, "Until (optional)"),
+    repeatUntil,
+  );
+  repeat.addEventListener("change", () => (untilBox.hidden = repeat.value === "none"));
+  if (!existing && draft?.kind === "birthday") repeat.value = "yearly";
+  untilBox.hidden = repeat.value === "none";
+  // Remind me: any of these, per event.
+  const remindPicked = new Set(
+    existing?.remind ?? (draft?.kind === "birthday" ? ["eve", "morning"] : []),
+  );
+  const remindBox = h(
+    "div.chips.remind",
+    [
+      ["start", "When it starts"],
+      ["15m", "15 min before"],
+      ["1h", "1 hour before"],
+      ["1d", "A day before"],
+      ["eve", "Evening before"],
+      ["morning", "Morning of"],
+    ].map(([code, text]) => {
+      const chip = h(
+        "button.chip",
+        {
+          type: "button",
+          "aria-pressed": String(remindPicked.has(code)),
+          onclick: () => {
+            if (remindPicked.has(code)) remindPicked.delete(code);
+            else remindPicked.add(code);
+            chip.setAttribute("aria-pressed", String(remindPicked.has(code)));
+          },
+        },
+        text,
+      );
+      chip.dataset.code = code;
+      return chip;
+    }),
+  );
+  const setRemind = (codes) => {
+    remindPicked.clear();
+    codes.forEach((x) => remindPicked.add(x));
+    for (const chip of remindBox.children)
+      chip.setAttribute("aria-pressed", String(remindPicked.has(chip.dataset.code)));
+  };
+  // Birthdays: the year they were born, to show the age they turn.
+  const born = h("input", {
+    id: "eborn",
+    type: "number",
+    inputmode: "numeric",
+    min: 1900,
+    max: new Date().getFullYear(),
+    placeholder: "Optional, e.g. 2018",
+    value: existing?.meta?.born ?? draft?.meta?.born ?? "",
+  });
+  const bornBox = h("div", h("label", { for: "eborn" }, "Born in (year)"), born);
+  const showBorn = () => (bornBox.hidden = kind.value !== "birthday");
+  kind.addEventListener("change", showBorn);
+  showBorn();
+  // Birthdays: all day, every year, reminders the evening before and that morning.
+  kind.addEventListener("change", () => {
+    if (kind.value !== "birthday") return;
+    allDay.checked = true;
+    allDay.dispatchEvent(new Event("change"));
+    if (!isEdit) {
+      repeat.value = "yearly";
+      repeat.dispatchEvent(new Event("change"));
+    }
+    setRemind(["eve", "morning"]);
+  });
+  const scopeName = "escope";
+  const scopeBox = existing?.series_id
+    ? h(
+        "fieldset.scope",
+        h("legend", "This repeats. Change:"),
+        h(
+          "label.check",
+          h("input", { type: "radio", name: scopeName, value: "one", checked: true }),
+          " Only this one",
+        ),
+        h(
+          "label.check",
+          h("input", { type: "radio", name: scopeName, value: "following" }),
+          " This and later ones",
+        ),
+      )
+    : null;
+  const syncTime = () => (timeRow.hidden = allDay.checked);
+  allDay.addEventListener("change", syncTime);
+  syncTime();
+  const err = h("p.error");
+
+  const save = async (ev) => {
+    ev.preventDefault();
+    err.textContent = "";
+    const body = {
+      title: title.value,
+      all_day: allDay.checked,
+      location: location.value || null,
+      owner_id: who.value()[0] ?? null,
+      also_for: who.value().slice(1),
+      kind: kind.value,
+    };
+    if (draft) {
+      body.captured_via = draft.captured_via;
+      if (kind.value === "renewal" && (draft.amount != null || draft.provider)) {
+        // Who it's with and last year's price; never policy or account numbers (#54).
+        body.meta = {
+          ...(draft.amount != null ? { amount: draft.amount } : {}),
+          ...(draft.provider ? { provider: draft.provider } : {}),
+        };
+        body.notes = [
+          draft.provider && `With ${draft.provider}`,
+          draft.amount != null && `Last paid £${draft.amount.toFixed(2)}`,
+        ]
+          .filter(Boolean)
+          .join(". ");
+      }
+    }
+    if (allDay.checked) {
+      body.starts_at = date.value;
+      body.ends_at = null;
+    } else {
+      body.starts_at = zonedInstant(date.value, start.value);
+      const mins = Number(duration.value);
+      body.ends_at = mins
+        ? new Date(Date.parse(body.starts_at) + mins * 60000).toISOString()
+        : null;
+    }
+    body.remind = [...remindPicked];
+    if (kind.value === "birthday" || existing?.meta?.born) {
+      const meta = { ...(existing?.meta ?? {}) };
+      if (kind.value === "birthday" && born.value) meta.born = Number(born.value);
+      else delete meta.born;
+      body.meta = Object.keys(meta).length ? meta : null;
+    }
+    if (!isEdit && repeat.value !== "none") {
+      body.repeat = repeat.value;
+      if (repeatUntil.value) body.repeat_until = repeatUntil.value;
+    }
+    if (scopeBox) body.scope = scopeBox.querySelector("input:checked").value;
+    // A birth year belongs to every year of the birthday, not just this one.
+    if (scopeBox && String(existing?.meta?.born ?? "") !== born.value) body.scope = "following";
+    try {
+      if (isEdit) await api("PATCH", `events/${existing.id}`, body);
+      else {
+        const made = await api("POST", "events", body);
+        for (const p of prep?.chosen() || [])
+          await api("POST", "chores", { ...p, list: "carpark", event_id: made.id });
+      }
+      closeSheet();
+      toast(
+        isEdit ? "Saved" : prep?.chosen().length ? "Added, with prep in the car park" : "Added",
+      );
+      refresh();
+    } catch (e) {
+      err.textContent = e.message;
+    }
+  };
+
+  openSheet(
+    h(
+      "form",
+      { onsubmit: save },
+      h("h1", isEdit ? "Edit event" : draft ? "Check and add" : "New event"),
+      draft
+        ? h("p.sub", "Read from your message. Check anything highlighted.")
+        : isEdit
+          ? null
+          : h(
+              "button.link",
+              { type: "button", onclick: () => (closeSheet(), openCaptureSheet()) },
+              "Paste a message instead",
+            ),
+      h("label", { for: "etitle" }, "What"),
+      title,
+      h("label", { for: "edate" }, "When ", weekday),
+      date,
+      h("label.check", allDay, "All day"),
+      timeRow,
+      isEdit ? null : h("label", { for: "erepeat" }, "Repeats"),
+      isEdit ? null : repeat,
+      isEdit ? null : untilBox,
+      h("label", "Remind me"),
+      remindBox,
+      h("label", "Who's it for (tap more than one if it's for several)"),
+      who,
+      h("label", { for: "eloc" }, "Where"),
+      location,
+      h("label", { for: "ekind" }, "Kind"),
+      kind,
+      bornBox,
+      prep?.box,
+      draft?.source_text
+        ? h("details.source", h("summary", "Original message"), h("p", draft.source_text))
+        : null,
+      isEdit ? prepSection(existing, startDate) : null,
+      isEdit && existing.kind === "birthday" ? owedGifts(existing.title) : null,
+      scopeBox,
+      err,
+      h(
+        "div.row",
+        { style: { marginTop: "16px" } },
+        isEdit
+          ? h(
+              "button.danger",
+              {
+                type: "button",
+                onclick: async () => {
+                  if (existing.series_id) return openRepeatDeleteSheet(existing, startDate);
+                  if (!confirm(`Delete "${existing.title}"?`)) return;
+                  await api("DELETE", `events/${existing.id}`);
+                  closeSheet();
+                  toast("Deleted");
+                  refresh();
+                },
+              },
+              "Delete",
+            )
+          : h("button", { type: "button", onclick: closeSheet }, "Cancel"),
+        h("button.primary", { type: "submit" }, isEdit ? "Save" : "Add"),
+      ),
+    ),
+  );
+}
+
+/** Deleting a repeating event: one date, a few weeks (holidays), or from here on. */
+function openRepeatDeleteSheet(ev, day) {
+  const until = h("input", { type: "date", value: addDays(day, 14), min: day, id: "skipuntil" });
+  const err = h("p.error");
+  const go = async (query, message) => {
+    try {
+      await api("DELETE", `events/${ev.id}${query}`);
+      closeSheet();
+      toast(message);
+      refresh();
+    } catch (e) {
+      err.textContent = e.message;
+    }
+  };
+  openSheet(
+    h("h1", `Remove "${ev.title}"`),
+    h("p.sub", `From ${dayLabel(day)}. It repeats, so choose how much to remove.`),
+    h(
+      "button.wide",
+      { type: "button", onclick: () => go("", "Removed this one") },
+      "Only this one",
+    ),
+    h("label", { for: "skipuntil" }, "Skip every one from this date up to"),
+    until,
+    h(
+      "button.wide",
+      {
+        type: "button",
+        onclick: () =>
+          go(
+            `?scope=until&until=${until.value}`,
+            `Skipped until ${dayLabel(until.value, "short")}`,
+          ),
+      },
+      "Skip these weeks (e.g. holidays)",
+    ),
+    h(
+      "button.wide.danger",
+      {
+        type: "button",
+        onclick: () => {
+          if (confirm(`Stop "${ev.title}" from ${dayLabel(day)} onwards?`))
+            go("?scope=following", "Stopped from here on");
+        },
+      },
+      "This and every later one",
+    ),
+    err,
+  );
+}
+
+function openChoreSheet() {
+  const title = h("input", {
+    maxlength: 120,
+    required: true,
+    placeholder: "Empty dishwasher, feed the cat…",
+    id: "ctitle",
+  });
+  const who = personChips(null, { allowNone: true });
+  const repeats = [
+    ["", "Just once"],
+    ["FREQ=DAILY", "Every day"],
+    ["WEEKLY", "Every week on…"],
+    ["FORTNIGHT", "Every other week on…"],
+    ["FREQ=MONTHLY", "Every month"],
+  ];
+  const repeat = h(
+    "select",
+    { id: "crep" },
+    repeats.map(([v, l]) => h("option", { value: v }, l)),
+  );
+  const weekdays = [
+    ["MO", "Mon"],
+    ["TU", "Tue"],
+    ["WE", "Wed"],
+    ["TH", "Thu"],
+    ["FR", "Fri"],
+    ["SA", "Sat"],
+    ["SU", "Sun"],
+  ];
+  const todayCode = weekdays[(new Date(localDate() + "T00:00:00Z").getUTCDay() + 6) % 7][0];
+  const day = h(
+    "select",
+    { id: "cday" },
+    weekdays.map(([v, l]) => h("option", { value: v, selected: v === todayCode }, l)),
+  );
+  const dayRow = h("div", h("label", { for: "cday" }, "Day"), day);
+  const due = h("input", { type: "date", id: "cdue" });
+  const dueRow = h("div", h("label", { for: "cdue" }, "Due (optional)"), due);
+  const sync = () => {
+    const weekly = repeat.value === "WEEKLY" || repeat.value === "FORTNIGHT";
+    dayRow.hidden = !weekly;
+    dueRow.hidden = repeat.value !== "";
+  };
+  repeat.addEventListener("change", sync);
+  sync();
+  const err = h("p.error");
+  openSheet(
+    h(
+      "form",
+      {
+        onsubmit: async (ev) => {
+          ev.preventDefault();
+          const r = repeat.value;
+          const recurrence =
+            r === "WEEKLY"
+              ? `FREQ=WEEKLY;BYDAY=${day.value}`
+              : r === "FORTNIGHT"
+                ? `FREQ=WEEKLY;INTERVAL=2;BYDAY=${day.value}`
+                : r || undefined;
+          try {
+            await api("POST", "chores", {
+              title: title.value,
+              assignee_id: who.value() || undefined,
+              recurrence,
+              due_on: !r && due.value ? due.value : undefined,
+            });
+            closeSheet();
+            toast("Chore added");
+            refresh();
+          } catch (e) {
+            err.textContent = e.message;
+          }
+        },
+      },
+      h("h1", "New chore"),
+      h("label", { for: "ctitle" }, "What"),
+      title,
+      h("label", "Who"),
+      who,
+      h("label", { for: "crep" }, "Repeats"),
+      repeat,
+      dayRow,
+      dueRow,
+      err,
+      h(
+        "div.row",
+        { style: { marginTop: "16px" } },
+        h("button", { type: "button", onclick: closeSheet }, "Cancel"),
+        h("button.primary", { type: "submit" }, "Add"),
+      ),
+    ),
+  );
+}
+
+/** People's colours: they mark each person's events on every screen and on the TV. */
+const PERSON_COLOURS = [
+  "#ff6a2b",
+  "#e0457b",
+  "#c77dff",
+  "#7c6cf2",
+  "#4f8cff",
+  "#2bb3c0",
+  "#4fd1a5",
+  "#7cc35a",
+  "#e6c229",
+  "#ffb347",
+  "#b08968",
+  "#8a8f98",
+];
+
+/** Add a person, or change a person's name, colour or whether they're a child. */
+function openPersonSheet(person = null) {
+  const editing = Boolean(person);
+  const name = h("input", {
+    maxlength: 40,
+    required: true,
+    id: "pname",
+    value: person?.display_name ?? "",
+  });
+  const child = h("input", { type: "checkbox", checked: person?.role === "child" });
+  const used = new Set(state.household.people.map((p) => p.colour));
+  let colour = person?.colour ?? PERSON_COLOURS.find((c) => !used.has(c)) ?? PERSON_COLOURS[0];
+  const custom = h("input", {
+    type: "color",
+    value: colour,
+    "aria-label": "Any other colour",
+    oninput: () => pick(custom.value),
+  });
+  const swatches = PERSON_COLOURS.map((c) =>
+    h("button.swatch", {
+      type: "button",
+      style: { background: c },
+      "aria-label": `Colour ${c}`,
+      onclick: () => pick(c),
+    }),
+  );
+  const preview = h("span.dot.big");
+  function pick(c) {
+    colour = c;
+    preview.style.background = c;
+    for (const s of swatches)
+      s.setAttribute("aria-pressed", String(s.style.background === preview.style.background));
+  }
+  pick(colour);
+  const err = h("p.error");
+  openSheet(
+    h(
+      "form",
+      {
+        onsubmit: async (ev) => {
+          ev.preventDefault();
+          const body = {
+            display_name: name.value,
+            role: child.checked ? "child" : "adult",
+            colour,
+          };
+          try {
+            if (editing) await api("PATCH", `people/${person.id}`, body);
+            else await api("POST", "people", body);
+            closeSheet();
+            refresh();
+          } catch (e) {
+            err.textContent = e.message;
+          }
+        },
+      },
+      h("h1", editing ? `Edit ${person.display_name}` : "Add a person"),
+      h("label", { for: "pname" }, "Name"),
+      name,
+      h("label.check", child, " Child"),
+      h("label", "Colour ", preview),
+      h("div.swatches", ...swatches, custom),
+      h("p.sub", "Their events show in this colour on the phones and the TV."),
+      err,
+      h(
+        "div.row",
+        h("button", { type: "button", onclick: closeSheet }, "Cancel"),
+        h("button.primary", { type: "submit" }, editing ? "Save" : "Add"),
+      ),
+    ),
+  );
+}
+
+/**
+ * A device: the primary device can remove any device and hand its role to another phone;
+ * any device can remove itself.
+ */
+function openDeviceSheet(d) {
+  const hh = state.household;
+  const meIsPrimary = hh.devices.some((x) => x.id === state.me.device_id && x.is_primary);
+  const self = d.id === state.me.device_id;
+  const canRemove = self || meIsPrimary;
+  const err = h("p.error");
+  openSheet(
+    h("h1", d.name),
+    h(
+      "p.sub",
+      d.is_primary
+        ? "This is the primary device. It can remove other devices."
+        : self
+          ? "You can remove this phone from the family."
+          : meIsPrimary
+            ? "This phone is the primary device, so it can remove this one."
+            : "Only the primary device can remove other devices.",
+    ),
+    meIsPrimary && !d.is_primary && d.kind === "phone"
+      ? h(
+          "button",
+          {
+            type: "button",
+            onclick: async () => {
+              if (!confirm(`Make ${d.name} the primary device? This phone stops being primary.`))
+                return;
+              try {
+                await api("POST", `devices/${d.id}/primary`);
+                closeSheet();
+                refresh();
+              } catch (e) {
+                err.textContent = e.message;
+              }
+            },
+          },
+          "Make this the primary device",
+        )
+      : null,
+    canRemove
+      ? h(
+          "button.danger",
+          {
+            type: "button",
+            onclick: async () => {
+              const what = self
+                ? "Remove this phone? You'll need a code from another device to join again."
+                : `Remove ${d.name}? It stops working until it's added again.`;
+              if (!confirm(what)) return;
+              try {
+                await api("DELETE", `devices/${d.id}`);
+                closeSheet();
+                if (self) {
+                  localStorage.removeItem(TOKEN_KEY);
+                  location.reload();
+                } else refresh();
+              } catch (e) {
+                err.textContent = e.message;
+              }
+            },
+          },
+          self ? "Remove this phone" : `Remove ${d.name}`,
+        )
+      : null,
+    err,
+  );
+}
+async function openPairSheet() {
+  openSheet(h("h1", "Add a device"), h("p.loading", "Getting a code…"));
+  try {
+    const { code, expires_at } = await api("POST", "pair/code");
+    const left = h("p.sub", { style: { textAlign: "center" } });
+    const tick = () => {
+      const secs = Math.max(0, Math.round((Date.parse(expires_at) - Date.now()) / 1000));
+      left.textContent = secs
+        ? `Expires in ${Math.floor(secs / 60)}:${String(secs % 60).padStart(2, "0")}`
+        : "Expired. Close and try again.";
+      if (!secs || sheet.hidden) clearInterval(timer);
+    };
+    const timer = setInterval(tick, 1000);
+    tick();
+    openSheet(
+      h("h1", "Add a device"),
+      h("p", `On the new phone or TV, open ${location.host} and choose Join. Enter this code:`),
+      h("div.code", code),
+      left,
+      h(
+        "button.primary",
+        {
+          onclick: () => {
+            closeSheet();
+            refresh();
+          },
+        },
+        "Done",
+      ),
+    );
+  } catch (e) {
+    openSheet(
+      h("h1", "Add a device"),
+      h("p.error", e.message),
+      h("button", { onclick: closeSheet }, "Close"),
+    );
+  }
+}
+
+function openSourceSheet() {
+  const name = h("input", {
+    maxlength: 60,
+    required: true,
+    placeholder: "Bin collections",
+    id: "sname",
+  });
+  const url = h("input", {
+    type: "url",
+    required: true,
+    placeholder: "https://… or webcal://…",
+    id: "surl",
+    autocomplete: "off",
+  });
+  const who = personChips(null, { allowNone: true });
+  const err = h("p.error");
+  const submit = h("button.primary", { type: "submit" }, "Add");
+  openSheet(
+    h(
+      "form",
+      {
+        onsubmit: async (ev) => {
+          ev.preventDefault();
+          err.textContent = "";
+          submit.disabled = true;
+          submit.textContent = "Checking the link…";
+          try {
+            const s = await api("POST", "sources", {
+              kind: "ics",
+              name: name.value,
+              url: url.value.trim(),
+              person_id: who.value() || undefined,
+            });
+            closeSheet();
+            toast(s.last_error ? `Added, but: ${s.last_error}` : "Calendar added");
+            refresh();
+          } catch (e) {
+            err.textContent = e.message;
+            submit.disabled = false;
+            submit.textContent = "Add";
+          }
+        },
+      },
+      h("h1", "Add a calendar link"),
+      h(
+        "p.sub",
+        "Any .ics or webcal link: school term dates, council bin days, bank holidays, a shared calendar's public address. The link is stored encrypted.",
+      ),
+      h("label", { for: "sname" }, "Name"),
+      name,
+      h("label", { for: "surl" }, "Link"),
+      url,
+      h("label", "Whose events are these?"),
+      who,
+      err,
+      h(
+        "div.row",
+        { style: { marginTop: "16px" } },
+        h("button", { type: "button", onclick: closeSheet }, "Cancel"),
+        submit,
+      ),
+    ),
+  );
+}
+
+/**
+ * iCloud calendars (#9): the person signs in with an app-specific password (never their
+ * Apple ID password), picks calendars, and each one syncs every 15 minutes, read only.
+ */
+function openIcloudSheet() {
+  const user = h("input", {
+    type: "email",
+    required: true,
+    id: "aid",
+    autocomplete: "username",
+    placeholder: "name@icloud.com",
+  });
+  const pass = h("input", {
+    type: "password",
+    required: true,
+    id: "apw",
+    autocomplete: "off",
+    placeholder: "xxxx-xxxx-xxxx-xxxx",
+  });
+  const err = h("p.error");
+  const find = h("button.primary", { type: "submit" }, "Find my calendars");
+  openSheet(
+    h(
+      "form",
+      {
+        onsubmit: async (ev) => {
+          ev.preventDefault();
+          err.textContent = "";
+          find.disabled = true;
+          find.textContent = "Asking iCloud…";
+          const login = { apple_id: user.value.trim(), password: pass.value };
+          try {
+            const calendars = await api("POST", "sources/icloud/calendars", login);
+            if (!calendars.length)
+              throw new Error("No calendars with events in that iCloud account");
+            pickIcloudCalendars(login, calendars);
+          } catch (e) {
+            err.textContent = e.message;
+            find.disabled = false;
+            find.textContent = "Find my calendars";
+          }
+        },
+      },
+      h("h1", "Add iCloud calendars"),
+      h(
+        "p.sub",
+        "OpenBaya reads your iPhone calendars and shows them here. It can't change them. It needs an app-specific password, not your Apple ID password:",
+      ),
+      h(
+        "ol",
+        h(
+          "li",
+          "Go to ",
+          h(
+            "a",
+            { href: "https://account.apple.com", target: "_blank", rel: "noopener" },
+            "account.apple.com",
+          ),
+          " and sign in.",
+        ),
+        h("li", "Open Sign-In and Security → App-Specific Passwords, and tap +."),
+        h("li", "Call it OpenBaya. Copy the password it shows, and paste it below."),
+      ),
+      h("label", { for: "aid" }, "Apple ID email"),
+      user,
+      h("label", { for: "apw" }, "App-specific password"),
+      pass,
+      h(
+        "p.sub",
+        "It's stored encrypted on your hub. Remove the calendars here, or revoke the password at account.apple.com, to stop it.",
+      ),
+      err,
+      h(
+        "div.row",
+        { style: { marginTop: "16px" } },
+        h("button", { type: "button", onclick: closeSheet }, "Cancel"),
+        find,
+      ),
+    ),
+  );
+}
+
+function pickIcloudCalendars(login, calendars) {
+  const boxes = calendars.map((c, i) =>
+    h("input", { type: "checkbox", id: `ical${i}`, checked: calendars.length === 1 }),
+  );
+  const who = personChips(state.me.person_id, { allowNone: true });
+  const err = h("p.error");
+  const add = h("button.primary", { type: "submit" }, "Add");
+  openSheet(
+    h(
+      "form",
+      {
+        onsubmit: async (ev) => {
+          ev.preventDefault();
+          const chosen = calendars.filter((_, i) => boxes[i].checked);
+          if (!chosen.length) return (err.textContent = "Pick at least one calendar.");
+          add.disabled = true;
+          err.textContent = "";
+          let done = 0;
+          const problems = [];
+          for (const c of chosen) {
+            add.textContent = `Adding ${done + 1} of ${chosen.length}…`;
+            try {
+              const s = await api("POST", "sources", {
+                kind: "caldav",
+                name: c.name,
+                ...login,
+                calendar_url: c.url,
+                person_id: who.value() || undefined,
+              });
+              if (s.last_error) problems.push(`${c.name}: ${s.last_error}`);
+              done++;
+            } catch (e) {
+              problems.push(`${c.name}: ${e.message}`);
+            }
+          }
+          closeSheet();
+          toast(
+            problems.length
+              ? `Added ${done}. ${problems.join(". ")}`
+              : `Added ${done} iCloud calendar${done === 1 ? "" : "s"}`,
+          );
+          refresh();
+        },
+      },
+      h("h1", "Which calendars?"),
+      h("p.sub", "Pick the calendars to show in OpenBaya. Shared family calendars work too."),
+      h(
+        "div.checks",
+        ...calendars.map((c, i) =>
+          h(
+            "label.check",
+            { for: `ical${i}` },
+            boxes[i],
+            c.colour ? h("span.bin-dot", { style: { background: c.colour } }) : null,
+            ` ${c.name}`,
+          ),
+        ),
+      ),
+      h("label", "Whose events are these?"),
+      who,
+      err,
+      h(
+        "div.row",
+        { style: { marginTop: "16px" } },
+        h("button", { type: "button", onclick: closeSheet }, "Cancel"),
+        add,
+      ),
+    ),
+  );
+}
+
+boot();

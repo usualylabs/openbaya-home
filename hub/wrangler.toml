@@ -1,0 +1,22 @@
+name = "openbaya-hub"
+main = "src/index.ts"
+compatibility_date = "2024-11-27"
+
+[vars]
+HUB_VERSION = "0.0.1"
+
+# Create with: npx wrangler d1 create openbaya
+# then paste the returned database_id below.
+[[d1_databases]]
+binding = "DB"
+database_name = "openbaya"
+database_id = "REPLACE_WITH_YOUR_DATABASE_ID" # npm run setup fills this in
+migrations_dir = "migrations"
+
+[assets]
+directory = "./public"
+
+# Every minute: reminder rules (RULES_CRON in src/rules.ts).
+# Every 15 minutes: calendar sync (SYNC_CRON in src/sources.ts).
+[triggers]
+crons = ["* * * * *", "*/15 * * * *"]
