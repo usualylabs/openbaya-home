@@ -1,0 +1,519 @@
+// Household setup, people, devices and pairing (issue #19).
+import type { Env } from "./env";
+import { bad, HttpError, json, newId, nowIso, oneOf, optString, readJson, reqString } from "./http";
+import { randomCode, randomToken, safeEqual, sha256Hex } from "./secrets";
+import { isTimeZone } from "./time";
+
+export interface Ctx {
+  env: Env;
+  householdId: string;
+  deviceId: string;
+  personId: string | null;
+  tz: string;
+  /** The primary device: the only one that can remove other devices. */
+  primary?: boolean;
+}
+
+const KINDS = ["phone", "tv", "speaker"] as const;
+const PLATFORMS = ["ios", "android", "webos", "alexa", "other"] as const;
+const ROLES = ["adult", "child"] as const;
+const COLOUR_RE = /^#[0-9a-fA-F]{6}$/;
+const PALETTE = ["#ff6a2b", "#4f8cff", "#4fd1a5", "#c77dff", "#ffb347", "#ff5c8a"];
+
+const PAIR_CODE_MINUTES = 10;
+const PAIR_MAX_ATTEMPTS = 10;
+
+/** Resolves the bearer token to a device, or null. */
+export async function authenticate(request: Request, env: Env): Promise<Ctx | null> {
+  const header = request.headers.get("authorization") ?? "";
+  const match = /^Bearer ([A-Za-z0-9_-]{20,200})$/.exec(header);
+  if (!match) return null;
+  const row = await env.DB.prepare(
+    `SELECT d.id, d.household_id, d.person_id, d.last_seen_at, d.is_primary, h.timezone
+       FROM device d JOIN household h ON h.id = d.household_id
+      WHERE d.token_hash = ?`,
+  )
+    .bind(await sha256Hex(match[1]!))
+    .first<{
+      id: string;
+      household_id: string;
+      person_id: string | null;
+      last_seen_at: string | null;
+      is_primary: number;
+      timezone: string;
+    }>();
+  if (!row) return null;
+  // Touch at most once a minute to keep writes low.
+  if (!row.last_seen_at || Date.now() - Date.parse(row.last_seen_at) > 60_000) {
+    await env.DB.prepare("UPDATE device SET last_seen_at = ? WHERE id = ?")
+      .bind(nowIso(), row.id)
+      .run();
+  }
+  return {
+    env,
+    householdId: row.household_id,
+    deviceId: row.id,
+    personId: row.person_id,
+    tz: row.timezone,
+    primary: row.is_primary === 1,
+  };
+}
+
+interface DeviceInput {
+  kind: (typeof KINDS)[number];
+  platform: (typeof PLATFORMS)[number];
+  name: string;
+  room?: string;
+  person_id?: string;
+}
+
+function parseDevice(value: unknown): DeviceInput {
+  if (!value || typeof value !== "object") bad("missing_device");
+  const body = value as Record<string, unknown>;
+  return {
+    kind: oneOf(body.kind, KINDS, "kind"),
+    platform: oneOf(body.platform, PLATFORMS, "platform"),
+    name: reqString(body, "name", 60),
+    room: optString(body, "room", 60),
+    person_id: optString(body, "person_id", 64),
+  };
+}
+
+async function assertPerson(
+  env: Env,
+  householdId: string,
+  personId: string | undefined,
+): Promise<void> {
+  if (!personId) return;
+  const row = await env.DB.prepare("SELECT 1 FROM person WHERE id = ? AND household_id = ?")
+    .bind(personId, householdId)
+    .first();
+  if (!row) bad("bad_person_id", "No such person in this household");
+}
+
+async function insertDevice(env: Env, householdId: string, device: DeviceInput, primary = false) {
+  const token = randomToken();
+  const id = newId();
+  const lastSeen = nowIso();
+  await env.DB.prepare(
+    "INSERT INTO device (id, household_id, person_id, kind, platform, name, room, token_hash, last_seen_at, is_primary) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
+  )
+    .bind(
+      id,
+      householdId,
+      device.person_id ?? null,
+      device.kind,
+      device.platform,
+      device.name,
+      device.room ?? null,
+      await sha256Hex(token),
+      lastSeen,
+      primary ? 1 : 0,
+    )
+    .run();
+  return { token, device: { id, ...device, last_seen_at: lastSeen, is_primary: primary } };
+}
+
+/**
+ * POST /api/v0/setup: creates the one household this hub serves, its people and the first device.
+ * Needs the SETUP_KEY secret and only works while no household exists.
+ */
+export async function setup(request: Request, env: Env): Promise<Response> {
+  const body = await readJson(request);
+  if (!env.SETUP_KEY) throw new HttpError(403, "setup_disabled", "Set the SETUP_KEY secret first");
+  if (typeof body.setup_key !== "string" || !(await safeEqual(body.setup_key, env.SETUP_KEY))) {
+    throw new HttpError(403, "bad_setup_key");
+  }
+  if (await env.DB.prepare("SELECT 1 FROM household LIMIT 1").first()) {
+    throw new HttpError(409, "already_set_up", "Pair new devices with a code instead");
+  }
+
+  const name = reqString(body, "name", 60);
+  const timezone = optString(body, "timezone", 64) ?? "Europe/London";
+  if (!isTimeZone(timezone)) bad("bad_timezone");
+  if (!Array.isArray(body.people) || body.people.length < 1 || body.people.length > 12)
+    bad("bad_people", "1 to 12 people");
+  const people = body.people.map((p, i) => parsePerson(p, i));
+  const meIndex = body.me ?? 0;
+  if (typeof meIndex !== "number" || !Number.isInteger(meIndex) || !people[meIndex])
+    bad("bad_me", "Index into people");
+  const device = parseDevice(body.device);
+
+  const householdId = newId();
+  await env.DB.batch([
+    env.DB.prepare("INSERT INTO household (id, name, timezone) VALUES (?, ?, ?)").bind(
+      householdId,
+      name,
+      timezone,
+    ),
+    ...people.map((p) =>
+      env.DB.prepare(
+        "INSERT INTO person (id, household_id, display_name, colour, role) VALUES (?, ?, ?, ?, ?)",
+      ).bind(p.id, householdId, p.display_name, p.colour, p.role),
+    ),
+  ]);
+  // The device that sets up the household is its primary device.
+  const paired = await insertDevice(
+    env,
+    householdId,
+    { ...device, person_id: people[meIndex]!.id },
+    true,
+  );
+  return json({ ...paired, household: await householdView(env, householdId) }, 201);
+}
+
+function parsePerson(value: unknown, index: number) {
+  if (!value || typeof value !== "object") bad("bad_people");
+  const body = value as Record<string, unknown>;
+  const colour = optString(body, "colour", 7) ?? PALETTE[index % PALETTE.length]!;
+  if (!COLOUR_RE.test(colour)) bad("bad_colour");
+  return {
+    id: newId(),
+    display_name: reqString(body, "display_name", 40),
+    colour,
+    role: body.role === undefined ? "adult" : oneOf(body.role, ROLES, "role"),
+  };
+}
+
+export async function householdView(env: Env, householdId: string) {
+  const household = await env.DB.prepare(
+    "SELECT id, name, timezone, clock, tv_theme, voice_daily_limit FROM household WHERE id = ?",
+  )
+    .bind(householdId)
+    .first<{
+      id: string;
+      name: string;
+      timezone: string;
+      clock: string;
+      tv_theme: string;
+      voice_daily_limit: number;
+    }>();
+  const people = await env.DB.prepare(
+    "SELECT id, display_name, colour, role FROM person WHERE household_id = ? ORDER BY rowid",
+  )
+    .bind(householdId)
+    .all();
+  const devices = await env.DB.prepare(
+    `SELECT id, kind, platform, name, room, person_id, last_seen_at, is_primary,
+            EXISTS (SELECT 1 FROM push_subscription s WHERE s.device_id = device.id) AS notifications
+       FROM device WHERE household_id = ? ORDER BY rowid`,
+  )
+    .bind(householdId)
+    .all<Record<string, unknown> & { notifications: number }>();
+  return {
+    ...household,
+    people: people.results,
+    devices: devices.results.map((d) => ({
+      ...d,
+      notifications: Boolean(d.notifications),
+      is_primary: Boolean(d.is_primary),
+    })),
+  };
+}
+
+export async function getHousehold(ctx: Ctx): Promise<Response> {
+  return json({
+    ...(await householdView(ctx.env, ctx.householdId)),
+    me: { device_id: ctx.deviceId, person_id: ctx.personId },
+  });
+}
+
+/** POST /api/v0/people */
+export async function addPerson(request: Request, ctx: Ctx): Promise<Response> {
+  const count = await ctx.env.DB.prepare("SELECT COUNT(*) AS n FROM person WHERE household_id = ?")
+    .bind(ctx.householdId)
+    .first<{ n: number }>();
+  if ((count?.n ?? 0) >= 12) bad("too_many_people");
+  const person = parsePerson(await readJson(request), count?.n ?? 0);
+  await ctx.env.DB.prepare(
+    "INSERT INTO person (id, household_id, display_name, colour, role) VALUES (?, ?, ?, ?, ?)",
+  )
+    .bind(person.id, ctx.householdId, person.display_name, person.colour, person.role)
+    .run();
+  return json(person, 201);
+}
+
+/**
+ * DELETE /api/v0/devices/{id}: unpair a device. Any device can remove itself; only the
+ * primary device can remove others. If the primary device leaves, the oldest phone takes over.
+ */
+export async function removeDevice(id: string, ctx: Ctx): Promise<Response> {
+  if (id !== ctx.deviceId && !ctx.primary)
+    throw new HttpError(403, "not_primary", "Only the primary device can remove other devices");
+  const row = await ctx.env.DB.prepare(
+    "SELECT is_primary FROM device WHERE id = ? AND household_id = ?",
+  )
+    .bind(id, ctx.householdId)
+    .first<{ is_primary: number }>();
+  if (!row) throw new HttpError(404, "not_found");
+  const db = ctx.env.DB;
+  await db.batch([
+    db.prepare("DELETE FROM device WHERE id = ?").bind(id),
+    ...(row.is_primary
+      ? [
+          db
+            .prepare(
+              `UPDATE device SET is_primary = 1 WHERE id = (
+                 SELECT id FROM device WHERE household_id = ?
+                  ORDER BY kind = 'phone' DESC, rowid LIMIT 1)`,
+            )
+            .bind(ctx.householdId),
+        ]
+      : []),
+  ]);
+  return new Response(null, { status: 204 });
+}
+
+/** POST /api/v0/devices/{id}/primary: the primary device hands the role to a phone. */
+export async function makePrimary(id: string, ctx: Ctx): Promise<Response> {
+  if (!ctx.primary)
+    throw new HttpError(403, "not_primary", "Only the primary device can choose another");
+  const row = await ctx.env.DB.prepare("SELECT kind FROM device WHERE id = ? AND household_id = ?")
+    .bind(id, ctx.householdId)
+    .first<{ kind: string }>();
+  if (!row) throw new HttpError(404, "not_found");
+  if (row.kind !== "phone") bad("not_a_phone", "Only a phone can be the primary device");
+  await ctx.env.DB.batch([
+    ctx.env.DB.prepare("UPDATE device SET is_primary = 0 WHERE household_id = ?").bind(
+      ctx.householdId,
+    ),
+    ctx.env.DB.prepare("UPDATE device SET is_primary = 1 WHERE id = ?").bind(id),
+  ]);
+  return json(await householdView(ctx.env, ctx.householdId));
+}
+
+const THEMES = ["forest", "ocean", "sunset", "blossom", "meadow", "midnight"] as const;
+
+/** PATCH /api/v0/household {name?, clock?: "12h"|"24h"} */
+export async function updateHousehold(request: Request, ctx: Ctx): Promise<Response> {
+  const body = await readJson(request);
+  const sets: string[] = [];
+  const values: unknown[] = [];
+  if (body.name !== undefined) {
+    sets.push("name = ?");
+    values.push(reqString(body, "name", 60));
+  }
+  if (body.clock !== undefined) {
+    sets.push("clock = ?");
+    values.push(oneOf(body.clock, ["12h", "24h"] as const, "clock"));
+  }
+  if (body.tv_theme !== undefined) {
+    sets.push("tv_theme = ?");
+    values.push(oneOf(body.tv_theme, THEMES, "tv_theme"));
+  }
+  if (body.voice_daily_limit !== undefined) {
+    const n = body.voice_daily_limit;
+    if (!Number.isInteger(n) || (n as number) < 0 || (n as number) > 50)
+      bad("bad_voice_daily_limit", "A whole number from 0 to 50");
+    sets.push("voice_daily_limit = ?");
+    values.push(n as number);
+  }
+  if (sets.length)
+    await ctx.env.DB.prepare(`UPDATE household SET ${sets.join(", ")} WHERE id = ?`)
+      .bind(...values, ctx.householdId)
+      .run();
+  return getHousehold(ctx);
+}
+
+/** PATCH /api/v0/people/{id} {display_name?, colour?, role?} */
+export async function updatePerson(id: string, request: Request, ctx: Ctx): Promise<Response> {
+  const body = await readJson(request);
+  const row = await ctx.env.DB.prepare(
+    "SELECT id, display_name, colour, role FROM person WHERE id = ? AND household_id = ?",
+  )
+    .bind(id, ctx.householdId)
+    .first<{ id: string; display_name: string; colour: string; role: string }>();
+  if (!row) throw new HttpError(404, "not_found");
+  const next = {
+    ...row,
+    display_name:
+      body.display_name === undefined ? row.display_name : reqString(body, "display_name", 40),
+    colour: body.colour === undefined ? row.colour : reqString(body, "colour", 7),
+    role: body.role === undefined ? row.role : oneOf(body.role, ROLES, "role"),
+  };
+  if (!COLOUR_RE.test(next.colour)) bad("bad_colour", "Use a colour like #ff6a2b");
+  await ctx.env.DB.prepare("UPDATE person SET display_name = ?, colour = ?, role = ? WHERE id = ?")
+    .bind(next.display_name, next.colour, next.role, id)
+    .run();
+  return json(next);
+}
+
+/** PATCH /api/v0/devices/{id}: rename, move room, or set whose device it is. */
+export async function updateDevice(id: string, request: Request, ctx: Ctx): Promise<Response> {
+  const body = await readJson(request);
+  const row = await ctx.env.DB.prepare(
+    "SELECT id, kind, platform, name, room, person_id, last_seen_at FROM device WHERE id = ? AND household_id = ?",
+  )
+    .bind(id, ctx.householdId)
+    .first<{ id: string; name: string; room: string | null; person_id: string | null }>();
+  if (!row) throw new HttpError(404, "not_found");
+  const name = body.name === undefined ? row.name : reqString(body, "name", 60);
+  const room = body.room === undefined ? row.room : (optString(body, "room", 60) ?? null);
+  const personId =
+    body.person_id === undefined ? row.person_id : (optString(body, "person_id", 64) ?? null);
+  await assertPerson(ctx.env, ctx.householdId, personId ?? undefined);
+  await ctx.env.DB.prepare("UPDATE device SET name = ?, room = ?, person_id = ? WHERE id = ?")
+    .bind(name, room, personId, id)
+    .run();
+  return json({ ...row, name, room, person_id: personId });
+}
+
+/** POST /api/v0/pair/code: a paired device asks for a code to add another one. */
+export async function createPairCode(ctx: Ctx): Promise<Response> {
+  const code = randomCode();
+  const expiresAt = new Date(Date.now() + PAIR_CODE_MINUTES * 60_000).toISOString();
+  await ctx.env.DB.batch([
+    ctx.env.DB.prepare("DELETE FROM pair_code WHERE expires_at < ?").bind(nowIso()),
+    ctx.env.DB.prepare(
+      "INSERT INTO pair_code (id, household_id, code_hash, expires_at) VALUES (?, ?, ?, ?)",
+    ).bind(newId(), ctx.householdId, await sha256Hex(code), expiresAt),
+  ]);
+  return json({ code, expires_at: expiresAt });
+}
+
+/** POST /api/v0/pair: a new device swaps a code for its own token. */
+export async function pair(request: Request, env: Env): Promise<Response> {
+  const body = await readJson(request);
+  const code = body.code;
+  if (typeof code !== "string" || !/^\d{6}$/.test(code)) bad("bad_code");
+  const device = parseDevice(body.device);
+  const now = nowIso();
+
+  const row = await env.DB.prepare(
+    "SELECT id, household_id FROM pair_code WHERE code_hash = ? AND expires_at > ? AND attempts < ?",
+  )
+    .bind(await sha256Hex(code), now, PAIR_MAX_ATTEMPTS)
+    .first<{ id: string; household_id: string }>();
+  if (!row) {
+    // Every miss uses up a try on every live code, so 6 digits can't be brute-forced.
+    await env.DB.prepare("UPDATE pair_code SET attempts = attempts + 1 WHERE expires_at > ?")
+      .bind(now)
+      .run();
+    throw new HttpError(400, "bad_code", "Code is wrong or expired");
+  }
+  await assertPerson(env, row.household_id, device.person_id);
+  // Single use: only the request that deletes the row gets the token.
+  const used = await env.DB.prepare("DELETE FROM pair_code WHERE id = ?").bind(row.id).run();
+  if (!used.meta.changes) throw new HttpError(400, "bad_code", "Code is wrong or expired");
+  return json(await insertDevice(env, row.household_id, device));
+}
+
+export { assertPerson };
+
+// ---- TV pairing (#23): the code shows on the TV and is confirmed on a phone ----
+
+const TV_PAIR_MINUTES = 10;
+const TV_PAIR_LIVE_MAX = 20;
+
+/** POST /api/v0/pair/tv (no token): the TV starts a request and shows the code. */
+export async function startTvPair(env: Env): Promise<Response> {
+  const now = nowIso();
+  await env.DB.prepare("DELETE FROM tv_pair WHERE expires_at < ?").bind(now).run();
+  const live = await env.DB.prepare("SELECT COUNT(*) AS n FROM tv_pair").first<{ n: number }>();
+  if ((live?.n ?? 0) >= TV_PAIR_LIVE_MAX)
+    throw new HttpError(429, "too_many_requests", "Try again in a few minutes");
+  const id = newId();
+  const code = randomCode();
+  const secret = randomToken();
+  const expiresAt = new Date(Date.now() + TV_PAIR_MINUTES * 60_000).toISOString();
+  await env.DB.prepare(
+    "INSERT INTO tv_pair (id, code_hash, secret_hash, expires_at) VALUES (?, ?, ?, ?)",
+  )
+    .bind(id, await sha256Hex(code), await sha256Hex(secret), expiresAt)
+    .run();
+  return json({ id, code, secret, expires_at: expiresAt }, 201);
+}
+
+/** POST /api/v0/pair/tv/confirm {code, name?, room?}: a paired phone accepts the TV's code. */
+export async function confirmTvPair(request: Request, ctx: Ctx): Promise<Response> {
+  const body = await readJson(request);
+  const code = body.code;
+  if (typeof code !== "string" || !/^\d{6}$/.test(code)) bad("bad_code");
+  const name = optString(body, "name", 60) ?? "TV";
+  const room = optString(body, "room", 60) ?? null;
+  const now = nowIso();
+  const res = await ctx.env.DB.prepare(
+    `UPDATE tv_pair SET household_id = ?, name = ?, room = ?
+      WHERE code_hash = ? AND expires_at > ? AND attempts < ? AND household_id IS NULL`,
+  )
+    .bind(ctx.householdId, name, room, await sha256Hex(code), now, PAIR_MAX_ATTEMPTS)
+    .run();
+  if (!res.meta.changes) {
+    // A miss uses up a try on every live request, as with phone codes.
+    await ctx.env.DB.prepare("UPDATE tv_pair SET attempts = attempts + 1 WHERE expires_at > ?")
+      .bind(now)
+      .run();
+    throw new HttpError(400, "bad_code", "Code is wrong or expired");
+  }
+  return json({ confirmed: true });
+}
+
+/** POST /api/v0/pair/tv/poll {id, secret} (no token): the TV waits for a phone to confirm. */
+export async function pollTvPair(request: Request, env: Env): Promise<Response> {
+  const body = await readJson(request);
+  if (typeof body.id !== "string" || typeof body.secret !== "string") bad("bad_request");
+  const row = await env.DB.prepare(
+    "SELECT id, secret_hash, expires_at, household_id, name, room FROM tv_pair WHERE id = ?",
+  )
+    .bind(body.id)
+    .first<{
+      id: string;
+      secret_hash: string;
+      expires_at: string;
+      household_id: string | null;
+      name: string | null;
+      room: string | null;
+    }>();
+  if (!row || !(await safeEqual(row.secret_hash, await sha256Hex(body.secret))))
+    throw new HttpError(404, "not_found");
+  if (row.expires_at < nowIso()) throw new HttpError(410, "expired", "Show a new code");
+  if (!row.household_id) return json({ status: "waiting" }, 202);
+  // Single use: only the poll that deletes the request gets the token.
+  const used = await env.DB.prepare("DELETE FROM tv_pair WHERE id = ?").bind(row.id).run();
+  if (!used.meta.changes) throw new HttpError(404, "not_found");
+  return json(
+    await insertDevice(env, row.household_id, {
+      kind: "tv",
+      platform: "webos",
+      name: row.name ?? "TV",
+      room: row.room ?? undefined,
+    }),
+  );
+}
+
+/** POST /api/v0/alexa/link: adds Alexa as a speaker device; its token goes in the skill's endpoint URL. */
+export async function linkAlexa(request: Request, ctx: Ctx): Promise<Response> {
+  const { token, device } = await insertDevice(ctx.env, ctx.householdId, {
+    kind: "speaker",
+    platform: "alexa",
+    name: "Alexa",
+  });
+  const origin = new URL(request.url).origin;
+  return json({ device, endpoint: `${origin}/alexa/${token}` }, 201);
+}
+
+/**
+ * DELETE /api/v0/household {confirm: the household's name}: factory reset. Only the primary
+ * device can do it. Every row of every table goes (the hub serves one household), so the hub
+ * is back to first-run setup. Cloudflare secrets (keys, Alexa, Voice Monkey) are kept.
+ */
+export async function factoryReset(request: Request, ctx: Ctx): Promise<Response> {
+  if (!ctx.primary)
+    throw new HttpError(403, "not_primary", "Only the primary phone can reset everything");
+  const body = await readJson(request);
+  const hh = await ctx.env.DB.prepare("SELECT name FROM household WHERE id = ?")
+    .bind(ctx.householdId)
+    .first<{ name: string }>();
+  const said = typeof body.confirm === "string" ? body.confirm.trim().toLowerCase() : "";
+  if (!hh || said !== hh.name.trim().toLowerCase())
+    bad("bad_confirm", "Type the household's name to confirm");
+  const { results } = await ctx.env.DB.prepare(
+    `SELECT name FROM sqlite_master WHERE type = 'table'
+        AND name NOT LIKE 'sqlite_%' AND name NOT LIKE '_cf_%' AND name <> 'd1_migrations'`,
+  ).all<{ name: string }>();
+  await ctx.env.DB.batch([
+    ctx.env.DB.prepare("PRAGMA defer_foreign_keys = true"),
+    ...results.map((t) => ctx.env.DB.prepare(`DELETE FROM "${t.name.replace(/"/g, "")}"`)),
+  ]);
+  return new Response(null, { status: 204 });
+}

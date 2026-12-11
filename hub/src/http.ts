@@ -1,0 +1,71 @@
+export function json(body: unknown, status = 200): Response {
+  return new Response(JSON.stringify(body), {
+    status,
+    headers: { "content-type": "application/json; charset=utf-8", "cache-control": "no-store" },
+  });
+}
+
+export function error(status: number, code: string, message?: string): Response {
+  return json(message ? { error: code, message } : { error: code }, status);
+}
+
+export class HttpError extends Error {
+  constructor(
+    readonly status: number,
+    readonly code: string,
+    message?: string,
+  ) {
+    super(message ?? code);
+  }
+}
+
+export function bad(code: string, message?: string): never {
+  throw new HttpError(400, code, message);
+}
+
+/** Parses a JSON object body (max 64 KiB) or throws a 400. */
+export async function readJson(request: Request): Promise<Record<string, unknown>> {
+  const text = await request.text();
+  if (text.length > 64 * 1024) bad("body_too_large");
+  try {
+    const value: unknown = JSON.parse(text);
+    if (value && typeof value === "object" && !Array.isArray(value))
+      return value as Record<string, unknown>;
+  } catch {
+    // fall through
+  }
+  bad("bad_json", "Expected a JSON object");
+}
+
+export function optString(
+  body: Record<string, unknown>,
+  key: string,
+  max = 200,
+): string | undefined {
+  const value = body[key];
+  if (value === undefined || value === null) return undefined;
+  if (typeof value !== "string") bad("bad_" + key);
+  const trimmed = value.trim();
+  if (trimmed.length > max) bad("bad_" + key, `${key} is longer than ${max} characters`);
+  return trimmed === "" ? undefined : trimmed;
+}
+
+export function reqString(body: Record<string, unknown>, key: string, max = 200): string {
+  const value = optString(body, key, max);
+  if (value === undefined) bad("missing_" + key);
+  return value;
+}
+
+export function oneOf<T extends string>(value: unknown, allowed: readonly T[], key: string): T {
+  if (typeof value !== "string" || !(allowed as readonly string[]).includes(value))
+    bad("bad_" + key);
+  return value as T;
+}
+
+export function newId(): string {
+  return crypto.randomUUID();
+}
+
+export function nowIso(): string {
+  return new Date().toISOString();
+}

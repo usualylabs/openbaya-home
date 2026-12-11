@@ -1,0 +1,12 @@
+{
+  "id": "org.openbaya.tv",
+  "version": "0.1.0",
+  "vendor": "OpenBaya",
+  "type": "web",
+  "main": "index.html",
+  "title": "OpenBaya",
+  "icon": "icon.png",
+  "largeIcon": "icon.png",
+  "resolution": "1920x1080",
+  "disableBackHistoryAPI": true
+}

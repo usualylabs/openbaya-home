@@ -1,0 +1,49 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1600 420" preserveAspectRatio="xMidYMax slice">
+  <!-- Original artwork for OpenBaya: soft layered hills, a small house and trees. -->
+  <defs>
+    <linearGradient id="far" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0" stop-color="#5f7f6c"/>
+      <stop offset="1" stop-color="#3f5c4b"/>
+    </linearGradient>
+    <linearGradient id="mid" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0" stop-color="#6f9a5c"/>
+      <stop offset="1" stop-color="#4b7040"/>
+    </linearGradient>
+    <linearGradient id="near" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0" stop-color="#86b35f"/>
+      <stop offset="1" stop-color="#4f7a39"/>
+    </linearGradient>
+    <linearGradient id="front" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0" stop-color="#5d8c42"/>
+      <stop offset="1" stop-color="#2f4f26"/>
+    </linearGradient>
+  </defs>
+  <circle cx="1240" cy="150" r="46" fill="#f3e3b5" opacity="0.55"/>
+  <path d="M0 210 C180 150 340 170 520 200 C700 230 820 140 1000 150 C1180 160 1300 210 1600 170 L1600 420 L0 420 Z" fill="url(#far)" opacity="0.75"/>
+  <path d="M0 260 C220 200 420 250 620 240 C820 230 960 180 1180 210 C1380 238 1480 230 1600 220 L1600 420 L0 420 Z" fill="url(#mid)"/>
+  <path d="M0 310 C260 260 480 300 760 290 C1020 280 1200 250 1600 290 L1600 420 L0 420 Z" fill="url(#near)"/>
+  <!-- a winding path -->
+  <path d="M900 292 C960 310 1000 330 940 360 C880 390 940 410 1010 420" fill="none" stroke="#d9cfa8" stroke-width="10" stroke-linecap="round" opacity="0.55"/>
+  <!-- the house -->
+  <g transform="translate(1050 248)">
+    <rect x="0" y="16" width="64" height="34" fill="#ece6d6"/>
+    <path d="M-8 18 L32 -8 L72 18 Z" fill="#5b4b3d"/>
+    <rect x="26" y="30" width="12" height="20" fill="#6d5a47"/>
+    <rect x="8" y="26" width="10" height="9" fill="#9bb7c9"/>
+    <rect x="46" y="26" width="10" height="9" fill="#f0c86a"/>
+  </g>
+  <!-- trees -->
+  <g fill="#3e6a37">
+    <circle cx="300" cy="262" r="26"/>
+    <rect x="296" y="276" width="8" height="30" fill="#5b4b3d"/>
+    <circle cx="345" cy="270" r="18"/>
+    <rect x="342" y="280" width="6" height="22" fill="#5b4b3d"/>
+    <circle cx="1180" cy="250" r="20"/>
+    <rect x="1177" y="262" width="6" height="22" fill="#5b4b3d"/>
+  </g>
+  <g fill="#c98a9a" opacity="0.9">
+    <circle cx="1215" cy="258" r="14"/>
+    <rect x="1213" y="266" width="4" height="18" fill="#5b4b3d"/>
+  </g>
+  <path d="M0 360 C300 320 600 370 900 350 C1200 330 1400 360 1600 340 L1600 420 L0 420 Z" fill="url(#front)"/>
+</svg>

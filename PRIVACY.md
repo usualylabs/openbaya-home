@@ -1,0 +1,61 @@
+# Privacy and disclaimer
+
+## In short
+
+OpenBaya is software you run yourself. **There is no OpenBaya company, server or account.** The
+author never sees, receives or stores your data, and has no way to.
+
+## Where your data lives
+
+- **Your hub:** a Cloudflare Worker and D1 database in **your own** Cloudflare account. It holds
+  your household's names and colours, events, lists, meals, gifts, routines, reminders and
+  device records. Cloudflare's own privacy policy applies to your account.
+- **Calendar links and iCloud passwords** are encrypted on the hub with your `CONFIG_KEY`.
+- **Device tokens** are stored only as hashes. Devices join with one-time codes and can be
+  removed at any time; the primary phone can factory-reset everything.
+
+## What stays on the phone
+
+Pasted messages, photos, PDFs and speech are read **on the phone** with open-source readers
+(Tesseract, pdf.js, chrono). They are never uploaded. Only the event you check and tap **Add**
+on is saved. Speech uses the phone's own speech recognition, which on some phones is done by
+Apple or Google.
+
+## What passes through other companies
+
+| Service                 | When                     | What it sees                                                                                                                             |
+| ----------------------- | ------------------------ | ---------------------------------------------------------------------------------------------------------------------------------------- |
+| Apple / Google push     | Notifications on phones  | The notification's title and text, encrypted end to end to the phone (Web Push).                                                         |
+| Your calendar providers | Calendar links you add   | Requests for your feeds from your hub.                                                                                                   |
+| Amazon                  | Only if you set up Alexa | What you say to the skill and the hub's answers; Alexa notifications ("you have a message from Family board") carry no text.             |
+| Voice Monkey            | Only if you set it up    | The text of each notification spoken aloud (at most your daily limit). A small third-party service: read its terms before turning it on. |
+
+Nothing else: no analytics, no ads, no tracking, no AI services. The website
+(vivekmanivel.github.io) is hosted by GitHub Pages and sets no cookies.
+
+## Children
+
+You can add children to your household. Their names live only in your own hub. Children don't
+get reminders on their own. Don't add more detail about children than the family needs.
+
+## Your rights
+
+Everything is yours: export it any time (`npx wrangler d1 export openbaya --remote`), change it,
+or delete it (Family → Factory reset, or delete the Worker and database in Cloudflare).
+
+## Disclaimer
+
+OpenBaya is a free hobby project, provided **as is**, without warranty of any kind (see the MIT
+[LICENSE](LICENSE)). It is not a medical, safety or emergency system.
+
+- **Don't rely on it alone** for anything that matters if missed: medication, appointments you
+  can't miss, renewals with penalties, school deadlines. Notifications can be delayed or
+  dropped by phones, push services, Amazon or Voice Monkey.
+- Calendar feeds, OCR and date reading can be wrong. Check what it fills in before saving.
+- You are responsible for your Cloudflare, Amazon and Voice Monkey accounts, their terms and
+  any costs (the free tiers cover a normal family).
+- Keep your setup key, `CONFIG_KEY`, the Alexa link and backups private.
+- "Alexa", "Echo", "Cloudflare", "LG", "webOS", "WhatsApp", "iPhone" and "Voice Monkey" are
+  trademarks of their owners. OpenBaya isn't affiliated with or endorsed by any of them.
+
+Security problems: see [SECURITY.md](SECURITY.md). Threat model: [docs/THREAT-MODEL.md](docs/THREAT-MODEL.md).

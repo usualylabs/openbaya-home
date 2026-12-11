@@ -1,0 +1,95 @@
+<!doctype html>
+<html lang="en-GB">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
+    <meta name="theme-color" content="#0b1426" />
+    <title>What capture reads, and where · OpenBaya</title>
+    <link rel="icon" href="/icon-192.png" />
+    <link rel="stylesheet" href="/app.css" />
+  </head>
+  <body>
+    <main class="page">
+      <p><a href="/">← Back to OpenBaya</a></p>
+      <h1>What capture reads, and where</h1>
+      <p class="sub">
+        Family messages and letters are private. This is exactly what happens to them.
+      </p>
+
+      <h2>It's read on your phone</h2>
+      <p>
+        When you paste a message, pick a photo or PDF, or share something to OpenBaya, your phone
+        does the reading. Dates come from a small date reader, photos from a text reader
+        (Tesseract), and PDFs from Mozilla's PDF reader. All of them run inside the app.
+      </p>
+      <p>
+        Nothing is sent to an AI service or any other company to be read. The reader files come from
+        your own OpenBaya hub, not from the internet at large.
+      </p>
+
+      <h2>The original never leaves the phone</h2>
+      <p>
+        The message, photo or PDF stays on your phone. It's shown under "Original message" while you
+        check the event, and then it's gone. Anything shared from another Android app waits in the
+        app's own storage on the phone until you open it, then it's deleted.
+      </p>
+      <p>
+        The one exception is the iPhone Share menu Shortcut, if you set it up. iPhone can't hand
+        things straight to OpenBaya, so the Shortcut sends them to your hub. They wait there for at
+        most an hour, and are deleted as soon as your phone picks them up. They're still read on
+        your phone, not on the hub.
+      </p>
+
+      <h2>What reaches the hub</h2>
+      <p>Only what you choose to save, after you've checked it:</p>
+      <ul>
+        <li>the event: title, date, time, place, who it's for and what kind it is;</li>
+        <li>prep items you leave ticked, such as "Buy a present";</li>
+        <li>
+          a few small details: how it was captured (pasted, photo, PDF or shared), a renewal's
+          provider and last price, and which bins go out.
+        </li>
+      </ul>
+      <p>
+        Policy, card and account numbers are never picked out of a letter. If you type one into a
+        title yourself, it's saved like any other text, so please don't.
+      </p>
+
+      <h2>iCloud calendars</h2>
+      <p>
+        If you add iCloud calendars, your hub keeps your Apple ID email and an app-specific
+        password, encrypted. It uses them only to read the calendars you picked from Apple's
+        servers, every 15 minutes. It never changes them, and never sees your real Apple ID
+        password. Remove the calendars in Family, or revoke the password at account.apple.com, to
+        stop it.
+      </p>
+
+      <h2>Where the hub is</h2>
+      <p>
+        Your hub runs on Cloudflare, in your household's own account, and its data is stored in a
+        database there. Cloudflare runs those computers, as with any hosting. Reminders reach your
+        phone through Apple's or Google's notification service, and they carry the event's title.
+      </p>
+
+      <h2>The TV and Alexa</h2>
+      <p>
+        The TV shows the family's day from the hub; it pairs with a code typed on a phone, and can
+        be removed under Family. If you add Alexa, what you say to it goes to Amazon as with any
+        Alexa skill, and its answers include event titles and list items. Private items are never
+        read out.
+      </p>
+
+      <h2>Meals, shopping and routines</h2>
+      <p>
+        Meal plans, shopping items, what's in the cupboard, what was bought where, and routines are
+        kept on the hub so every phone sees the same lists. They aren't shared with any shop.
+      </p>
+
+      <h2>Removing things</h2>
+      <p>
+        Deleting an event or list item on any phone removes it from the hub. Removing a family
+        member's phone from Family stops it seeing anything new.
+      </p>
+    </main>
+  </body>
+</html>

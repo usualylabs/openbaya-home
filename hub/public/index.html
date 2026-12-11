@@ -1,0 +1,49 @@
+<!doctype html>
+<html lang="en-GB">
+  <head>
+    <meta charset="utf-8" />
+    <meta
+      name="viewport"
+      content="width=device-width, initial-scale=1, maximum-scale=1, viewport-fit=cover"
+    />
+    <meta name="theme-color" content="#0b1426" />
+    <meta name="apple-mobile-web-app-capable" content="yes" />
+    <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent" />
+    <meta name="apple-mobile-web-app-title" content="OpenBaya" />
+    <title>OpenBaya</title>
+    <link rel="manifest" href="/manifest.webmanifest" />
+    <link rel="apple-touch-icon" href="/icon-192.png" />
+    <link rel="icon" href="/icon-192.png" />
+    <link rel="stylesheet" href="/app.css" />
+    <script>
+      // Apply the saved theme before anything draws, so there is no flash of the old one.
+      document.documentElement.dataset.theme = localStorage.getItem("openbaya.theme") || "forest";
+    </script>
+  </head>
+  <body>
+    <div id="topbar">
+      <label class="theme-pick"
+        ><span aria-hidden="true">🎨</span>
+        <select id="theme" aria-label="Theme">
+          <option value="forest">Forest</option>
+          <option value="ocean">Ocean</option>
+          <option value="sunset">Sunset</option>
+          <option value="blossom">Blossom (light)</option>
+          <option value="meadow">Meadow (light)</option>
+          <option value="midnight">Midnight</option>
+        </select></label
+      >
+      <button id="refresh" class="refresh-btn" type="button" aria-label="Refresh">↻</button>
+    </div>
+    <main id="app" aria-live="polite"><p class="loading">Loading…</p></main>
+    <nav id="tabs" hidden>
+      <button data-tab="today"><span aria-hidden="true">☀️</span>Today</button>
+      <button data-tab="week"><span aria-hidden="true">🗓️</span>Week</button>
+      <button data-tab="chores"><span aria-hidden="true">✔️</span>Lists</button>
+      <button data-tab="family"><span aria-hidden="true">🏠</span>Family</button>
+    </nav>
+    <div id="sheet" hidden><div class="sheet-body" role="dialog" aria-modal="true"></div></div>
+    <div id="toast" role="status" hidden></div>
+    <script type="module" src="/app.js"></script>
+  </body>
+</html>

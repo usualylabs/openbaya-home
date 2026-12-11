@@ -1,0 +1,1119 @@
+openapi: 3.1.0
+info:
+  title: OpenBaya Hub API
+  version: 0.0.1
+  description: |
+    Contract v0 between the hub (Cloudflare Worker) and the dashboard (phone + TV modes)
+    and adapters. Devices authenticate with a bearer token issued at pairing.
+    All times are ISO 8601; the household timezone defaults to Europe/London.
+servers:
+  - url: https://openbaya-hub.<account>.workers.dev
+  - url: http://127.0.0.1:4010
+    description: Local mock (npm run mock)
+security:
+  - deviceToken: []
+paths:
+  /health:
+    get:
+      security: []
+      summary: Liveness check
+      responses:
+        "200":
+          description: OK
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  status: { type: string, example: ok }
+                  version: { type: string }
+                  db: { type: string, enum: [ok, error, unbound] }
+
+  /api/v0/pair:
+    post:
+      security: []
+      summary: Exchange a 6-digit pairing code (shown on an already-paired phone) for a device token
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [code, device]
+              properties:
+                code: { type: string, pattern: "^[0-9]{6}$" }
+                device: { $ref: "#/components/schemas/DeviceInput" }
+      responses:
+        "200":
+          description: Paired
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  token: { type: string }
+                  device: { $ref: "#/components/schemas/Device" }
+        "400": { $ref: "#/components/responses/Error" }
+
+  /api/v0/pair/code:
+    post:
+      summary: Create a short-lived pairing code for a new device (TV or phone)
+      responses:
+        "200":
+          description: Code valid for 10 minutes
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  code: { type: string }
+                  expires_at: { type: string, format: date-time }
+
+  /api/v0/status:
+    get:
+      security: []
+      summary: Whether the hub has a household yet (drives the first-run screen)
+      responses:
+        "200":
+          description: OK
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  set_up: { type: boolean }
+                  setup_enabled: { type: boolean, description: "SETUP_KEY secret is set" }
+
+  /api/v0/setup:
+    post:
+      security: []
+      summary: First run. Creates the household, its people and the first device. Needs the SETUP_KEY secret; works once.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [setup_key, name, people, device]
+              properties:
+                setup_key: { type: string }
+                name: { type: string, example: Home }
+                timezone: { type: string, default: Europe/London }
+                people:
+                  type: array
+                  minItems: 1
+                  maxItems: 12
+                  items: { $ref: "#/components/schemas/PersonInput" }
+                me:
+                  {
+                    type: integer,
+                    default: 0,
+                    description: "Index into people: who this first device belongs to",
+                  }
+                device: { $ref: "#/components/schemas/DeviceInput" }
+      responses:
+        "201":
+          description: Created
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  token: { type: string }
+                  device: { $ref: "#/components/schemas/Device" }
+                  household: { $ref: "#/components/schemas/Household" }
+        "403": { $ref: "#/components/responses/Error" }
+        "409": { $ref: "#/components/responses/Error" }
+
+  /api/v0/people:
+    post:
+      summary: Add a person to the household
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: "#/components/schemas/PersonInput" }
+      responses:
+        "201":
+          description: Created
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/Person" }
+
+  /api/v0/devices/{id}:
+    patch:
+      summary: Rename a device, set its room, or set whose it is
+      parameters:
+        - { name: id, in: path, required: true, schema: { type: string } }
+      requestBody:
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                name: { type: string }
+                room: { type: [string, "null"] }
+                person_id: { type: [string, "null"] }
+      responses:
+        "200":
+          description: Updated
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/Device" }
+    delete:
+      summary: Unpair a device (its token stops working)
+      parameters:
+        - { name: id, in: path, required: true, schema: { type: string } }
+      responses:
+        "204": { description: Removed }
+
+  /api/v0/sources:
+    get:
+      summary: Calendar sources (config such as feed URLs is never returned)
+      responses:
+        "200":
+          description: OK
+          content:
+            application/json:
+              schema: { type: array, items: { $ref: "#/components/schemas/Source" } }
+    post:
+      summary: Add an ICS feed (Google and iCloud come later). Syncs immediately. Needs the CONFIG_KEY secret.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [kind, name, url]
+              properties:
+                kind: { type: string, enum: [ics] }
+                name: { type: string, example: Bin collections }
+                url: { type: string, format: uri, description: "https:// or webcal:// link" }
+                person_id: { type: string, description: "Default owner of its events" }
+      responses:
+        "201":
+          description: Created
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/Source" }
+        "503": { $ref: "#/components/responses/Error" }
+
+  /api/v0/sources/{id}:
+    delete:
+      summary: Remove a source and its events
+      parameters:
+        - { name: id, in: path, required: true, schema: { type: string } }
+      responses:
+        "204": { description: Removed }
+
+  /api/v0/sources/{id}/sync:
+    post:
+      summary: Sync now (otherwise every 15 minutes)
+      parameters:
+        - { name: id, in: path, required: true, schema: { type: string } }
+      responses:
+        "200":
+          description: OK
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/Source" }
+
+  /api/v0/household:
+    get:
+      summary: Household, people and devices
+      responses:
+        "200":
+          description: OK
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/Household" }
+
+  /api/v0/coming-up:
+    get:
+      summary: Events after today within their kind's lead time, or with prep due this week
+      responses:
+        "200":
+          description: Lead times in days per kind, and the items
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  leads: { type: object, additionalProperties: { type: integer } }
+                  items:
+                    type: array
+                    items:
+                      type: object
+                      properties:
+                        event: { type: object }
+                        date: { type: string, format: date }
+                        days: { type: integer }
+                        prep:
+                          type: object
+                          properties:
+                            done: { type: integer }
+                            total: { type: integer }
+
+  /api/v0/meal-plans:
+    get:
+      summary: Imported meal plans, newest week first
+      responses:
+        "200":
+          description: Plans with their first and last date and how many meals
+    post:
+      summary: Save a week (or more) of meals; ingredients are worked out from each dish
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [meals]
+              properties:
+                title: { type: string }
+                person_id:
+                  { type: string, nullable: true, description: "Whose diet; null for the family" }
+                replace:
+                  {
+                    type: boolean,
+                    default: true,
+                    description: "Drop that person's meals already planned on those dates",
+                  }
+                meals:
+                  type: array
+                  maxItems: 200
+                  items:
+                    type: object
+                    required: [date, slot, dish]
+                    properties:
+                      date: { type: string, format: date }
+                      slot: { type: string, enum: [breakfast, lunch, dinner, snack] }
+                      dish: { type: string, maxLength: 200 }
+      responses:
+        "201":
+          description: Saved
+  /api/v0/meal-plans/{id}:
+    delete:
+      summary: Delete a plan with its meals and their ingredients
+      parameters:
+        - { name: id, in: path, required: true, schema: { type: string } }
+      responses:
+        "204":
+          description: Deleted
+  /api/v0/meals:
+    get:
+      summary: Meals by day, with ingredients
+      parameters:
+        - { name: from, in: query, schema: { type: string, format: date } }
+        - { name: days, in: query, schema: { type: integer, minimum: 1, maximum: 42, default: 7 } }
+      responses:
+        "200":
+          description: Meals
+          content:
+            application/json:
+              schema:
+                type: array
+                items: { $ref: "#/components/schemas/Meal" }
+  /api/v0/meals/{id}:
+    patch:
+      summary: Fix a dish; its ingredients are worked out again
+      parameters:
+        - { name: id, in: path, required: true, schema: { type: string } }
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [dish]
+              properties:
+                dish: { type: string, maxLength: 200 }
+      responses:
+        "200":
+          description: Saved
+    delete:
+      summary: Remove one meal
+      parameters:
+        - { name: id, in: path, required: true, schema: { type: string } }
+      responses:
+        "204":
+          description: Removed
+
+  /api/v0/shops:
+    get:
+      summary: The family's shops and their usual day
+      responses:
+        "200": { description: Shops }
+    post:
+      summary: Add a shop
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [name]
+              properties:
+                name: { type: string, maxLength: 60 }
+                usual_day:
+                  { type: string, nullable: true, enum: [mon, tue, wed, thu, fri, sat, sun] }
+      responses:
+        "201": { description: Added }
+  /api/v0/shops/{id}:
+    parameters:
+      - { name: id, in: path, required: true, schema: { type: string } }
+    patch:
+      summary: Rename a shop or change its usual day
+      responses:
+        "200": { description: Saved }
+    delete:
+      summary: Remove a shop; its items stay on the list for any shop
+      responses:
+        "204": { description: Removed }
+  /api/v0/shopping/from-meals:
+    get:
+      summary: What the planned meals need, by aisle, marked when in stock or already on the list
+      parameters:
+        - { name: from, in: query, schema: { type: string, format: date } }
+        - { name: days, in: query, schema: { type: integer, minimum: 1, maximum: 28, default: 7 } }
+      responses:
+        "200": { description: Ingredients with have = in_stock, on_list or null }
+  /api/v0/shopping/items:
+    post:
+      summary: Add several items to the shopping list, skipping any already on it
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [items]
+              properties:
+                items:
+                  type: array
+                  maxItems: 100
+                  items:
+                    type: object
+                    required: [title]
+                    properties:
+                      title: { type: string }
+                      category: { $ref: "#/components/schemas/Aisle" }
+      responses:
+        "201": { description: "{ added: n }" }
+  /api/v0/stock:
+    get:
+      summary: The fridge and cupboards, by aisle
+      responses:
+        "200": { description: Stock items with status in, low or out }
+    post:
+      summary: Track something we have
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [name]
+              properties:
+                name: { type: string }
+                category: { $ref: "#/components/schemas/Aisle" }
+      responses:
+        "201": { description: Added or back in }
+  /api/v0/stock/{id}:
+    parameters:
+      - { name: id, in: path, required: true, schema: { type: string } }
+    patch:
+      summary: "Mark in, low (also adds it to the shopping list) or out (used up)"
+      requestBody:
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                status: { type: string, enum: [in, low, out] }
+                category: { $ref: "#/components/schemas/Aisle" }
+      responses:
+        "200": { description: Saved }
+    delete:
+      summary: Stop tracking it
+      responses:
+        "204": { description: Removed }
+
+  /api/v0/routines:
+    get:
+      summary: Routines with their run length today and this week's planned runs
+      responses:
+        "200": { description: Routines }
+    post:
+      summary: Add a routine, from a template or from scratch; its runs are planned as chores
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: "#/components/schemas/RoutineInput" }
+      responses:
+        "201": { description: Added and planned }
+  /api/v0/routines/{id}:
+    parameters:
+      - { name: id, in: path, required: true, schema: { type: string } }
+    patch:
+      summary: Change a routine; runs not yet started are planned again
+      requestBody:
+        content:
+          application/json:
+            schema: { $ref: "#/components/schemas/RoutineInput" }
+      responses:
+        "200": { description: Saved }
+    delete:
+      summary: Remove a routine and its runs still to do
+      responses:
+        "204": { description: Removed }
+  /api/v0/routine-templates:
+    get:
+      summary: Laundry, uniforms and bedding, ready to add
+      responses:
+        "200": { description: Templates }
+  /api/v0/resources:
+    get:
+      summary: Household equipment (dryer, second machine) and suggestions not yet added
+      responses:
+        "200": { description: Resources and suggestions }
+    post:
+      summary: Add equipment
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [key, name]
+              properties:
+                key: { type: string, pattern: "^[a-z][a-z0-9_]{0,19}$" }
+                name: { type: string }
+                available: { type: boolean }
+      responses:
+        "201": { description: Added }
+        "409": { description: Already added }
+  /api/v0/resources/{id}:
+    parameters:
+      - { name: id, in: path, required: true, schema: { type: string } }
+    patch:
+      summary: Rename, or switch on or off (replans routines)
+      requestBody:
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                name: { type: string }
+                available: { type: boolean }
+      responses:
+        "200": { description: Saved }
+    delete:
+      summary: Remove equipment
+      responses:
+        "204": { description: Removed }
+
+  /api/v0/pair/tv:
+    post:
+      summary: A TV starts pairing and shows the code (no token needed)
+      security: []
+      responses:
+        "201": { description: "id, code, secret and expiry; the TV keeps the secret" }
+        "429": { description: Too many pairing requests at once }
+  /api/v0/pair/tv/poll:
+    post:
+      summary: The TV asks whether a phone has confirmed its code (no token needed)
+      security: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [id, secret]
+              properties:
+                id: { type: string }
+                secret: { type: string }
+      responses:
+        "200": { description: "Confirmed: the TV's token and device, handed out once" }
+        "202": { description: Still waiting }
+        "404": { description: Unknown request or wrong secret }
+        "410": { description: Expired; start again }
+  /api/v0/pair/tv/confirm:
+    post:
+      summary: A paired phone confirms the code shown on the TV
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [code]
+              properties:
+                code: { type: string, pattern: "^\\d{6}$" }
+                name: { type: string }
+                room: { type: string }
+      responses:
+        "200": { description: Confirmed }
+        "400": { description: Code is wrong or expired }
+
+  /api/v0/alexa/link:
+    post:
+      summary: Add Alexa as a speaker device; returns the skill endpoint address (shown once)
+      responses:
+        "201": { description: "device and endpoint" }
+
+  /api/v0/agenda:
+    get:
+      summary: Merged, de-duplicated agenda (drives phone, TV and voice modes)
+      parameters:
+        - {
+            name: from,
+            in: query,
+            schema: { type: string, format: date },
+            description: "Default today",
+          }
+        - { name: days, in: query, schema: { type: integer, minimum: 1, maximum: 14, default: 1 } }
+        - { name: person, in: query, schema: { type: string }, description: "Filter by owner id" }
+      responses:
+        "200":
+          description: OK
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  from: { type: string, format: date }
+                  timezone: { type: string, example: Europe/London }
+                  days:
+                    type: array
+                    items:
+                      type: object
+                      properties:
+                        date: { type: string, format: date }
+                        events: { type: array, items: { $ref: "#/components/schemas/Event" } }
+                        chores: { type: array, items: { $ref: "#/components/schemas/Chore" } }
+
+  /api/v0/brief/{kind}:
+    get:
+      summary: Morning or evening brief (structured for TV, plus a spoken summary for voice)
+      parameters:
+        - {
+            name: kind,
+            in: path,
+            required: true,
+            schema: { type: string, enum: [morning, evening] },
+          }
+      responses:
+        "200":
+          description: OK
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  title: { type: string, example: "Good morning · Wed 2 Dec" }
+                  events: { type: array, items: { $ref: "#/components/schemas/Event" } }
+                  chores: { type: array, items: { $ref: "#/components/schemas/Chore" } }
+                  speech: { type: string, example: "Three things today. School run at 8:15..." }
+
+  /api/v0/events:
+    post:
+      summary: Create an event (written to the household's write-target calendar)
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: "#/components/schemas/EventInput" }
+      responses:
+        "201":
+          description: Created
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/Event" }
+        "400": { $ref: "#/components/responses/Error" }
+
+  /api/v0/events/{id}:
+    parameters:
+      - { name: id, in: path, required: true, schema: { type: string } }
+    patch:
+      summary: Update a native or write-target event
+      requestBody:
+        content:
+          application/json:
+            schema: { $ref: "#/components/schemas/EventInput" }
+      responses:
+        "200":
+          description: Updated
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/Event" }
+    delete:
+      summary: Delete a native or write-target event
+      responses:
+        "204": { description: Deleted }
+
+  /api/v0/chores:
+    get:
+      summary: List items (chores, car park, shopping, thinking leaf). Other people's private items are never returned.
+      parameters:
+        - {
+            name: status,
+            in: query,
+            schema: { type: string, enum: [open, done, all], default: open },
+          }
+        - {
+            name: list,
+            in: query,
+            description: "Omit for every list",
+            schema: { type: string, enum: [chores, carpark, shopping, thinking] },
+          }
+        - {
+            name: event_id,
+            in: query,
+            description: "Only prep items for this event",
+            schema: { type: string },
+          }
+      responses:
+        "200":
+          description: OK
+          content:
+            application/json:
+              schema: { type: array, items: { $ref: "#/components/schemas/Chore" } }
+    post:
+      summary: Create a chore
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: "#/components/schemas/ChoreInput" }
+      responses:
+        "201":
+          description: Created
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/Chore" }
+
+  /api/v0/chores/{id}:
+    patch:
+      summary: Edit an item (title, date, who, list, private or family). Only its creator can change who sees it.
+      parameters:
+        - { name: id, in: path, required: true, schema: { type: string } }
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                title: { type: string }
+                due_on: { type: [string, "null"], format: date }
+                assignee_id: { type: [string, "null"] }
+                list: { type: string, enum: [chores, carpark, shopping, thinking] }
+                visibility: { type: string, enum: [family, private] }
+      responses:
+        "200":
+          description: Updated
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/Chore" }
+        "400": { $ref: "#/components/responses/Error" }
+        "404": { $ref: "#/components/responses/Error" }
+    delete:
+      summary: Delete a chore
+      parameters:
+        - { name: id, in: path, required: true, schema: { type: string } }
+      responses:
+        "204": { description: Deleted }
+
+  /api/v0/chores/{id}/complete:
+    post:
+      summary: Mark done (recurring chores roll forward). Shopping items are recorded as bought and come into stock.
+      parameters:
+        - { name: id, in: path, required: true, schema: { type: string } }
+        - {
+            name: shop,
+            in: query,
+            description: "Shop whose view it was ticked in",
+            schema: { type: string },
+          }
+      responses:
+        "200":
+          description: OK
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/Chore" }
+
+  /api/v0/chores/{id}/reopen:
+    post:
+      summary: Undo a tick on a one-off item (400 recurring for repeating chores)
+      parameters:
+        - { name: id, in: path, required: true, schema: { type: string } }
+      responses:
+        "200":
+          description: OK
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/Chore" }
+
+  /api/v0/chores/clear:
+    post:
+      summary: Delete the ticked items on one list that this device can see
+      parameters:
+        - {
+            name: list,
+            in: query,
+            required: true,
+            schema: { type: string, enum: [chores, carpark, shopping, thinking] },
+          }
+      responses:
+        "200":
+          description: OK
+          content:
+            application/json:
+              schema: { type: object, properties: { deleted: { type: integer } } }
+
+  /api/v0/push/vapid-key:
+    get:
+      summary: Public VAPID key for Web Push subscription
+      responses:
+        "200":
+          description: OK
+          content:
+            application/json:
+              schema: { type: object, properties: { key: { type: string } } }
+        "503": { $ref: "#/components/responses/Error" }
+
+  /api/v0/push/subscriptions:
+    post:
+      summary: Register this device's Web Push subscription
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [endpoint, keys]
+              properties:
+                endpoint: { type: string, format: uri }
+                keys:
+                  type: object
+                  properties:
+                    p256dh: { type: string }
+                    auth: { type: string }
+      responses:
+        "201": { description: Registered (replaces any earlier subscription for this device) }
+        "400": { $ref: "#/components/responses/Error" }
+        "503": { $ref: "#/components/responses/Error" }
+    delete:
+      summary: Remove this device's subscription
+      responses:
+        "204": { description: Removed }
+
+  /api/v0/push/test:
+    post:
+      summary: Send a test notification to this device
+      responses:
+        "200":
+          description: Sent. Subscriptions the push service reports as gone are removed.
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  sent: { type: integer }
+                  failed: { type: integer }
+                  removed: { type: integer }
+        "409": { $ref: "#/components/responses/Error" }
+        "503": { $ref: "#/components/responses/Error" }
+
+  /api/v0/rules:
+    get:
+      summary: Reminder rules (a household starts with an event reminder and a morning summary)
+      responses:
+        "200":
+          description: OK
+          content:
+            application/json:
+              schema: { type: array, items: { $ref: "#/components/schemas/Rule" } }
+
+  /api/v0/rules/{id}:
+    patch:
+      summary: Turn a rule on or off, or change its timing
+      parameters:
+        - { name: id, in: path, required: true, schema: { type: string } }
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                enabled: { type: boolean }
+                minutes:
+                  {
+                    type: integer,
+                    enum: [5, 10, 15, 30, 60, 120],
+                    description: "event.before rules",
+                  }
+                time:
+                  {
+                    type: string,
+                    pattern: "^([01][0-9]|2[0-3]):[0-5][0-9]$",
+                    description: "every rule except event.before, household time",
+                  }
+                days:
+                  {
+                    type: array,
+                    items: { type: string, enum: [sun, mon, tue, wed, thu, fri, sat] },
+                    description: "daily rules",
+                  }
+      responses:
+        "200":
+          description: Updated
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/Rule" }
+        "400": { $ref: "#/components/responses/Error" }
+        "404": { $ref: "#/components/responses/Error" }
+
+components:
+  securitySchemes:
+    deviceToken:
+      type: http
+      scheme: bearer
+  responses:
+    Error:
+      description: Error
+      content:
+        application/json:
+          schema:
+            type: object
+            properties:
+              error: { type: string }
+              message: { type: string }
+  schemas:
+    RoutineInput:
+      type: object
+      properties:
+        template: { type: string, enum: [laundry, uniforms, bedding] }
+        name: { type: string, maxLength: 60 }
+        times_per_week: { type: integer, minimum: 1, maximum: 7 }
+        ready_by_day: { type: string, enum: [mon, tue, wed, thu, fri, sat, sun], nullable: true }
+        ready_by_time: { type: string, pattern: "^([01]\\d|2[0-3]):[0-5]\\d$" }
+        owner_id: { type: string, nullable: true }
+        steps:
+          type: array
+          minItems: 1
+          maxItems: 8
+          items:
+            type: object
+            required: [name, minutes]
+            properties:
+              name: { type: string }
+              minutes: { type: integer, minimum: 1, maximum: 4320 }
+              resource: { type: string }
+              minutes_with: { type: integer, minimum: 1, maximum: 4320 }
+    PersonInput:
+      type: object
+      required: [display_name]
+      properties:
+        display_name: { type: string, example: Alex }
+        colour:
+          {
+            type: string,
+            pattern: "^#[0-9a-fA-F]{6}$",
+            description: "Picked from a palette if omitted",
+          }
+        role: { type: string, enum: [adult, child], default: adult }
+    Source:
+      type: object
+      properties:
+        id: { type: string }
+        kind: { type: string, enum: [google, caldav, ics] }
+        name: { type: string }
+        person_id: { type: [string, "null"] }
+        is_write_target: { type: integer, enum: [0, 1] }
+        last_synced_at: { type: [string, "null"], format: date-time }
+        last_error: { type: [string, "null"] }
+    Person:
+      type: object
+      properties:
+        id: { type: string }
+        display_name: { type: string, example: Alex }
+        colour: { type: string, example: "#ff6a2b" }
+        role: { type: string, enum: [adult, child] }
+    DeviceInput:
+      type: object
+      required: [kind, platform, name]
+      properties:
+        kind: { type: string, enum: [phone, tv, speaker] }
+        platform: { type: string, enum: [ios, android, webos, alexa, other] }
+        name: { type: string, example: "Lounge LG TV" }
+        room: { type: string }
+        person_id: { type: string }
+    Device:
+      allOf:
+        - $ref: "#/components/schemas/DeviceInput"
+        - type: object
+          properties:
+            id: { type: string }
+            last_seen_at: { type: string, format: date-time }
+            notifications: { type: boolean, description: "Has a Web Push subscription" }
+    Rule:
+      type: object
+      properties:
+        id: { type: string }
+        name: { type: string, example: Event reminder }
+        enabled: { type: boolean }
+        trigger:
+          oneOf:
+            - type: object
+              properties:
+                when: { type: string, enum: [event.before] }
+                minutes: { type: integer, example: 30 }
+            - type: object
+              properties:
+                when: { type: string, enum: [daily] }
+                time: { type: string, example: "07:30" }
+                days: { type: array, items: { type: string }, example: [mon, tue, wed, thu, fri] }
+            - type: object
+              description: "bins.evening: the evening before a bin collection. prep.due: items due that day, to whoever they are for."
+              properties:
+                when: { type: string, enum: [bins.evening, prep.due] }
+                time: { type: string, example: "19:00" }
+            - type: object
+              description: Renewals this many days ahead
+              properties:
+                when: { type: string, enum: [renewal] }
+                time: { type: string, example: "08:00" }
+                days_before: { type: array, items: { type: integer }, example: [60, 30, 7] }
+            - type: object
+              description: The last imported bin or festival date is within this many weeks
+              properties:
+                when: { type: string, enum: [calendar.ending] }
+                time: { type: string, example: "09:00" }
+                weeks: { type: integer, example: 6 }
+            - type: object
+              description: "Week-ahead push on a chosen day; lead_days also sets how far ahead each kind shows in Coming up"
+              properties:
+                when: { type: string, enum: [lookahead] }
+                time: { type: string, example: "18:00" }
+                days: { type: array, items: { type: string }, example: [fri] }
+                lead_days:
+                  { type: object, additionalProperties: { type: integer, minimum: 0, maximum: 90 } }
+        action:
+          type: object
+          properties:
+            to: { type: string, enum: [owner, household] }
+            via: { type: array, items: { type: string, enum: [push] } }
+    Aisle:
+      type: string
+      nullable: true
+      enum: [fruit, veg, dairy, meat, groceries, frozen, snacks, household]
+    Meal:
+      type: object
+      properties:
+        id: { type: string }
+        plan_id: { type: string }
+        person_id: { type: string, nullable: true }
+        date: { type: string, format: date }
+        slot: { type: string, enum: [breakfast, lunch, dinner, snack] }
+        dish: { type: string }
+        ingredients:
+          type: array
+          items:
+            type: object
+            properties:
+              name: { type: string }
+              category: { type: string, enum: [fruit, veg, dairy, meat, groceries, frozen, snacks] }
+    Household:
+      type: object
+      properties:
+        id: { type: string }
+        name: { type: string, example: Home }
+        timezone: { type: string }
+        people: { type: array, items: { $ref: "#/components/schemas/Person" } }
+        devices: { type: array, items: { $ref: "#/components/schemas/Device" } }
+    EventInput:
+      type: object
+      required: [title, starts_at]
+      properties:
+        title: { type: string, example: School run }
+        starts_at: { type: string, format: date-time, example: "2026-12-02T08:15:00Z" }
+        ends_at: { type: string, format: date-time }
+        all_day: { type: boolean, default: false }
+        location: { type: string }
+        owner_id: { type: string }
+        kind:
+          type: string
+          enum: [birthday, appointment, school, social, bin, observance, renewal, other]
+          default: other
+        notes: { type: string, nullable: true, maxLength: 2000 }
+        captured_via:
+          type: string
+          nullable: true
+          enum: [paste, photo, pdf, share, voice]
+          description: How the event arrived; null when typed in the app or synced
+        meta:
+          type: object
+          nullable: true
+          description: 'Small flat object of kind-specific details, e.g. {"amount": 412.5}. Never card, policy or account numbers.'
+    Event:
+      allOf:
+        - $ref: "#/components/schemas/EventInput"
+        - type: object
+          properties:
+            id: { type: string }
+            source: { type: string, enum: [google, caldav, ics, native] }
+            owner: { $ref: "#/components/schemas/Person" }
+            editable:
+              {
+                type: boolean,
+                description: "Only native events can be changed via the API for now",
+              }
+            also_in:
+              {
+                type: array,
+                items: { type: string },
+                description: "Other calendars that had the same event (merged)",
+              }
+    ChoreInput:
+      type: object
+      required: [title]
+      properties:
+        title: { type: string, example: Empty dishwasher }
+        assignee_id: { type: string }
+        recurrence: { type: string, description: "RFC 5545 RRULE", example: "FREQ=WEEKLY;BYDAY=TU" }
+        due_on: { type: string, format: date }
+        list: { type: string, enum: [chores, carpark, shopping, thinking], default: chores }
+        visibility:
+          {
+            type: string,
+            enum: [family, private],
+            default: family,
+            description: "private = only the creator's devices see it; needs a device that belongs to a person",
+          }
+        event_id: { type: string, description: "Prep item for this event" }
+    Chore:
+      allOf:
+        - $ref: "#/components/schemas/ChoreInput"
+        - type: object
+          properties:
+            id: { type: string }
+            created_by: { type: [string, "null"] }
+            event:
+              {
+                type: [object, "null"],
+                properties:
+                  { id: { type: string }, title: { type: string }, starts_at: { type: string } },
+              }
+            done_at:
+              {
+                type: [string, "null"],
+                format: date-time,
+                description: "Set for finished one-off chores; recurring ones roll due_on forward instead",
+              }
+            last_done_at: { type: [string, "null"], format: date-time }
+            assignee: { $ref: "#/components/schemas/Person" }

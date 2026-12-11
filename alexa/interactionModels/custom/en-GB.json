@@ -1,0 +1,507 @@
+{
+  "interactionModel": {
+    "languageModel": {
+      "invocationName": "family board",
+      "intents": [
+        {
+          "samples": [],
+          "name": "AMAZON.CancelIntent"
+        },
+        {
+          "samples": [],
+          "name": "AMAZON.HelpIntent"
+        },
+        {
+          "samples": [],
+          "name": "AMAZON.StopIntent"
+        },
+        {
+          "samples": [],
+          "name": "AMAZON.YesIntent"
+        },
+        {
+          "samples": [],
+          "name": "AMAZON.NoIntent"
+        },
+        {
+          "samples": [],
+          "name": "AMAZON.FallbackIntent"
+        },
+        {
+          "samples": [],
+          "name": "AMAZON.NavigateHomeIntent"
+        },
+        {
+          "name": "WhatsOnIntent",
+          "slots": [
+            {
+              "name": "day",
+              "type": "AMAZON.DATE"
+            }
+          ],
+          "samples": [
+            "what's on",
+            "what's on {day}",
+            "what is happening {day}",
+            "what have we got {day}",
+            "what's on the calendar {day}",
+            "what are we doing {day}",
+            "anything on {day}"
+          ]
+        },
+        {
+          "name": "PrepareIntent",
+          "slots": [],
+          "samples": [
+            "what do I need to prepare",
+            "what do we need to prepare",
+            "what needs preparing",
+            "what do I need to get ready"
+          ]
+        },
+        {
+          "name": "ReadListIntent",
+          "slots": [
+            {
+              "name": "shop",
+              "type": "SHOP"
+            }
+          ],
+          "samples": [
+            "read the shopping list",
+            "what's on the shopping list",
+            "read the {shop} list",
+            "what's on the {shop} list",
+            "what do we need from {shop}"
+          ]
+        },
+        {
+          "name": "AddShoppingIntent",
+          "slots": [
+            {
+              "name": "item",
+              "type": "AMAZON.SearchQuery"
+            }
+          ],
+          "samples": [
+            "add {item} to the shopping",
+            "add {item} to this week's shopping",
+            "add {item} to the shopping list",
+            "put {item} on the shopping list"
+          ]
+        },
+        {
+          "name": "AddThinkingIntent",
+          "slots": [
+            {
+              "name": "item",
+              "type": "AMAZON.SearchQuery"
+            }
+          ],
+          "samples": ["put {item} in the thinking leaf", "add {item} to the thinking leaf"]
+        },
+        {
+          "name": "ParkIntent",
+          "slots": [
+            {
+              "name": "item",
+              "type": "AMAZON.SearchQuery"
+            }
+          ],
+          "samples": [
+            "park {item} in the car park",
+            "put {item} in the car park",
+            "add {item} to the car park"
+          ]
+        },
+        {
+          "name": "CompleteChoreIntent",
+          "slots": [
+            {
+              "name": "chore",
+              "type": "AMAZON.SearchQuery"
+            }
+          ],
+          "samples": [
+            "tick off {chore}",
+            "mark {chore} as done",
+            "I've done {chore}",
+            "we've done {chore}"
+          ]
+        },
+        {
+          "name": "AddEventIntent",
+          "slots": [
+            {
+              "name": "text",
+              "type": "AMAZON.SearchQuery"
+            }
+          ],
+          "samples": [
+            "add an event {text}",
+            "new event {text}",
+            "put {text} on the calendar",
+            "add {text} to the calendar",
+            "remember {text}"
+          ]
+        },
+        {
+          "name": "PrepItemIntent",
+          "slots": [
+            {
+              "name": "item",
+              "type": "AMAZON.SearchQuery"
+            }
+          ],
+          "samples": ["prepare {item}", "bring {item}", "buy {item}", "we need {item}"]
+        },
+        {
+          "name": "MarkObservanceIntent",
+          "slots": [
+            {
+              "name": "date",
+              "type": "AMAZON.DATE"
+            },
+            {
+              "name": "name",
+              "type": "OBSERVANCE"
+            }
+          ],
+          "samples": ["mark {date} as {name}", "{name} is on {date}", "add {name} on {date}"]
+        },
+        {
+          "name": "AddBirthdayIntent",
+          "slots": [
+            {
+              "name": "name",
+              "type": "AMAZON.FirstName"
+            },
+            {
+              "name": "date",
+              "type": "AMAZON.DATE"
+            }
+          ],
+          "samples": [
+            "add {name}'s birthday on {date}",
+            "add {name} birthday on {date}",
+            "{name}'s birthday is on {date}",
+            "{name}'s birthday is {date}",
+            "remember {name}'s birthday on {date}"
+          ]
+        },
+        {
+          "name": "AddGiftIntent",
+          "slots": [
+            {
+              "name": "gift",
+              "type": "AMAZON.SearchQuery"
+            },
+            {
+              "name": "giver",
+              "type": "AMAZON.FirstName"
+            },
+            {
+              "name": "person",
+              "type": "AMAZON.FirstName"
+            }
+          ],
+          "samples": [
+            "we got {gift} from {giver}",
+            "we were given {gift} by {giver}",
+            "record a gift of {gift} from {giver}",
+            "{person} got {gift} from {giver}",
+            "{giver} gave us {gift}",
+            "{giver} gave {person} a present of {gift}"
+          ]
+        },
+        {
+          "name": "RemindIntent",
+          "slots": [
+            {
+              "name": "lead",
+              "type": "REMIND_LEAD"
+            }
+          ],
+          "samples": [
+            "remind me {lead}",
+            "remind us {lead}",
+            "set a reminder {lead}",
+            "notify me {lead}"
+          ]
+        },
+        {
+          "name": "GiftIdeaIntent",
+          "slots": [
+            {
+              "name": "idea",
+              "type": "AMAZON.SearchQuery"
+            },
+            {
+              "name": "name",
+              "type": "AMAZON.FirstName"
+            }
+          ],
+          "samples": [
+            "gift idea for {name} {idea}",
+            "add a gift idea for {name} {idea}",
+            "{name} would like {idea}",
+            "{name} would love {idea}",
+            "note that {name} wants {idea}"
+          ]
+        },
+        {
+          "name": "MissedIntent",
+          "slots": [],
+          "samples": [
+            "what did I miss",
+            "what have I missed",
+            "what did we miss",
+            "any notifications",
+            "read my notifications",
+            "what's new",
+            "catch me up"
+          ]
+        },
+        {
+          "name": "RunningLowIntent",
+          "slots": [
+            {
+              "name": "item",
+              "type": "AMAZON.SearchQuery"
+            }
+          ],
+          "samples": [
+            "that {item} are running low",
+            "that {item} is running low",
+            "that we're running low on {item}",
+            "that we are low on {item}",
+            "we're running low on {item}",
+            "{item} are running low",
+            "{item} is running low",
+            "we're low on {item}"
+          ]
+        },
+        {
+          "name": "RunOutIntent",
+          "slots": [
+            {
+              "name": "item",
+              "type": "AMAZON.SearchQuery"
+            }
+          ],
+          "samples": [
+            "that we've run out of {item}",
+            "that we're out of {item}",
+            "that {item} have run out",
+            "that {item} has run out",
+            "we're out of {item}",
+            "we've run out of {item}"
+          ]
+        }
+      ],
+      "types": [
+        {
+          "name": "SHOP",
+          "values": [
+            {
+              "name": {
+                "value": "M and S"
+              }
+            },
+            {
+              "name": {
+                "value": "Marks and Spencer"
+              }
+            },
+            {
+              "name": {
+                "value": "Lidl"
+              }
+            },
+            {
+              "name": {
+                "value": "Aldi"
+              }
+            },
+            {
+              "name": {
+                "value": "Tesco"
+              }
+            },
+            {
+              "name": {
+                "value": "Sainsbury's"
+              }
+            },
+            {
+              "name": {
+                "value": "Asda"
+              }
+            },
+            {
+              "name": {
+                "value": "Waitrose"
+              }
+            },
+            {
+              "name": {
+                "value": "Co-op"
+              }
+            },
+            {
+              "name": {
+                "value": "the Indian shop"
+              }
+            },
+            {
+              "name": {
+                "value": "the corner shop"
+              }
+            }
+          ]
+        },
+        {
+          "name": "OBSERVANCE",
+          "values": [
+            {
+              "name": {
+                "value": "Eid"
+              }
+            },
+            {
+              "name": {
+                "value": "Diwali"
+              }
+            },
+            {
+              "name": {
+                "value": "Pongal"
+              }
+            },
+            {
+              "name": {
+                "value": "Holi"
+              }
+            },
+            {
+              "name": {
+                "value": "Navratri"
+              }
+            },
+            {
+              "name": {
+                "value": "Onam"
+              }
+            },
+            {
+              "name": {
+                "value": "Vaisakhi"
+              }
+            },
+            {
+              "name": {
+                "value": "Raksha Bandhan"
+              }
+            },
+            {
+              "name": {
+                "value": "Ganesh Chaturthi"
+              }
+            },
+            {
+              "name": {
+                "value": "Tamil New Year"
+              }
+            },
+            {
+              "name": {
+                "value": "Karthigai Deepam"
+              }
+            },
+            {
+              "name": {
+                "value": "Pradosham"
+              }
+            },
+            {
+              "name": {
+                "value": "Christmas"
+              }
+            },
+            {
+              "name": {
+                "value": "Easter"
+              }
+            },
+            {
+              "name": {
+                "value": "Ramadan"
+              }
+            },
+            {
+              "name": {
+                "value": "Thai Pusam"
+              }
+            },
+            {
+              "name": {
+                "value": "Maha Shivaratri"
+              }
+            }
+          ]
+        },
+        {
+          "name": "REMIND_LEAD",
+          "values": [
+            {
+              "id": "eve",
+              "name": {
+                "value": "the evening before",
+                "synonyms": [
+                  "the night before",
+                  "the evening before",
+                  "the day before in the evening"
+                ]
+              }
+            },
+            {
+              "id": "morning",
+              "name": {
+                "value": "that morning",
+                "synonyms": ["in the morning", "on the morning", "the morning of"]
+              }
+            },
+            {
+              "id": "1d",
+              "name": {
+                "value": "the day before",
+                "synonyms": ["a day before", "one day before"]
+              }
+            },
+            {
+              "id": "1h",
+              "name": {
+                "value": "an hour before",
+                "synonyms": ["one hour before", "an hour early"]
+              }
+            },
+            {
+              "id": "15m",
+              "name": {
+                "value": "fifteen minutes before",
+                "synonyms": ["a quarter of an hour before", "15 minutes before"]
+              }
+            },
+            {
+              "id": "start",
+              "name": {
+                "value": "when it starts",
+                "synonyms": ["at the time", "when it begins"]
+              }
+            }
+          ]
+        }
+      ]
+    }
+  }
+}
