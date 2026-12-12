@@ -45,7 +45,7 @@ or delete it (Family → Factory reset, or delete the Worker and database in Clo
 
 ## Disclaimer
 
-OpenBaya is a free hobby project, provided **as is**, without warranty of any kind (see the MIT
+OpenBaya is a free hobby project, provided **as is**, without warranty of any kind (see the
 [LICENSE](LICENSE)). It is not a medical, safety or emergency system.
 
 - **Don't rely on it alone** for anything that matters if missed: medication, appointments you
