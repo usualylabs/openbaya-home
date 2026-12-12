@@ -325,3 +325,31 @@ nav button[aria-current="true"] {
   background: var(--sig);
   color: #fff;
 }
+
+/* The OpenBaya mark, coloured to match each theme. */
+:root,
+[data-theme="forest"] {
+  --logo: url(/brand/logo-forest.png);
+}
+[data-theme="ocean"] {
+  --logo: url(/brand/logo-ocean.png);
+}
+[data-theme="sunset"] {
+  --logo: url(/brand/logo-sunset.png);
+}
+[data-theme="midnight"] {
+  --logo: url(/brand/logo-midnight.png);
+}
+[data-theme="blossom"] {
+  --logo: url(/brand/logo-blossom.png);
+}
+[data-theme="meadow"] {
+  --logo: url(/brand/logo-meadow.png);
+}
+.brand-mark {
+  width: 64px;
+  height: 80px;
+  align-self: center;
+  flex: none;
+  background: var(--logo) center / contain no-repeat;
+}

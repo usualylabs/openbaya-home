@@ -1,3 +1,5 @@
+<p align="center"><img src="brand/logo-wordmark.png" alt="OpenBaya" width="200"></p>
+
 # OpenBaya
 
 **The family display you already own.** OpenBaya turns the phones, TV and Alexa a home already

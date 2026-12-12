@@ -1339,3 +1339,37 @@ body.sheet-open {
   color: var(--muted);
   cursor: pointer;
 }
+
+/* The OpenBaya mark, coloured to match each theme. */
+:root,
+[data-theme="forest"] {
+  --logo: url(/brand/logo-forest.png);
+}
+[data-theme="ocean"] {
+  --logo: url(/brand/logo-ocean.png);
+}
+[data-theme="sunset"] {
+  --logo: url(/brand/logo-sunset.png);
+}
+[data-theme="midnight"] {
+  --logo: url(/brand/logo-midnight.png);
+}
+[data-theme="blossom"] {
+  --logo: url(/brand/logo-blossom.png);
+}
+[data-theme="meadow"] {
+  --logo: url(/brand/logo-meadow.png);
+}
+.brand-mark {
+  width: 30px;
+  height: 36px;
+  margin-right: auto;
+  align-self: center;
+  background: var(--logo) center / contain no-repeat;
+}
+.welcome-mark {
+  width: 96px;
+  height: 120px;
+  margin: 28px 0 4px;
+  background: var(--logo) left center / contain no-repeat;
+}
