@@ -356,6 +356,7 @@ async function showWelcome() {
         "Tip: add OpenBaya to your Home Screen first, so reminders can reach you. iPhone: Share, then Add to Home Screen. Android: menu, then Install app.",
       );
   render(
+    h("div.welcome-mark", { "aria-hidden": "true" }),
     h("h1", "OpenBaya"),
     h("p.sub", "Your family's day, on the devices you already own."),
     installHint,

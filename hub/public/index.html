@@ -12,8 +12,8 @@
     <meta name="apple-mobile-web-app-title" content="OpenBaya" />
     <title>OpenBaya</title>
     <link rel="manifest" href="/manifest.webmanifest" />
-    <link rel="apple-touch-icon" href="/icon-192.png" />
-    <link rel="icon" href="/icon-192.png" />
+    <link rel="apple-touch-icon" href="/apple-touch-icon.png" />
+    <link rel="icon" type="image/png" sizes="32x32" href="/favicon-32.png" />
     <link rel="stylesheet" href="/app.css" />
     <script>
       // Apply the saved theme before anything draws, so there is no flash of the old one.
@@ -22,6 +22,7 @@
   </head>
   <body>
     <div id="topbar">
+      <span class="brand-mark" aria-hidden="true"></span>
       <label class="theme-pick"
         ><span aria-hidden="true">🎨</span>
         <select id="theme" aria-label="Theme">
