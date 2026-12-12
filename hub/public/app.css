@@ -1343,22 +1343,22 @@ body.sheet-open {
 /* The OpenBaya mark, coloured to match each theme. */
 :root,
 [data-theme="forest"] {
-  --logo: url(/brand/logo-forest.png);
+  --logo: url(/brand/logo-forest.svg);
 }
 [data-theme="ocean"] {
-  --logo: url(/brand/logo-ocean.png);
+  --logo: url(/brand/logo-ocean.svg);
 }
 [data-theme="sunset"] {
-  --logo: url(/brand/logo-sunset.png);
+  --logo: url(/brand/logo-sunset.svg);
 }
 [data-theme="midnight"] {
-  --logo: url(/brand/logo-midnight.png);
+  --logo: url(/brand/logo-midnight.svg);
 }
 [data-theme="blossom"] {
-  --logo: url(/brand/logo-blossom.png);
+  --logo: url(/brand/logo-blossom.svg);
 }
 [data-theme="meadow"] {
-  --logo: url(/brand/logo-meadow.png);
+  --logo: url(/brand/logo-meadow.svg);
 }
 .brand-mark {
   width: 30px;
