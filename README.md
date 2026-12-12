@@ -92,4 +92,4 @@ Bug reports, device adapters and calendar sources are welcome: see
 
 ## Licence
 
-[MIT](LICENSE).
+Free and open source: see [LICENSE](LICENSE).
