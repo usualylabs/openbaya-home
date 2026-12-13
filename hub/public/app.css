@@ -156,7 +156,8 @@ label {
 }
 .item .title {
   font-weight: 600;
-  overflow-wrap: anywhere;
+  overflow-wrap: break-word;
+  hyphens: auto;
 }
 .item .meta {
   color: var(--muted);
@@ -1683,4 +1684,36 @@ h1 .rename {
 }
 .test-device .test-row {
   margin-top: 0;
+}
+
+/* Coming up: days / hours / minutes per kind */
+.lead-table {
+  display: grid;
+  gap: 6px;
+  margin-top: 8px;
+}
+.lead-row {
+  display: grid;
+  grid-template-columns: minmax(0, 0.8fr) repeat(3, minmax(0, 1fr));
+  gap: 4px;
+  align-items: center;
+}
+.lead-row.head span {
+  font-size: 0.8rem;
+  color: var(--muted);
+  text-align: center;
+}
+.lead-row > span:first-child {
+  font-size: 0.85rem;
+  overflow-wrap: break-word;
+  hyphens: auto;
+}
+.lead-row input {
+  width: 100%;
+  min-width: 0;
+  padding: 8px 4px;
+  text-align: center;
+}
+.lead-row input.bad {
+  outline: 2px solid var(--bad);
 }

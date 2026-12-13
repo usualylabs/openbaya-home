@@ -144,6 +144,40 @@ describe("running rules", () => {
     expect(res.status).toBe(201);
   }
 
+  it("Coming up nudges: several days, hours and minutes, each once", async () => {
+    const home = await setUpHome();
+    const env = await vapidEnv();
+    await subscribe(env, home);
+    const ahead = (await rules(home.token)).find((r) => r.trigger.when === "lookahead")!;
+    const bad = await call("PATCH", `/api/v0/rules/${ahead.id}`, {
+      token: home.token,
+      body: { nudges: { social: { days: [91] } } },
+    });
+    expect(bad.status).toBe(400);
+    const ok = await call("PATCH", `/api/v0/rules/${ahead.id}`, {
+      token: home.token,
+      body: { nudges: { social: { days: [1, 2, 2], hours: [3], minutes: [45] } } },
+    });
+    const trig = (ok.body as { trigger: { nudges: object; lead_days: { social: number } } })
+      .trigger;
+    expect(trig.nudges).toEqual({ social: { days: [2, 1], hours: [3], minutes: [45] } });
+    expect(trig.lead_days.social).toBe(2); // shows from the earliest
+    const start = new Date("2026-12-10T17:30:00Z"); // Thursday
+    const res = await call("POST", "/api/v0/events", {
+      token: home.token,
+      body: { title: "Party", kind: "social", starts_at: start.toISOString(), owner_id: home.me },
+    });
+    expect(res.status).toBe(201);
+    const push = mockPushService();
+    for (const lead of [2 * 1440, 1440, 180, 45]) {
+      const due = start.getTime() - lead * minute;
+      expect(await runRules(env, due - minute)).toBe(0);
+      expect(await runRules(env, due + 20_000)).toBe(1);
+      expect(await runRules(env, due + 2 * minute)).toBe(0); // only once
+    }
+    expect(push).toHaveBeenCalledTimes(4);
+  });
+
   it("reminds the owner 30 minutes before, once", async () => {
     const home = await setUpHome();
     const env = await vapidEnv();
