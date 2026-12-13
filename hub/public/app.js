@@ -1139,25 +1139,43 @@ async function renderMonth(toggle) {
 /** Week ahead (#60) and how far ahead each kind shows in Coming up (#61). */
 function lookaheadItem(rule, save) {
   const t = rule.trigger;
-  const leads = Object.entries(KIND_PLURALS).map(([kind, label]) =>
-    h(
-      "label.lead",
-      h("span", label),
-      h("input", {
-        type: "number",
-        min: 0,
-        max: 90,
+  const LIMITS = { days: 90, hours: 72, minutes: 1440 };
+  /** "6, 5,1" → [6, 5, 1]; null when something isn't a whole number in range. */
+  const parse = (text, max) => {
+    const parts = text.split(/[,\s]+/).filter(Boolean);
+    const nums = parts.map(Number);
+    if (parts.length > 6 || nums.some((n) => !Number.isInteger(n) || n < 0 || n > max)) return null;
+    return [...new Set(nums)].sort((a, b) => b - a);
+  };
+  const leads = Object.entries(KIND_PLURALS).map(([kind, label]) => {
+    const n = t.nudges?.[kind] ?? {
+      days: t.lead_days?.[kind] ? [t.lead_days[kind]] : [],
+      hours: [],
+      minutes: [],
+    };
+    const boxes = {};
+    const send = () => {
+      const out = {};
+      for (const unit of Object.keys(LIMITS)) {
+        const v = parse(boxes[unit].value, LIMITS[unit]);
+        boxes[unit].classList.toggle("bad", v === null);
+        if (v === null)
+          return toast(`${label} ${unit}: whole numbers 0–${LIMITS[unit]}, commas between`);
+        out[unit] = v;
+      }
+      save({ nudges: { [kind]: out } });
+    };
+    for (const unit of Object.keys(LIMITS))
+      boxes[unit] = h("input", {
+        type: "text",
         inputmode: "numeric",
-        value: t.lead_days?.[kind] ?? 0,
-        "aria-label": `${label}: days ahead`,
-        onchange: (ev) => {
-          const n = Math.max(0, Math.min(90, Math.round(Number(ev.target.value) || 0)));
-          save({ lead_days: { [kind]: n } });
-        },
-      }),
-      h("span.sub", "days"),
-    ),
-  );
+        value: n[unit].join(", "),
+        placeholder: "–",
+        "aria-label": `${label}: ${unit} before, commas between`,
+        onchange: send,
+      });
+    return h("div.lead-row", h("span", label), boxes.days, boxes.hours, boxes.minutes);
+  });
   return h(
     "li.item.lookahead",
     h("input", {
@@ -1195,8 +1213,21 @@ function lookaheadItem(rule, save) {
       h(
         "details.leads",
         h("summary", "How far ahead things show in Coming up"),
-        h("p.sub", "0 means only when it has prep still to do."),
-        h("div.lead-grid", leads),
+        h(
+          "p.sub",
+          "Type one or more numbers with commas, like 6, 5, 1. You get a notification at each one, and it shows in Coming up from the earliest. Empty means only when it has prep still to do.",
+        ),
+        h(
+          "div.lead-table",
+          h(
+            "div.lead-row.head",
+            h("span"),
+            h("span", "Days"),
+            h("span", "Hours"),
+            h("span", "Minutes"),
+          ),
+          leads,
+        ),
       ),
     ),
   );
@@ -1210,6 +1241,8 @@ const KIND_PLURALS = {
   bin: "Bins",
   observance: "Festivals",
   renewal: "Renewals",
+  club: "Kids clubs",
+  vacation: "Vacations",
   other: "Other",
 };
 const HIDDEN_KEY = "openbaya.hidden-kinds";
@@ -3222,15 +3255,48 @@ function daysLabel(days) {
     .join(", ");
 }
 
+/**
+ * A reminder rule in Family. Changes save quietly in place: the page is never redrawn, so an
+ * open time picker, an open panel and the scroll position all stay put. Times and numbers wait
+ * until you stop changing them (some phones report every step of a scrolling picker).
+ * Turning a rule on or off redraws just that row, as it shows or hides its settings.
+ */
 function ruleItem(rule) {
-  const save = async (patch) => {
+  let el;
+  let pending = {};
+  let timer = null;
+  const flush = async () => {
+    const patch = pending;
+    pending = {};
+    if (!Object.keys(patch).length) return;
     try {
-      await api("PATCH", `rules/${rule.id}`, patch);
+      const updated = await api("PATCH", `rules/${rule.id}`, patch);
+      if ("enabled" in patch) {
+        const open = el.querySelector("details")?.open;
+        const fresh = ruleItem(updated);
+        const details = fresh.querySelector("details");
+        if (open && details) details.open = true;
+        el.replaceWith(fresh);
+        el = fresh;
+      } else Object.assign(rule, updated);
+      toast("Saved");
     } catch (err) {
       toast(err.message);
     }
-    refresh();
   };
+  const save = (patch) => {
+    for (const [k, v] of Object.entries(patch))
+      pending[k] =
+        v && typeof v === "object" && !Array.isArray(v) ? { ...(pending[k] || {}), ...v } : v;
+    clearTimeout(timer);
+    if ("enabled" in patch) flush();
+    else timer = setTimeout(flush, 900);
+  };
+  el = ruleRow(rule, save);
+  return el;
+}
+
+function ruleRow(rule, save) {
   const t = rule.trigger;
   if (t.when === "lookahead") return lookaheadItem(rule, save);
   if (t.when === "school.pickup")

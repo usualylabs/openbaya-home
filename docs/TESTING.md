@@ -196,6 +196,8 @@ In the demo hub (`npm run dev` in `hub`, port 8800, with a demo family and **inv
 - [ ] Themes, light and dark; small phone (375 px), tablet and desktop widths.
 - [ ] Offline: shows the last data with a note; no data is lost.
 - [ ] Refresh (↻) and the service worker pick up a new version.
+- [ ] **Family → Reminders stays put while editing**: change a time with the scrolling picker, a day, and a value in How far ahead. The picker isn't closed mid-scroll, the panel stays open, the page doesn't jump, and a Saved message shows. Turning a reminder off and on redraws only that row.
+- [ ] **Coming up nudges**: in How far ahead, type several values per kind in Days, Hours and Minutes (e.g. 6, 5, 1 · 2 · 30). They save, a bad value (2000 minutes, letters) is outlined in red and not saved, the item shows in Coming up from the earliest, and a push arrives at each value, once each, to the people it's for (the adults for birthdays and children's events).
 - [ ] **Family → Testing** (just above the reset area), each giving a plain ✅ or ❌ line: check the hub; send a test to each phone (refused clearly when its notifications are off); send to each person's phones; start a test critical alert to a person or the adults (it repeats until Got it); test the Echos; TV and speakers show when they last checked in.
 - [ ] Accessibility: buttons have labels, keyboard Enter works on items, contrast is readable.
 

@@ -11,7 +11,7 @@ import { eventsBetween, KINDS, onDay, type EventView, type Kind } from "./events
 import type { Ctx } from "./household";
 import { bad, HttpError, json, newId, readJson } from "./http";
 import { notifyPerson, vapidFrom, type Notice } from "./notify";
-import { addDays, clock, localDate, shortDay } from "./time";
+import { addDays, clock, localDate, shortDay, zonedToUtc } from "./time";
 
 export const RULES_CRON = "* * * * *";
 
@@ -22,6 +22,38 @@ const TIME_RE = /^([01]\d|2[0-3]):[0-5]\d$/;
 
 /** A cron tick can be late or skipped; anything due within this window still goes out. */
 const CATCH_UP_MS = 5 * 60_000;
+
+/** Lead times, each list up to 6 values: 0–90 days, 0–72 hours, 0–1440 minutes. */
+export interface Nudge {
+  days: number[];
+  hours: number[];
+  minutes: number[];
+}
+const NUDGE_LIMITS = { days: 90, hours: 72, minutes: 1440 } as const;
+
+/** Every lead in minutes, largest first, without repeats. */
+export function nudgeMinutes(n: Nudge): number[] {
+  return [
+    ...new Set([...n.days.map((d) => d * 1440), ...n.hours.map((h) => h * 60), ...n.minutes]),
+  ].sort((a, b) => b - a);
+}
+
+function readNudge(value: unknown): Nudge {
+  const msg = "Lists of whole numbers: days 0–90, hours 0–72, minutes 0–1440, up to 6 each";
+  if (!value || typeof value !== "object" || Array.isArray(value)) bad("bad_nudges", msg);
+  const out = { days: [], hours: [], minutes: [] } as Nudge;
+  for (const unit of ["days", "hours", "minutes"] as const) {
+    const list = (value as Record<string, unknown>)[unit] ?? [];
+    if (
+      !Array.isArray(list) ||
+      list.length > 6 ||
+      !list.every((n) => Number.isInteger(n) && n >= 0 && n <= NUDGE_LIMITS[unit])
+    )
+      bad("bad_nudges", msg);
+    out[unit] = [...new Set(list as number[])].sort((a, b) => b - a);
+  }
+  return out;
+}
 const LOG_DAYS = 14;
 
 export type Trigger =
@@ -36,7 +68,14 @@ export type Trigger =
   // M4: the last imported bin or festival date is this close (#67)
   | { when: "calendar.ending"; time: string; weeks: number }
   // M4: what's coming up next week, and how far ahead each kind shows (#60, #61)
-  | { when: "lookahead"; time: string; days: Day[]; lead_days: Record<Kind, number> }
+  | {
+      when: "lookahead";
+      time: string;
+      days: Day[];
+      lead_days: Record<Kind, number>;
+      /** Per kind: push a "coming up" nudge this long before, at each value. */
+      nudges?: Partial<Record<Kind, Nudge>>;
+    }
   // School pick-up on school days: weekdays inside the imported term dates that aren't closed.
   // time is the usual pick-up; early-finish days use that event's own time.
   | { when: "school.pickup"; time: string; minutes: number };
@@ -203,6 +242,21 @@ export async function updateRule(id: string, request: Request, ctx: Ctx): Promis
         ...rule.trigger.lead_days,
         ...(body.lead_days as object),
       });
+    }
+    if (rule.trigger.when === "lookahead" && body.nudges !== undefined) {
+      if (!body.nudges || typeof body.nudges !== "object" || Array.isArray(body.nudges))
+        bad("bad_nudges");
+      const nudges = { ...(rule.trigger.nudges ?? {}) };
+      const leads = { ...rule.trigger.lead_days };
+      for (const [kind, value] of Object.entries(body.nudges as Record<string, unknown>)) {
+        if (!(KINDS as readonly string[]).includes(kind)) bad("bad_nudges", `Unknown kind ${kind}`);
+        const n = readNudge(value);
+        nudges[kind as Kind] = n;
+        // It shows in Coming up from the largest lead.
+        leads[kind as Kind] = Math.min(MAX_LEAD, Math.ceil((nudgeMinutes(n)[0] ?? 0) / 1440));
+      }
+      rule.trigger.nudges = nudges;
+      rule.trigger.lead_days = cleanLeads(leads);
     }
     if (
       body.days !== undefined &&
@@ -493,6 +547,79 @@ async function runCalendarEnding(env: Env, rule: Rule, hh: Household, now: numbe
   return sent;
 }
 
+/** "In 2 days", "in 3 hours", "in 30 min". */
+function inWords(minutes: number): string {
+  if (minutes === 0) return "now";
+  if (minutes % 1440 === 0) return minutes === 1440 ? "tomorrow" : `in ${minutes / 1440} days`;
+  if (minutes % 60 === 0) return `in ${minutes / 60} hour${minutes === 60 ? "" : "s"}`;
+  return `in ${minutes} min`;
+}
+
+/**
+ * Coming-up nudges: for each kind with lead times set, a push to the people each event is for
+ * (the adults when they're children or it's for nobody) at every lead. All-day events count
+ * from 9 am. They belong to the Coming up rule, so turning that rule off stops them too.
+ */
+export async function runComingUpNudges(
+  env: Env,
+  rule: Rule,
+  hh: Household,
+  ctx: Ctx,
+  now: number,
+) {
+  if (rule.trigger.when !== "lookahead" || !rule.trigger.nudges) return 0;
+  const nudges = rule.trigger.nudges;
+  const kinds = Object.keys(nudges).filter((k) => nudgeMinutes(nudges[k as Kind]!).length);
+  if (!kinds.length) return 0;
+  const longest = Math.max(...kinds.map((k) => nudgeMinutes(nudges[k as Kind]!)[0]!));
+  const today = localDate(new Date(now), hh.timezone);
+  const events = (await eventsBetween(ctx, today, Math.ceil(longest / 1440) + 2)).filter((e) =>
+    kinds.includes(e.kind),
+  );
+  if (!events.length) return 0;
+  const grownUps = await adults(env, hh.id);
+  const { results: kids } = await env.DB.prepare(
+    "SELECT id FROM person WHERE household_id = ? AND role = 'child'",
+  )
+    .bind(hh.id)
+    .all<{ id: string }>();
+  const children = new Set(kids.map((k) => k.id));
+  let sent = 0;
+  for (const e of events) {
+    const start = e.all_day
+      ? zonedToUtc(
+          +e.starts_at.slice(0, 4),
+          +e.starts_at.slice(5, 7),
+          +e.starts_at.slice(8, 10),
+          9,
+          0,
+          0,
+          hh.timezone,
+        ).getTime()
+      : Date.parse(e.starts_at);
+    for (const m of nudgeMinutes(nudges[e.kind]!)) {
+      const due = start - m * 60_000;
+      if (due > now || due <= now - CATCH_UP_MS) continue;
+      const own = e.for_ids.filter((id) => !children.has(id));
+      const to = e.kind === "birthday" || !own.length ? grownUps : own;
+      sent += await send(env, rule, `nudge:${e.id}:${e.starts_at}:${m}`, to, {
+        title: `${e.title} ${inWords(m)}`,
+        body: [
+          e.all_day
+            ? shortDay(e.starts_at.slice(0, 10))
+            : `${shortDay(localDate(e.starts_at, hh.timezone))} ${clock(e.starts_at, hh.timezone)}`,
+          e.location,
+        ]
+          .filter(Boolean)
+          .join(" · "),
+        url: "/#today",
+        tag: `nudge:${e.id}`,
+      });
+    }
+  }
+  return sent;
+}
+
 /** #60: Friday evening, what's coming up over the next week, with prep still to do. */
 async function runLookahead(env: Env, rule: Rule, hh: Household, ctx: Ctx, now: number) {
   if (rule.trigger.when !== "lookahead") return 0;
@@ -587,6 +714,7 @@ export async function runRules(env: Env, now = Date.now()): Promise<number> {
         sent += await runPrepDue(env, rule, hh, now);
         sent += await runCalendarEnding(env, rule, hh, now);
         sent += await runLookahead(env, rule, hh, ctx, now);
+        sent += await runComingUpNudges(env, rule, hh, ctx, now);
         sent += await runSchoolPickup(env, rule, hh, ctx, now);
       } catch (err) {
         console.error("rule failed", rule.id, err);
