@@ -1606,3 +1606,16 @@ h1 .rename {
   max-height: 240px;
   overflow: auto;
 }
+.alert-to {
+  display: block;
+  font-size: 0.8rem;
+  opacity: 0.8;
+}
+.alert-row .primary {
+  flex: none;
+  width: auto;
+  padding-inline: 22px;
+}
+.critical-note {
+  margin-top: -4px;
+}

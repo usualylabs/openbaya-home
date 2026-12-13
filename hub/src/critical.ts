@@ -232,8 +232,10 @@ export async function ackAlert(
 /** GET /api/v0/alerts: critical alerts still running in the family, for the app's banner. */
 export async function listAlerts(ctx: Ctx): Promise<Response> {
   const { results } = await ctx.env.DB.prepare(
-    `SELECT MIN(a.id) AS id, a.item_key, a.title, a.body, a.url, MAX(a.sends) AS sends
+    `SELECT MIN(a.id) AS id, a.item_key, a.title, a.body, a.url, MAX(a.sends) AS sends,
+            group_concat(p.display_name, ', ') AS sent_to
        FROM critical_alert a JOIN household h ON h.id = a.household_id
+       LEFT JOIN person p ON p.id = a.person_id
       WHERE a.household_id = ? AND a.acked_at IS NULL AND a.sends < h.alert_repeats
       GROUP BY a.item_key, a.title, a.body, a.url`,
   )
