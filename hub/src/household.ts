@@ -517,3 +517,59 @@ export async function factoryReset(request: Request, ctx: Ctx): Promise<Response
   ]);
   return new Response(null, { status: 204 });
 }
+
+/**
+ * What "Clear family data" deletes. Everything else is setup and stays: the household, people,
+ * paired phones, TV and Alexa, push subscriptions, calendar links, reminder settings, shops,
+ * home equipment and share links.
+ */
+export const FAMILY_DATA_TABLES = [
+  "notification_log",
+  "voice_notice",
+  "share_chunk",
+  "share_item",
+  "purchase",
+  "stock",
+  "chore",
+  "routine",
+  "meal_ingredient",
+  "meal_plan",
+  "meal",
+  "gift",
+  "gift_idea",
+  "gift_budget",
+  "event",
+  "event_series",
+];
+
+/**
+ * POST /api/v0/household/clear {confirm: the household's name}: deletes the family's data but
+ * keeps the setup and every pairing. Primary device only. Calendar links stay and re-import their
+ * events at the next sync.
+ */
+export async function clearFamilyData(request: Request, ctx: Ctx): Promise<Response> {
+  if (!ctx.primary)
+    throw new HttpError(403, "not_primary", "Only the primary phone can clear the family's data");
+  const body = await readJson(request);
+  const hh = await ctx.env.DB.prepare("SELECT name FROM household WHERE id = ?")
+    .bind(ctx.householdId)
+    .first<{ name: string }>();
+  const said = typeof body.confirm === "string" ? body.confirm.trim().toLowerCase() : "";
+  if (!hh || said !== hh.name.trim().toLowerCase())
+    bad("bad_confirm", "Type the household's name to confirm");
+  const { results } = await ctx.env.DB.prepare(
+    "SELECT name FROM sqlite_master WHERE type = 'table'",
+  ).all<{ name: string }>();
+  const present = new Set(results.map((r) => r.name));
+  await ctx.env.DB.batch([
+    ctx.env.DB.prepare("PRAGMA defer_foreign_keys = true"),
+    ...FAMILY_DATA_TABLES.filter((t) => present.has(t)).map((t) =>
+      ctx.env.DB.prepare(`DELETE FROM "${t}"`),
+    ),
+    ctx.env.DB.prepare(
+      "UPDATE calendar_source SET sync_cursor = NULL, last_synced_at = NULL, last_error = NULL",
+    ),
+    ctx.env.DB.prepare("UPDATE household SET voice_seen_at = NULL"),
+  ]);
+  return new Response(null, { status: 204 });
+}

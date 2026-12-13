@@ -2671,11 +2671,40 @@ async function renderFamily() {
   );
 }
 
-/** Factory reset: deletes everything on the hub and every pairing; back to first-run setup. */
+/**
+ * Reset, two ways: clear the family's data but keep the setup and pairings, or a factory reset
+ * that deletes everything on the hub and every pairing, back to first-run setup.
+ */
 function factoryResetBox(hh) {
   return h(
     "details.danger-zone",
-    h("summary", "Factory reset"),
+    h("summary", "Reset"),
+    h("h3", "Clear family data"),
+    h(
+      "p.sub",
+      "Deletes events, chores, the car park, shopping, fridge and cupboard, the thinking leaf, gifts, meals, routines and past notifications. Keeps the family, every paired phone, TV and Alexa, calendar links (they load again), reminder settings and shops. This can't be undone.",
+    ),
+    h(
+      "button.danger",
+      {
+        type: "button",
+        onclick: async () => {
+          const said = prompt(`To clear the family's data, type the household's name: ${hh.name}`);
+          if (said === null) return;
+          if (said.trim().toLowerCase() !== hh.name.trim().toLowerCase())
+            return toast("The name didn't match. Nothing was deleted.");
+          try {
+            await api("POST", "household/clear", { confirm: said });
+            toast("Family data cleared. Setup and devices are kept.");
+            refresh();
+          } catch (e) {
+            toast(e.message);
+          }
+        },
+      },
+      "Clear family data",
+    ),
+    h("h3", "Factory reset"),
     h(
       "p.sub",
       "Deletes everything: people, events, lists, meals, gifts, calendars, reminders, and every paired phone, TV and Alexa. You start again from setup, with the setup key. Settings kept by Cloudflare (Alexa and Voice Monkey keys) stay. This can't be undone.",
