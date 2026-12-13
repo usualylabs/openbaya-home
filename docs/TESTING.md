@@ -190,7 +190,8 @@ In the demo hub (`npm run dev` in `hub`, port 8800, with a demo family and **inv
 - [ ] **Week**: list mode; **Times** mode (a timetable from Monday, hours down the side, all-day row, a "now" line, overlapping events side by side, ‹ › to move weeks, tapping an empty slot opens New event with that day and time); Month mode with tap-a-day.
 - [ ] Sheets: open, cancel, Back, save errors shown.
 - [ ] Family: people, devices, reminders and rules (including the ‼️ Critical alerts count and gap), linked calendars, Clear and Factory reset, Rename.
-- [ ] Today: the red banner lists running critical alerts with Got it, and goes when acknowledged.
+- [ ] Today: the red banner lists running critical alerts with Got it, and goes when acknowledged. It says whose phone is being alerted.
+- [ ] The Critical tick box says whose phone will ring, and warns when someone it is for has no paired phone with notifications on (the adults get it instead).
 - [ ] Themes, light and dark; small phone (375 px), tablet and desktop widths.
 - [ ] Offline: shows the last data with a note; no data is lost.
 - [ ] Refresh (↻) and the service worker pick up a new version.
