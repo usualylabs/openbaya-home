@@ -7,6 +7,7 @@ import { eventsBetween, type EventView } from "./events";
 import type { Ctx } from "./household";
 import { bad, newId } from "./http";
 import { notifyPerson, type Notice } from "./notify";
+import { startCritical } from "./critical";
 import { addDays, clock, localDate, zonedToUtc } from "./time";
 
 export const REMIND_CODES = [
@@ -142,7 +143,9 @@ async function claim(env: Env, key: string): Promise<boolean> {
 /** Cron, every minute: sends each event's own reminders as they come due. */
 export async function runEventAlerts(env: Env, ctx: Ctx, now: number): Promise<number> {
   const today = localDate(new Date(now), ctx.tz);
-  const events = (await eventsBetween(ctx, addDays(today, -1), 9)).filter((e) => e.remind?.length);
+  const events = (await eventsBetween(ctx, addDays(today, -1), 9)).filter(
+    (e) => e.remind?.length || e.meta?.critical === true,
+  );
   if (!events.length) return 0;
   const { results: people } = await env.DB.prepare(
     "SELECT id, role FROM person WHERE household_id = ?",
@@ -152,9 +155,24 @@ export async function runEventAlerts(env: Env, ctx: Ctx, now: number): Promise<n
   const adults = people.filter((p) => p.role === "adult").map((p) => p.id);
   let sent = 0;
   for (const e of events) {
-    for (const code of e.remind ?? []) {
+    // A critical event with no reminder chosen alerts when it starts.
+    const critical = e.meta?.critical === true;
+    const codes = e.remind?.length ? e.remind : critical ? ["start"] : [];
+    for (const code of codes) {
       const due = dueAt(e, code, ctx.tz);
       if (due > now || due <= now - CATCH_UP_MS) continue;
+      if (critical) {
+        const n = noticeFor(e, code, ctx.tz, []);
+        await startCritical(
+          env,
+          ctx.householdId,
+          `event:${e.id}:${e.starts_at}`,
+          e.for_ids,
+          n,
+          now,
+        );
+        continue;
+      }
       if (!(await claim(env, `remind:${e.id}:${e.starts_at}:${code}`))) continue;
       // Birthdays go to every adult; otherwise the owner (if an adult), else the adults.
       const owner = forAdults(e, people);

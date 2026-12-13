@@ -5,6 +5,7 @@ import { json } from "./http";
 import { purgeShares, receiveShare } from "./inbox";
 import { topUpSeries } from "./series";
 import { RULES_CRON, runRules } from "./rules";
+import { runCritical } from "./critical";
 import { replanAll } from "./routines";
 import { SYNC_CRON, syncAll } from "./sources";
 
@@ -43,7 +44,11 @@ export async function handle(request: Request, env: Env): Promise<Response> {
 }
 
 export async function scheduled(cron: string, env: Env): Promise<void> {
-  if (cron === RULES_CRON) await runRules(env);
+  if (cron === RULES_CRON) {
+    const start = Date.now();
+    await runRules(env);
+    await runCritical(env, start);
+  }
   if (cron === SYNC_CRON) {
     await syncAll(env);
     // After the sync: new events can move planned runs, and new weeks get planned.

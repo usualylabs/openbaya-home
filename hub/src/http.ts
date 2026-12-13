@@ -24,9 +24,12 @@ export function bad(code: string, message?: string): never {
 }
 
 /** Parses a JSON object body (max 64 KiB) or throws a 400. */
-export async function readJson(request: Request): Promise<Record<string, unknown>> {
+export async function readJson(
+  request: Request,
+  limit = 64 * 1024,
+): Promise<Record<string, unknown>> {
   const text = await request.text();
-  if (text.length > 64 * 1024) bad("body_too_large");
+  if (text.length > limit) bad("body_too_large");
   try {
     const value: unknown = JSON.parse(text);
     if (value && typeof value === "object" && !Array.isArray(value))

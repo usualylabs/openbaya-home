@@ -10,6 +10,7 @@ import {
   type SeriesEventInput,
 } from "./series";
 import { readRemind } from "./remind";
+import { kindColumn, kindExt } from "./kinds";
 import { addDays, isDate, isInstant, localDate, startOfDay, toUtcIso } from "./time";
 
 export type SourceKind = "native" | "google" | "caldav" | "ics";
@@ -21,6 +22,8 @@ export const KINDS = [
   "bin",
   "observance",
   "renewal",
+  "club",
+  "vacation",
   "other",
 ] as const;
 export type Kind = (typeof KINDS)[number];
@@ -29,7 +32,7 @@ export type CapturedVia = (typeof CAPTURED_VIA)[number];
 
 const EVENT_COLUMNS = `e.id, e.source_id, COALESCE(s.kind, 'native') AS source_kind, s.person_id AS source_person_id,
             COALESCE(s.is_write_target, 0) AS is_write_target, e.owner_id, e.title, e.location,
-            e.starts_at, e.ends_at, e.all_day, e.kind, e.notes, e.captured_via, e.meta, e.series_id, e.remind, e.also_for`;
+            e.starts_at, e.ends_at, e.all_day, COALESCE(e.kind_ext, e.kind) AS kind, e.notes, e.captured_via, e.meta, e.series_id, e.remind, e.also_for`;
 
 export interface EventRow {
   id: string;
@@ -365,8 +368,8 @@ export async function createEvent(request: Request, ctx: Ctx): Promise<Response>
   const id = newId();
   await ctx.env.DB.prepare(
     `INSERT INTO event (id, household_id, source_id, owner_id, title, location, starts_at, ends_at, all_day,
-                        kind, notes, captured_via, meta, dedupe_key, updated_at, remind, also_for)
-     VALUES (?, ?, NULL, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+                        kind, kind_ext, notes, captured_via, meta, dedupe_key, updated_at, remind, also_for)
+     VALUES (?, ?, NULL, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
   )
     .bind(
       id,
@@ -377,7 +380,8 @@ export async function createEvent(request: Request, ctx: Ctx): Promise<Response>
       input.starts_at,
       input.ends_at,
       input.all_day ? 1 : 0,
-      input.kind,
+      kindColumn(input.kind),
+      kindExt(input.kind),
       input.notes,
       input.captured_via,
       input.meta,
@@ -396,7 +400,7 @@ async function nativeOr403(
   id: string,
 ): Promise<EventInput & { series_id: string | null }> {
   const row = await ctx.env.DB.prepare(
-    `SELECT source_id, series_id, remind, title, starts_at, ends_at, all_day, location, owner_id, kind, notes, captured_via, meta, also_for
+    `SELECT source_id, series_id, remind, title, starts_at, ends_at, all_day, location, owner_id, COALESCE(kind_ext, kind) AS kind, notes, captured_via, meta, also_for
        FROM event WHERE id = ? AND household_id = ?`,
   )
     .bind(id, ctx.householdId)
@@ -424,7 +428,7 @@ export async function updateEvent(id: string, request: Request, ctx: Ctx): Promi
   );
   await ctx.env.DB.prepare(
     `UPDATE event SET owner_id = ?, title = ?, location = ?, starts_at = ?, ends_at = ?, all_day = ?,
-            kind = ?, notes = ?, captured_via = ?, meta = ?, dedupe_key = ?, updated_at = ?, remind = ?, also_for = ?
+            kind = ?, kind_ext = ?, notes = ?, captured_via = ?, meta = ?, dedupe_key = ?, updated_at = ?, remind = ?, also_for = ?
       WHERE id = ? AND household_id = ?`,
   )
     .bind(
@@ -434,7 +438,8 @@ export async function updateEvent(id: string, request: Request, ctx: Ctx): Promi
       input.starts_at,
       input.ends_at,
       input.all_day ? 1 : 0,
-      input.kind,
+      kindColumn(input.kind),
+      kindExt(input.kind),
       input.notes,
       input.captured_via,
       input.meta,
@@ -477,14 +482,15 @@ async function updateFollowing(
       const times = timesOn(t, day, ctx.tz);
       return db
         .prepare(
-          `UPDATE event SET owner_id = ?, title = ?, location = ?, kind = ?, notes = ?, all_day = ?,
+          `UPDATE event SET owner_id = ?, title = ?, location = ?, kind = ?, kind_ext = ?, notes = ?, all_day = ?,
                   starts_at = ?, ends_at = ?, dedupe_key = ?, updated_at = ?, remind = ?, meta = ?, also_for = ? WHERE id = ?`,
         )
         .bind(
           t.owner_id,
           t.title,
           t.location,
-          t.kind,
+          kindColumn(t.kind),
+          kindExt(t.kind),
           t.notes,
           t.all_day ? 1 : 0,
           times.starts_at,

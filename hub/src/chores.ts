@@ -1,5 +1,6 @@
 // List items: chores (issue #12) plus the car park, shopping and thinking-leaf lists (M2.5).
 // Private items are only visible to devices that belong to the person who created them.
+import { stopCritical } from "./critical";
 import { today, loadPeople, type Person } from "./events";
 import { assertPerson, type Ctx } from "./household";
 import { bad, HttpError, json, newId, nowIso, oneOf, optString, readJson, reqString } from "./http";
@@ -32,20 +33,25 @@ export interface ChoreRow {
   event_id: string | null;
   category: ShopCategory | null;
   shop_id: string | null;
+  critical: number;
   /** Shopping items: when it was last bought, and where (#73). */
   last_bought: string | null;
   event_title: string | null;
   event_starts_at: string | null;
 }
 
-export type ChoreView = Omit<ChoreRow, "event_title" | "event_starts_at" | "last_bought"> & {
+export type ChoreView = Omit<
+  ChoreRow,
+  "event_title" | "event_starts_at" | "last_bought" | "critical"
+> & {
+  critical: boolean;
   last_bought: { on: string; shop: string | null } | null;
   assignee: Person | null;
   event: { id: string; title: string; starts_at: string } | null;
 };
 
 const SELECT = `SELECT c.id, c.title, c.list, c.visibility, c.created_by, c.assignee_id, c.recurrence,
-       c.due_on, c.done_at, c.last_done_at, c.event_id, c.category, c.shop_id,
+       c.due_on, c.done_at, c.last_done_at, c.event_id, c.category, c.shop_id, c.critical,
        CASE WHEN c.list = 'shopping' THEN
          (SELECT json_object('on', p.bought_on, 'shop', s.name) FROM purchase p
             LEFT JOIN shop s ON s.id = p.shop_id
@@ -63,6 +69,7 @@ export function choreView(row: ChoreRow, people: Map<string, Person>): ChoreView
   const { event_title, event_starts_at, last_bought, ...rest } = row;
   return {
     ...rest,
+    critical: Boolean(row.critical),
     last_bought: last_bought ? JSON.parse(last_bought) : null,
     assignee: row.assignee_id ? (people.get(row.assignee_id) ?? null) : null,
     event:
@@ -185,11 +192,12 @@ export async function createChore(request: Request, ctx: Ctx): Promise<Response>
   const category = optCategory(body) ?? (list === "shopping" ? guessCategory(title) : null) ?? null;
   const shopId = optString(body, "shop_id", 64) ?? null;
   await assertShop(ctx, shopId);
+  const critical = body.critical === true ? 1 : 0;
 
   const id = newId();
   await ctx.env.DB.prepare(
-    `INSERT INTO chore (id, household_id, list, visibility, created_by, assignee_id, title, recurrence, due_on, event_id, category, shop_id)
-     VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+    `INSERT INTO chore (id, household_id, list, visibility, created_by, assignee_id, title, recurrence, due_on, event_id, category, shop_id, critical)
+     VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
   )
     .bind(
       id,
@@ -204,6 +212,7 @@ export async function createChore(request: Request, ctx: Ctx): Promise<Response>
       eventId,
       category,
       shopId,
+      critical,
     )
     .run();
   return json(choreView(await getChore(ctx, id), await loadPeople(ctx)), 201);
@@ -239,14 +248,27 @@ export async function updateChore(id: string, request: Request, ctx: Ctx): Promi
     shopId = body.shop_id === null ? null : (optString(body, "shop_id", 64) ?? null);
     await assertShop(ctx, shopId);
   }
+  const critical = body.critical === undefined ? row.critical : body.critical === true ? 1 : 0;
 
   await ctx.env.DB.prepare(
     `UPDATE chore SET title = ?, list = ?, visibility = ?, assignee_id = ?, due_on = ?,
-        category = ?, shop_id = ?
+        category = ?, shop_id = ?, critical = ?
       WHERE id = ? AND household_id = ?`,
   )
-    .bind(title, list, visibility, assigneeId, dueOn, category, shopId, id, ctx.householdId)
+    .bind(
+      title,
+      list,
+      visibility,
+      assigneeId,
+      dueOn,
+      category,
+      shopId,
+      critical,
+      id,
+      ctx.householdId,
+    )
     .run();
+  if (!critical) await stopCritical(ctx.env, ctx.householdId, `chore:${id}:`);
   return json(choreView(await getChore(ctx, id), await loadPeople(ctx)));
 }
 

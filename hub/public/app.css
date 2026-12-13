@@ -1555,3 +1555,54 @@ h1 .rename {
   justify-content: flex-end;
   margin: 4px 0 8px;
 }
+
+/* Critical items and the source of a captured event. */
+.check.critical {
+  color: var(--bad);
+  font-weight: 600;
+}
+.alert-banner {
+  display: grid;
+  gap: 8px;
+  margin: 8px 0 16px;
+  padding: 12px 14px;
+  border-radius: 14px;
+  background: color-mix(in srgb, var(--bad) 18%, transparent);
+  box-shadow: inset 0 0 0 2px var(--bad);
+  animation: alert-pulse 1.6s ease-in-out infinite;
+}
+.alert-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+}
+@keyframes alert-pulse {
+  50% {
+    box-shadow: inset 0 0 0 2px transparent;
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  .alert-banner {
+    animation: none;
+  }
+}
+.critical-settings .row {
+  flex-wrap: wrap;
+  align-items: center;
+}
+.source-img {
+  display: block;
+  max-width: 100%;
+  max-height: 360px;
+  margin: 8px 0;
+  border-radius: 10px;
+  border: 1px solid var(--line);
+}
+.source-text {
+  white-space: pre-wrap;
+  font-size: 0.85rem;
+  color: var(--muted);
+  max-height: 240px;
+  overflow: auto;
+}

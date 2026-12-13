@@ -16,6 +16,8 @@ export const DEFAULT_LEADS: Record<Kind, number> = {
   renewal: 60,
   social: 3,
   observance: 7,
+  club: 1,
+  vacation: 14,
   bin: 0,
   other: 0,
 };
