@@ -35,7 +35,10 @@ export type Trigger =
   // M4: the last imported bin or festival date is this close (#67)
   | { when: "calendar.ending"; time: string; weeks: number }
   // M4: what's coming up next week, and how far ahead each kind shows (#60, #61)
-  | { when: "lookahead"; time: string; days: Day[]; lead_days: Record<Kind, number> };
+  | { when: "lookahead"; time: string; days: Day[]; lead_days: Record<Kind, number> }
+  // School pick-up on school days: weekdays inside the imported term dates that aren't closed.
+  // time is the usual pick-up; early-finish days use that event's own time.
+  | { when: "school.pickup"; time: string; minutes: number };
 
 type TimedTrigger = Exclude<Trigger, { when: "event.before" }>;
 
@@ -54,7 +57,7 @@ export interface Rule {
   enabled: boolean;
 }
 
-const DEFAULTS: { name: string; trigger: Trigger; action: Action }[] = [
+const DEFAULTS: { name: string; trigger: Trigger; action: Action; enabled?: false }[] = [
   {
     name: "Event reminder",
     trigger: { when: "event.before", minutes: 30 },
@@ -86,6 +89,12 @@ const DEFAULTS: { name: string; trigger: Trigger; action: Action }[] = [
     action: { to: "household", via: ["push"] },
   },
   {
+    name: "School pick-up",
+    trigger: { when: "school.pickup", time: "15:15", minutes: 30 },
+    action: { to: "household", via: ["push"] },
+    enabled: false,
+  },
+  {
     name: "Week ahead",
     trigger: { when: "lookahead", time: "18:00", days: ["fri"], lead_days: { ...DEFAULT_LEADS } },
     action: { to: "household", via: ["push"] },
@@ -103,8 +112,15 @@ export async function ensureDefaultRules(env: Env, householdId: string): Promise
   await env.DB.batch(
     missing.map((r) =>
       env.DB.prepare(
-        "INSERT INTO rule (id, household_id, name, trigger_json, action_json) VALUES (?, ?, ?, ?, ?)",
-      ).bind(newId(), householdId, r.name, JSON.stringify(r.trigger), JSON.stringify(r.action)),
+        "INSERT INTO rule (id, household_id, name, trigger_json, action_json, enabled) VALUES (?, ?, ?, ?, ?, ?)",
+      ).bind(
+        newId(),
+        householdId,
+        r.name,
+        JSON.stringify(r.trigger),
+        JSON.stringify(r.action),
+        r.enabled === false ? 0 : 1,
+      ),
     ),
   );
 }
@@ -165,6 +181,11 @@ export async function updateRule(id: string, request: Request, ctx: Ctx): Promis
     if (body.time !== undefined) {
       if (typeof body.time !== "string" || !TIME_RE.test(body.time)) bad("bad_time", "Use HH:MM");
       rule.trigger.time = body.time;
+    }
+    if (rule.trigger.when === "school.pickup" && body.minutes !== undefined) {
+      if (![0, 15, 30, 60].includes(body.minutes as number))
+        bad("bad_minutes", "One of 0, 15, 30, 60");
+      rule.trigger.minutes = body.minutes as number;
     }
     if (rule.trigger.when === "lookahead" && body.lead_days !== undefined) {
       if (!body.lead_days || typeof body.lead_days !== "object" || Array.isArray(body.lead_days))
@@ -493,6 +514,46 @@ async function runLookahead(env: Env, rule: Rule, hh: Household, ctx: Ctx, now: 
   });
 }
 
+/**
+ * School pick-up, on school days only: a weekday between the first and last imported term
+ * dates, with no closure that day. An early finish that day moves the pick-up to its time.
+ */
+async function runSchoolPickup(env: Env, rule: Rule, hh: Household, ctx: Ctx, now: number) {
+  if (rule.trigger.when !== "school.pickup") return 0;
+  const local = localParts(now, hh.timezone);
+  if (local.day === "sat" || local.day === "sun") return 0;
+  const span = await env.DB.prepare(
+    `SELECT MIN(json_extract(meta, '$.term_from')) AS first, MAX(json_extract(meta, '$.term_to')) AS last
+       FROM event WHERE household_id = ? AND kind = 'school' AND json_extract(meta, '$.term') = 1`,
+  )
+    .bind(hh.id)
+    .first<{ first: string | null; last: string | null }>();
+  if (!span?.first || local.date < span.first || local.date > span.last!) return 0;
+  const today = (await eventsBetween(ctx, local.date, 1)).filter(
+    (e) => e.kind === "school" && e.meta?.term,
+  );
+  if (today.some((e) => e.meta?.closed && onDay(e, local.date, hh.timezone))) return 0;
+  // Early finishes are all-day notes with their time (meta.early_time), so no event reminder doubles up.
+  const early = today.find((e) => e.meta?.early && onDay(e, local.date, hh.timezone));
+  const time =
+    early && typeof early.meta?.early_time === "string" ? early.meta.early_time : rule.trigger.time;
+  const [h, m] = time.split(":").map(Number) as [number, number];
+  const late = local.minutes - (h * 60 + m - rule.trigger.minutes);
+  if (late < 0 || late * 60_000 >= CATCH_UP_MS) return 0;
+  const at = new Date(`2000-01-01T${time}:00Z`).toLocaleTimeString("en-GB", {
+    hour: "numeric",
+    minute: "2-digit",
+    hour12: true,
+    timeZone: "UTC",
+  });
+  return send(env, rule, `pickup:${local.date}`, await adults(env, hh.id), {
+    title: early ? `Early finish: pick-up at ${at}` : `School pick-up at ${at}`,
+    body: rule.trigger.minutes ? `In ${rule.trigger.minutes} minutes.` : "Now.",
+    url: "/#today",
+    tag: `pickup-${local.date}`,
+  });
+}
+
 /** Runs every enabled rule for every household. Returns the number of notifications sent. */
 export async function runRules(env: Env, now = Date.now()): Promise<number> {
   if (!vapidFrom(env)) return 0; // nothing can be delivered
@@ -524,6 +585,7 @@ export async function runRules(env: Env, now = Date.now()): Promise<number> {
         sent += await runPrepDue(env, rule, hh, now);
         sent += await runCalendarEnding(env, rule, hh, now);
         sent += await runLookahead(env, rule, hh, ctx, now);
+        sent += await runSchoolPickup(env, rule, hh, ctx, now);
       } catch (err) {
         console.error("rule failed", rule.id, err);
       }

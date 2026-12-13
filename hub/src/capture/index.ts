@@ -5,3 +5,4 @@ export * from "./observances";
 export * from "./layout";
 export * from "./meals";
 export * from "./bingrid";
+export * from "./termgrid";

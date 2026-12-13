@@ -2838,6 +2838,46 @@ function ruleItem(rule) {
   };
   const t = rule.trigger;
   if (t.when === "lookahead") return lookaheadItem(rule, save);
+  if (t.when === "school.pickup")
+    return h(
+      "li.item",
+      h("input", {
+        type: "checkbox",
+        checked: rule.enabled,
+        "aria-label": `${rule.name} on`,
+        onchange: (ev) => save({ enabled: ev.target.checked }),
+      }),
+      h(
+        "div.main",
+        h("div.title", rule.name),
+        h("div.meta", "On school days from the term dates (not holidays), to the adults"),
+        rule.enabled
+          ? h(
+              "span.rule-when",
+              h("input", {
+                type: "time",
+                value: t.time,
+                "aria-label": "Pick-up time",
+                onchange: (ev) => ev.target.value && save({ time: ev.target.value }),
+              }),
+              h(
+                "select",
+                {
+                  "aria-label": "How long before",
+                  onchange: (ev) => save({ minutes: Number(ev.target.value) }),
+                },
+                [0, 15, 30, 60].map((m) =>
+                  h(
+                    "option",
+                    { value: String(m), selected: m === t.minutes },
+                    m ? (m === 60 ? "1 hour before" : `${m} min before`) : "At pick-up",
+                  ),
+                ),
+              ),
+            )
+          : null,
+      ),
+    );
   const detail =
     t.when === "event.before"
       ? h(
@@ -2889,6 +2929,7 @@ function ruleItem(rule) {
     renewal: `Renewals ${(t.days_before ?? []).join(", ")} days ahead, to the adults`,
     "prep.due": "Prep and car park items due that day, to whoever they're for",
     "calendar.ending": "When the bin or festival calendar is running out, to the adults",
+    "school.pickup": "On school days from the term dates (not holidays), to the adults",
   }[t.when];
   return h(
     "li.item",
@@ -3163,6 +3204,14 @@ async function readPdf(file, onStatus) {
     .trim();
   if (text.length > 20) {
     const cap = await loadParser();
+    // School term dates as coloured month grids: which days are shut is only in the colours.
+    if (
+      /term|half term|inset|training day|school/i.test(text) &&
+      !/recycl|\bbins?\b|waste/i.test(text)
+    ) {
+      const term = await readPdfTermGrid(doc, cap).catch(() => null);
+      if (term) return { text, plan: null, term };
+    }
     // A council calendar drawn as month grids with coloured ticks: the text has the days
     // but not which bins, so the page is drawn and the ticks' colours are read too.
     if (/recycl|\bbins?\b|waste|rubbish/i.test(text)) {
@@ -3191,6 +3240,25 @@ async function readPdf(file, onStatus) {
  * colours from the page drawn about 1600px wide, the size the grid reader expects.
  */
 async function readPdfBinGrid(doc, cap) {
+  const { words, px, width, height } = await drawPdfPage(doc);
+  const map = cap.colourMap(px.data, width, height, 4);
+  return cap.parseBinPdfGrid(words, map.at, 4);
+}
+
+/** School term dates drawn as coloured month grids: closures read from each day's colour. */
+async function readPdfTermGrid(doc, cap) {
+  const { words, px, width, height } = await drawPdfPage(doc);
+  const at = (x, y) => {
+    const xi = Math.min(width - 1, Math.max(0, Math.round(x)));
+    const yi = Math.min(height - 1, Math.max(0, Math.round(y)));
+    const i = (yi * width + xi) * 4;
+    return [px.data[i], px.data[i + 1], px.data[i + 2]];
+  };
+  return cap.parseTermGrid(words, at);
+}
+
+/** Page 1 drawn about 1600px wide, with its words placed on it. */
+async function drawPdfPage(doc) {
   const page = await doc.getPage(1);
   const scale = 1600 / page.getViewport({ scale: 1 }).width;
   const viewport = page.getViewport({ scale });
@@ -3221,8 +3289,7 @@ async function readPdfBinGrid(doc, cap) {
     }
   }
   const px = g.getImageData(0, 0, canvas.width, canvas.height);
-  const map = cap.colourMap(px.data, canvas.width, canvas.height, 4);
-  return cap.parseBinPdfGrid(words, map.at, 4);
+  return { words, px, width: canvas.width, height: canvas.height };
 }
 
 /**
@@ -3359,6 +3426,11 @@ function openCaptureSheet(shared = {}, { mode } = {}) {
       if (read.bins) {
         closeSheet();
         openBinImport(read.bins, "photo");
+        return;
+      }
+      if (read.term) {
+        closeSheet();
+        openTermImport(read.term, "pdf");
         return;
       }
       if (read.festivals) {
@@ -3691,6 +3763,162 @@ async function openBinImport(cal, via) {
       h("h2", "Coming up"),
       preview,
       ...cal.notes.map((n) => h("p.sub", n)),
+      err,
+      h(
+        "div.row",
+        { style: { marginTop: "16px" } },
+        h("button", { type: "button", onclick: closeSheet }, "Cancel"),
+        save,
+      ),
+    ),
+  );
+}
+
+/**
+ * School term dates (closures only): each holiday, bank holiday and training day becomes an
+ * all-day "school" event for the children picked, and each early finish an all-day note with
+ * its time. Optionally turns on the school pick-up reminder, which skips the closed days.
+ */
+async function openTermImport(cal, via) {
+  const term = { term: true, term_from: cal.first, term_to: cal.last, school: cal.school ?? "" };
+  const kids = state.household.people.filter((p) => p.role === "child").map((p) => p.id);
+  const who = personChips(kids.length ? kids : [state.me.person_id].filter(Boolean), {
+    multi: true,
+  });
+  const span = (c) =>
+    c.from === c.to
+      ? dayLabel(c.from, "short")
+      : `${dayLabel(c.from, "short")} to ${dayLabel(c.to, "short")}`;
+  const boxes = cal.closures.map((c, i) =>
+    h("input", { type: "checkbox", id: `tc${i}`, checked: c.to >= localDate() }),
+  );
+  const earlyTime = h("input", { type: "time", value: cal.early_time ?? "13:30", id: "tearly" });
+  const rules = await api("GET", "rules").catch(() => []);
+  const pickupRule = rules.find((r) => r.trigger.when === "school.pickup");
+  const pickupOn = h("input", { type: "checkbox", id: "tpick", checked: true });
+  const pickupTime = h("input", {
+    type: "time",
+    value: pickupRule?.trigger.time ?? "15:15",
+    id: "tpicktime",
+  });
+  const pickupLead = h(
+    "select",
+    { id: "tpicklead", "aria-label": "How long before" },
+    [0, 15, 30, 60].map((m) =>
+      h(
+        "option",
+        { value: String(m), selected: m === (pickupRule?.trigger.minutes ?? 30) },
+        m ? (m === 60 ? "1 hour before" : `${m} min before`) : "At pick-up time",
+      ),
+    ),
+  );
+  const err = h("p.error");
+  const save = h("button.primary", { type: "submit" }, "Add to the calendar");
+  const done = new Set();
+  const doneEarly = new Set();
+  const upcomingEarly = cal.early.filter((d) => d >= localDate());
+  const clock12 = (t) => {
+    const [hh, mm] = t.split(":").map(Number);
+    return `${((hh + 11) % 12) + 1}:${String(mm).padStart(2, "0")} ${hh < 12 ? "am" : "pm"}`;
+  };
+
+  openSheet(
+    h(
+      "form",
+      {
+        onsubmit: async (ev) => {
+          ev.preventDefault();
+          err.textContent = "";
+          save.disabled = true;
+          const ids = who.value();
+          const people = { owner_id: ids[0] ?? null, also_for: ids.slice(1) };
+          const picked = cal.closures.filter((c, i) => boxes[i].checked && !done.has(i));
+          const total = picked.length + upcomingEarly.length - doneEarly.size;
+          let added = 0;
+          try {
+            for (const [i, c] of cal.closures.entries()) {
+              if (!boxes[i].checked || done.has(i)) continue;
+              await api("POST", "events", {
+                title: c.title,
+                starts_at: c.from,
+                ends_at: addDays(c.to, 1),
+                all_day: true,
+                kind: "school",
+                captured_via: via,
+                ...people,
+                meta: { ...term, closed: true },
+              });
+              done.add(i);
+              save.textContent = `Adding… ${++added} of ${total}`;
+            }
+            const time = earlyTime.value || "13:30";
+            for (const d of upcomingEarly) {
+              if (doneEarly.has(d)) continue;
+              await api("POST", "events", {
+                title: `Early finish, school closes at ${clock12(time)}`,
+                starts_at: d,
+                all_day: true,
+                kind: "school",
+                captured_via: via,
+                ...people,
+                meta: { ...term, early: true, early_time: time },
+              });
+              doneEarly.add(d);
+              save.textContent = `Adding… ${++added} of ${total}`;
+            }
+            if (pickupRule)
+              await api("PATCH", `rules/${pickupRule.id}`, {
+                enabled: pickupOn.checked,
+                ...(pickupOn.checked
+                  ? { time: pickupTime.value || "15:15", minutes: Number(pickupLead.value) }
+                  : {}),
+              });
+            closeSheet();
+            toast(`Added ${done.size + doneEarly.size} school dates`);
+            showApp();
+          } catch (e) {
+            err.textContent = `Stopped after ${added}: ${e.message}`;
+            save.disabled = false;
+            save.textContent = "Try the rest again";
+          }
+        },
+      },
+      h("h1", "School term dates"),
+      h(
+        "p.sub",
+        `${cal.school ? `${cal.school}, ` : ""}${dayLabel(cal.first, "short")} to ${dayLabel(cal.last, "short")}. ` +
+          "The days the school is closed, read from the calendar's colours. Untick any that are wrong.",
+      ),
+      h("label", "Who's it for"),
+      who,
+      h("h2", "Closed"),
+      h(
+        "div.term-list",
+        ...cal.closures.map((c, i) =>
+          h("label.check", { for: `tc${i}` }, boxes[i], ` ${c.title} · ${span(c)}`),
+        ),
+      ),
+      upcomingEarly.length
+        ? [
+            h("h2", "Early finishes"),
+            h("p.sub", upcomingEarly.map((d) => dayLabel(d, "short")).join(" · ")),
+            h("label", { for: "tearly" }, "School closes at (on all of these days)"),
+            earlyTime,
+          ]
+        : null,
+      pickupRule
+        ? [
+            h("h2", "Pick-up reminder"),
+            h("label.check", { for: "tpick" }, pickupOn, " Remind the adults on school days"),
+            h(
+              "p.sub",
+              "Only on days the school is open, and at the early-finish time on those days. Change the time here or in Family later.",
+            ),
+            h("label", { for: "tpicktime" }, "Usual pick-up time"),
+            pickupTime,
+            pickupLead,
+          ]
+        : null,
       err,
       h(
         "div.row",

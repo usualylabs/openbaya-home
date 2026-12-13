@@ -76,6 +76,7 @@ describe("rules API", () => {
       ["Renewals coming up", true, { when: "renewal", time: "08:00", days_before: [60, 30, 7] }],
       ["Due today", true, { when: "prep.due", time: "07:30" }],
       ["Load next year's calendars", true, { when: "calendar.ending", time: "09:00", weeks: 6 }],
+      ["School pick-up", false, { when: "school.pickup", time: "15:15", minutes: 30 }],
       [
         "Week ahead",
         true,
@@ -97,7 +98,7 @@ describe("rules API", () => {
       ],
     ]);
     // Listing again doesn't add more.
-    expect(await rules(home.token)).toHaveLength(7);
+    expect(await rules(home.token)).toHaveLength(8);
   });
 
   it("adds new kinds of rule to a household that already has some", async () => {
@@ -362,5 +363,46 @@ describe("coming up and the week ahead (M4)", () => {
     expect(await runRules(env, friday6pm + minute)).toBe(1);
     expect(await runRules(env, Date.parse("2026-12-12T18:00:30Z"))).toBe(0); // Saturday
     expect(push).toHaveBeenCalledTimes(1);
+  });
+});
+
+describe("school pick-up", () => {
+  afterEach(() => vi.restoreAllMocks());
+
+  it("reminds on school days only, and at the early finish on * days", async () => {
+    const home = await setUpHome();
+    const env = await vapidEnv();
+    await subscribe(env, home);
+    const term = { term: true, term_from: "2026-09-01", term_to: "2027-08-31" };
+    const add = (body: Record<string, unknown>) =>
+      call("POST", "/api/v0/events", { token: home.token, body: { kind: "school", ...body } });
+    await add({
+      title: "Christmas holidays",
+      starts_at: "2026-12-21",
+      ends_at: "2027-01-02",
+      all_day: true,
+      meta: { ...term, closed: true },
+    });
+    await add({
+      title: "Early finish",
+      starts_at: "2026-12-18",
+      all_day: true,
+      meta: { ...term, early: true, early_time: "13:30" },
+    });
+    const pickup = (await rules(home.token)).find((r) => r.name === "School pick-up")!;
+    await call("PATCH", `/api/v0/rules/${pickup.id}`, {
+      token: home.token,
+      body: { enabled: true },
+    });
+    const push = mockPushService();
+    const at = (iso: string) => runRules(env, Date.parse(iso));
+
+    expect(await at("2026-12-15T14:45:10Z")).toBe(1); // Tuesday, 30 min before 3:15
+    expect(await at("2026-12-18T14:45:10Z")).toBe(0); // early finish day: not at 3:15
+    expect(await at("2026-12-18T13:00:10Z")).toBe(1); // but before 1:30
+    expect(await at("2026-12-22T14:45:10Z")).toBe(0); // Christmas holidays
+    expect(await at("2026-12-19T14:45:10Z")).toBe(0); // Saturday
+    expect(await at("2027-09-07T13:45:10Z")).toBe(0); // after the term dates run out
+    expect(push).toHaveBeenCalledTimes(2);
   });
 });
