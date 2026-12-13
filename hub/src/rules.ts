@@ -2,6 +2,7 @@
 // The cron runs every minute; notification_log makes each reminder go out at most once.
 import { dinnerFor, speech } from "./agenda";
 import { runEventAlerts, runThankYous } from "./remind";
+import { runCriticalChores } from "./critical";
 import { mealsBetween } from "./meals";
 import { openChores } from "./chores";
 import type { Env } from "./env";
@@ -573,6 +574,7 @@ export async function runRules(env: Env, now = Date.now()): Promise<number> {
     try {
       sent += await runEventAlerts(env, ctx, now);
       sent += await runThankYous(env, ctx, now);
+      await runCriticalChores(env, ctx, now);
     } catch (err) {
       console.error("event alerts failed", hh.id, err);
     }

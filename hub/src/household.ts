@@ -3,6 +3,7 @@ import type { Env } from "./env";
 import { bad, HttpError, json, newId, nowIso, oneOf, optString, readJson, reqString } from "./http";
 import { randomCode, randomToken, safeEqual, sha256Hex } from "./secrets";
 import { isTimeZone } from "./time";
+import { readGap } from "./critical";
 
 export interface Ctx {
   env: Env;
@@ -221,7 +222,7 @@ function parsePerson(value: unknown, index: number) {
 
 export async function householdView(env: Env, householdId: string) {
   const household = await env.DB.prepare(
-    "SELECT id, name, timezone, clock, tv_theme, voice_daily_limit FROM household WHERE id = ?",
+    "SELECT id, name, timezone, clock, tv_theme, voice_daily_limit, alert_repeats, alert_gap FROM household WHERE id = ?",
   )
     .bind(householdId)
     .first<{
@@ -231,6 +232,8 @@ export async function householdView(env: Env, householdId: string) {
       clock: string;
       tv_theme: string;
       voice_daily_limit: number;
+      alert_repeats: number;
+      alert_gap: number;
     }>();
   const people = await env.DB.prepare(
     "SELECT id, display_name, colour, role FROM person WHERE household_id = ? ORDER BY rowid",
@@ -351,6 +354,17 @@ export async function updateHousehold(request: Request, ctx: Ctx): Promise<Respo
       bad("bad_voice_daily_limit", "A whole number from 0 to 50");
     sets.push("voice_daily_limit = ?");
     values.push(n as number);
+  }
+  if (body.alert_repeats !== undefined) {
+    const n = body.alert_repeats;
+    if (!Number.isInteger(n) || (n as number) < 1 || (n as number) > 10)
+      bad("bad_alert_repeats", "A whole number from 1 to 10");
+    sets.push("alert_repeats = ?");
+    values.push(n as number);
+  }
+  if (body.alert_gap !== undefined) {
+    sets.push("alert_gap = ?");
+    values.push(readGap(body.alert_gap));
   }
   if (sets.length)
     await ctx.env.DB.prepare(`UPDATE household SET ${sets.join(", ")} WHERE id = ?`)
@@ -568,6 +582,8 @@ export async function factoryReset(request: Request, ctx: Ctx): Promise<Response
  * home equipment and share links.
  */
 export const FAMILY_DATA_TABLES = [
+  "critical_alert",
+  "event_source",
   "notification_log",
   "voice_notice",
   "share_chunk",

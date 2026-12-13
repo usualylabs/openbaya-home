@@ -24,6 +24,7 @@ import {
 import { getComingUp } from "./comingup";
 import type { Env } from "./env";
 import { createEvent, deleteEvent, updateEvent } from "./events";
+import { ackAlert, getSource, listAlerts, putSource } from "./critical";
 import {
   addPerson,
   makePrimary,
@@ -146,6 +147,10 @@ const routes: [string, RegExp, Handler][] = [
   ["DELETE", new RegExp(`^meals/${ID}$`), (_r, c, p) => deleteMeal(p[0]!, c)],
   ["POST", /^events$/, replanning((r, c) => createEvent(r, c))],
   ["PATCH", new RegExp(`^events/${ID}$`), replanning((r, c, p) => updateEvent(p[0]!, r, c))],
+  ["GET", new RegExp(`^events/${ID}/source$`), (_r, c, p) => getSource(p[0]!, c)],
+  ["PUT", new RegExp(`^events/${ID}/source$`), (r, c, p) => putSource(p[0]!, r, c)],
+  ["GET", /^alerts$/, (_r, c) => listAlerts(c)],
+  ["POST", new RegExp(`^alerts/${ID}/ack$`), (_r, c, p) => ackAlert(c.env, p[0]!, null, c)],
   ["DELETE", new RegExp(`^events/${ID}$`), replanning((r, c, p) => deleteEvent(p[0]!, c, r))],
   ["GET", /^routines$/, (_r, c) => listRoutines(c)],
   ["POST", /^routines$/, (r, c) => createRoutine(r, c)],
@@ -188,6 +193,9 @@ export async function handleApi(request: Request, env: Env): Promise<Response> {
     if (request.method === "POST" && path === "setup") return await setup(request, env);
     if (request.method === "POST" && path === "pair") return await pair(request, env);
     if (request.method === "POST" && path === "recover") return await recoverPrimary(request, env);
+    // A critical notification's Got it: the key in the link is the permission.
+    if (request.method === "POST" && path === "alerts/ack")
+      return await ackAlert(env, url.searchParams.get("id") ?? "", url.searchParams.get("key"));
     if (request.method === "POST" && path === "pair/tv") return await startTvPair(env);
     if (request.method === "POST" && path === "pair/tv/poll") return await pollTvPair(request, env);
     if (request.method === "GET" && path === "status") {

@@ -106,7 +106,7 @@ In the demo hub (`npm run dev` in `hub`, port 8800, with a demo family and **inv
 - [ ] A new migration applies cleanly to the demo database (`--local --persist-to …`) and to a fresh one (`hub/test/apply-migrations.ts` runs them all in tests).
 - [ ] **(I)** Existing rows still read and edit correctly when a new column is empty or null.
 - [ ] Creating a family seeds its defaults once: people, rules (`ensureDefaultRules`), settings.
-- [ ] **Clear family data** removes events, lists, meals and inbox, and keeps people, devices, linked calendars and settings.
+- [ ] **Clear family data** removes events (and their sources and critical alerts), lists, meals and inbox, and keeps people, devices, linked calendars and settings.
 - [ ] **Factory reset** removes everything and returns to setup.
 - [ ] Deleting a person or a device leaves nothing pointing at them (events, chores, `also_for`).
 
@@ -127,7 +127,9 @@ In the demo hub (`npm run dev` in `hub`, port 8800, with a demo family and **inv
 - [ ] Multi-day events show on every day they cover.
 - [ ] Repeats (daily, weekly on chosen days, every other week, monthly, yearly): edit one occurrence or the whole series, skip one, end a series.
 - [ ] One event for several people (`owner_id` + `also_for`): shows on each person's card, with a dot per person.
-- [ ] Kinds (school, bin, renewal, birthday, festival…) and "Show or hide kinds" filter.
+- [ ] Kinds (school, bin, renewal, birthday, festival, **Kids clubs / classes**, **Vacation plan**…) and "Show or hide kinds" filter. The newer kinds are stored in `kind_ext` (the API returns `COALESCE(kind_ext, kind)`); repeating club and vacation events keep their kind.
+- [ ] **Critical** (‼️) on an event: alerts start at its reminder time (or its start, if none is chosen); a normal event still gets one reminder only.
+- [ ] **Source**: an event made from a paste, photo or PDF shows "Source: what this was read from" (the picture and the text) at the bottom of its edit sheet; events typed by hand show none.
 - [ ] Prep lists on events; Coming up shows "N of M ready".
 - [ ] Time zone: an event across the BST/GMT change keeps its local time; events at 00:00 and 23:30 land on the right day.
 - [ ] **(I)** Today, Week, Month, Coming up, the TV and Alexa all show the same events.
@@ -143,6 +145,7 @@ In the demo hub (`npm run dev` in `hub`, port 8800, with a demo family and **inv
 
 - [ ] Paste a message: title, date, time, place and people filled in; anything unsure is highlighted.
 - [ ] Photo of a letter (OCR) and a PDF letter.
+- [ ] The original (text, plus a JPEG of the photo or the first page of the PDF, under 1 MB) is saved with the event after Add, and never before; a bad image type is refused.
 - [ ] Bin calendar: text, photo and PDF month grids (`bingrid.test.ts`, `bins.test.ts`); bin days import with the right colours.
 - [ ] School term dates PDF (`termgrid.test.ts`): closures read from colours, early finishes with the time, the "Who's it for" and pick-up reminder options.
 - [ ] Festival or observance lists import (`observances.test.ts`).
@@ -154,6 +157,7 @@ In the demo hub (`npm run dev` in `hub`, port 8800, with a demo family and **inv
 ### LST: lists
 
 - [ ] Chores: add, assign, repeat, tick done (a repeating chore comes back), overdue label.
+- [ ] **Critical** to-do: ‼️ shows on it; alerts start on its due day (or at once when undated) to the assignee, else the adults; ticking it done or unticking Critical stops them.
 - [ ] Shopping: add, shops, "bought at this shop", clear bought.
 - [ ] Car park and gifts.
 - [ ] **(I)** Chores show on Today, person cards, the TV and Alexa.
@@ -171,6 +175,7 @@ In the demo hub (`npm run dev` in `hub`, port 8800, with a demo family and **inv
 - [ ] Routines fire at their times.
 - [ ] Nothing is sent twice after a cron retry or a deploy (the `claim()` keys).
 - [ ] Push subscribe and unsubscribe on a device; a dead subscription is cleaned up (`push.test.ts`).
+- [ ] **Critical alerts** (`critical.test.ts`): repeat every Family gap (30 s, 1, 2 or 5 min) up to the Family count (1 to 10); go to each person it is for who has notifications, else the adults; stay on screen and buzz; **Got it** (on the notification, tapping it, or the red banner on Today) stops them for everyone; a wrong ack key is refused; a deleted, done or un-critical item stops by itself; Echos announce it once, not every repeat; 30-second gaps work inside the one-minute cron.
 - [ ] **(I)** Deleting an event or a person stops their reminders.
 
 ### VOX: voice
@@ -184,7 +189,8 @@ In the demo hub (`npm run dev` in `hub`, port 8800, with a demo family and **inv
 - [ ] **Today**: greeting and date; person cards with "Now"; Calendar items coloured by status: done (faded), now (green), next (orange), everything else in the normal colour; people dots and place on events and in Coming up.
 - [ ] **Week**: list mode; **Times** mode (a timetable from Monday, hours down the side, all-day row, a "now" line, overlapping events side by side, ‹ › to move weeks, tapping an empty slot opens New event with that day and time); Month mode with tap-a-day.
 - [ ] Sheets: open, cancel, Back, save errors shown.
-- [ ] Family: people, devices, reminders and rules, linked calendars, Clear and Factory reset, Rename.
+- [ ] Family: people, devices, reminders and rules (including the ‼️ Critical alerts count and gap), linked calendars, Clear and Factory reset, Rename.
+- [ ] Today: the red banner lists running critical alerts with Got it, and goes when acknowledged.
 - [ ] Themes, light and dark; small phone (375 px), tablet and desktop widths.
 - [ ] Offline: shows the last data with a note; no data is lost.
 - [ ] Refresh (↻) and the service worker pick up a new version.
@@ -210,18 +216,20 @@ In the demo hub (`npm run dev` in `hub`, port 8800, with a demo family and **inv
 
 Run these whenever the change touches the named part.
 
-| If you change…                                                 | Then check                                                                                                                                                                                                                                        |
-| -------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| A migration                                                    | Add a new numbered file; never edit an applied one. Only add things (a column, a table); to remove one, stop using it first and drop it in a later release. Existing rows with the new column empty still work. Apply to remote before deploying. |
-| An API route or response (`/api/v0/…`)                         | Old app copies, TVs and the Alexa skill still work: only add fields, never rename or remove one. A new required field needs a default.                                                                                                            |
-| `meta` keys on events, or `kind` values                        | Events made by the previous release still show and edit. Readers ignore keys they don't know.                                                                                                                                                     |
-| Rule triggers or default rules                                 | `ensureDefaultRules` adds new defaults to existing families without duplicating or re-enabling ones the family changed; existing rule settings are kept.                                                                                          |
-| Reminder `claim()` keys                                        | The key format is unchanged, or the change can't resend reminders already sent today.                                                                                                                                                             |
-| The service worker or cached files                             | Bump `openbaya-shell-vN` in `sw.js`; add any new file to its list; the old app updates after ↻ or a restart.                                                                                                                                      |
-| `localStorage` keys (`openbaya.token`, `openbaya.weekmode`, …) | Old values still read; an unknown value falls back to the default.                                                                                                                                                                                |
-| Capture parsers                                                | All the samples in `test/fixtures` and the parser tests still pass; `capture.js` rebuilt.                                                                                                                                                         |
-| Pairing, tokens, recover                                       | Devices already paired stay signed in; the TV stays paired.                                                                                                                                                                                       |
-| The public repository                                          | Docs (INSTALL, USER-GUIDE, CHANGELOG) describe the new behaviour.                                                                                                                                                                                 |
+| If you change…                                                        | Then check                                                                                                                                                                                                                                        |
+| --------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| A migration                                                           | Add a new numbered file; never edit an applied one. Only add things (a column, a table); to remove one, stop using it first and drop it in a later release. Existing rows with the new column empty still work. Apply to remote before deploying. |
+| An API route or response (`/api/v0/…`)                                | Old app copies, TVs and the Alexa skill still work: only add fields, never rename or remove one. A new required field needs a default.                                                                                                            |
+| `meta` keys on events, or `kind` values                               | Events made by the previous release still show and edit. Readers ignore keys they don't know.                                                                                                                                                     |
+| Rule triggers or default rules                                        | `ensureDefaultRules` adds new defaults to existing families without duplicating or re-enabling ones the family changed; existing rule settings are kept.                                                                                          |
+| A new event kind                                                      | The `kind` column has a fixed CHECK list: never rebuild the event table on live data. Add the kind to `KINDS` (src/kinds.ts uses it), `DEFAULT_LEADS` (comingup.ts) and `KIND_LABELS` (app.js); it is stored in `kind_ext` automatically.         |
+| Critical alert keys (`event:<id>:<starts_at>`, `chore:<id>:<due_on>`) | The format is unchanged, or the change cannot restart alerts already acknowledged.                                                                                                                                                                |
+| Reminder `claim()` keys                                               | The key format is unchanged, or the change can't resend reminders already sent today.                                                                                                                                                             |
+| The service worker or cached files                                    | Bump `openbaya-shell-vN` in `sw.js`; add any new file to its list; the old app updates after ↻ or a restart.                                                                                                                                      |
+| `localStorage` keys (`openbaya.token`, `openbaya.weekmode`, …)        | Old values still read; an unknown value falls back to the default.                                                                                                                                                                                |
+| Capture parsers                                                       | All the samples in `test/fixtures` and the parser tests still pass; `capture.js` rebuilt.                                                                                                                                                         |
+| Pairing, tokens, recover                                              | Devices already paired stay signed in; the TV stays paired.                                                                                                                                                                                       |
+| The public repository                                                 | Docs (INSTALL, USER-GUIDE, CHANGELOG) describe the new behaviour.                                                                                                                                                                                 |
 
 ## 8. Before and after a release
 

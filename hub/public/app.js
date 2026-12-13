@@ -273,7 +273,11 @@ function eventItem(e, status = null) {
       : null,
     h("span.bar", { style: { background: colour } }),
     h("span.time", time, status ? h("span.status", STATUS_LABEL[status]) : null),
-    h("div.main", h("div.title", named(e)), meta ? h("div.meta", meta) : null),
+    h(
+      "div.main",
+      h("div.title", e.meta?.critical ? "‼️ " : "", named(e)),
+      meta ? h("div.meta", meta) : null,
+    ),
     whoDots(e),
   );
 }
@@ -312,7 +316,11 @@ function choreItem(c) {
   return h(
     "li.item",
     tick,
-    h("div.main", h("div.title", c.title), meta ? h("div.meta", meta) : null),
+    h(
+      "div.main",
+      h("div.title", c.critical ? "‼️ " : "", c.title),
+      meta ? h("div.meta", meta) : null,
+    ),
     h("span.dot", { style: { background: c.assignee?.colour || "transparent" } }),
   );
 }
@@ -723,9 +731,10 @@ function fab(onclick, label) {
 }
 
 async function renderToday() {
-  const [agenda, coming] = await Promise.all([
+  const [agenda, coming, running] = await Promise.all([
     api("GET", `agenda?from=${localDate()}&days=1`),
     api("GET", "coming-up").catch(() => ({ items: [] })),
+    api("GET", "alerts").catch(() => ({ alerts: [] })),
   ]);
   const day = agenda.days[0];
   const now = Date.now();
@@ -749,6 +758,29 @@ async function renderToday() {
         timeZone: tz(),
       }).format(new Date()),
     ),
+    running.alerts.length
+      ? h(
+          "div.alert-banner",
+          { role: "alert" },
+          running.alerts.map((a) =>
+            h(
+              "div.alert-row",
+              h("b", `‼️ ${a.title}`),
+              h(
+                "button.primary",
+                {
+                  type: "button",
+                  onclick: async () => {
+                    await api("POST", `alerts/${a.id}/ack`).catch((e) => toast(e.message));
+                    refresh();
+                  },
+                },
+                "Got it",
+              ),
+            ),
+          ),
+        )
+      : null,
     personCards(day, now),
     h(
       "div.cards",
@@ -2244,6 +2276,7 @@ function openItemSheet(c) {
   const title = h("input", { maxlength: 120, required: true, value: c.title, id: "ititle" });
   const due = h("input", { type: "date", id: "idue", value: c.due_on || "" });
   const who = personChips(c.assignee_id, { allowNone: true });
+  const critical = h("input", { type: "checkbox", checked: Boolean(c.critical) });
   const list = h(
     "select",
     { id: "ilist" },
@@ -2282,6 +2315,7 @@ function openItemSheet(c) {
             list: list.value,
             due_on: c.recurrence ? undefined : due.value || null,
             assignee_id: who.value() || null,
+            critical: critical.checked,
           };
           if (mine) body.visibility = priv.checked ? "private" : "family";
           if (shopping)
@@ -2312,6 +2346,7 @@ function openItemSheet(c) {
           ]
         : null,
       mine ? h("label.inline", priv, " Just me (only my phones see it)") : null,
+      h("label.check.critical", critical, " ‼️ Critical: keep alerting until it's done"),
       c.event ? h("p.sub", `Prep for ${c.event.title}`) : null,
       err,
       h(
@@ -2911,6 +2946,7 @@ async function renderFamily() {
     homeEquipment(equipment),
     h("h2", "Reminders"),
     h("ul.list", rules.map(ruleItem)),
+    criticalSettings(),
     h(
       "p.sub",
       push === "on"
@@ -3367,6 +3403,8 @@ const KIND_LABELS = {
   bin: "Bins",
   observance: "Observance",
   renewal: "Renewal",
+  club: "Kids clubs / classes",
+  vacation: "Vacation plan",
 };
 
 let parserModule = null;
@@ -3374,6 +3412,127 @@ let parserModule = null;
 async function loadParser() {
   parserModule ??= await import("/vendor/capture.js");
   return parserModule;
+}
+
+/**
+ * A small JPEG of a photo or of a PDF's first page, kept with the event it became, so the
+ * family can see the original. About 1400 px across, under 1 MB.
+ */
+async function sourceSnapshot(f) {
+  const isPdf = f.type === "application/pdf" || /\.pdf$/i.test(f.name);
+  let canvas;
+  if (isPdf) {
+    const pdfjs = await import("/vendor/pdf/pdf.min.mjs");
+    pdfjs.GlobalWorkerOptions.workerSrc = "/vendor/pdf/pdf.worker.min.mjs";
+    const doc = await pdfjs.getDocument({ data: await f.arrayBuffer() }).promise;
+    const page = await doc.getPage(1);
+    const viewport = page.getViewport({ scale: 1400 / page.getViewport({ scale: 1 }).width });
+    canvas = Object.assign(document.createElement("canvas"), {
+      width: Math.round(viewport.width),
+      height: Math.round(viewport.height),
+    });
+    await page.render({ canvasContext: canvas.getContext("2d"), viewport }).promise;
+  } else {
+    const bmp = await createImageBitmap(f);
+    const k = Math.min(1, 1400 / Math.max(bmp.width, bmp.height));
+    canvas = Object.assign(document.createElement("canvas"), {
+      width: Math.round(bmp.width * k),
+      height: Math.round(bmp.height * k),
+    });
+    canvas.getContext("2d").drawImage(bmp, 0, 0, canvas.width, canvas.height);
+  }
+  for (const q of [0.7, 0.5, 0.35]) {
+    const url = canvas.toDataURL("image/jpeg", q);
+    if (url.length < 1_400_000) return url;
+  }
+  return null;
+}
+
+/** Family → Reminders: how critical alerts repeat. */
+function criticalSettings() {
+  const hh = state.household;
+  const save = async (body) => {
+    try {
+      Object.assign(state.household, await api("PATCH", "household", body));
+      toast("Saved");
+    } catch (e) {
+      toast(e.message);
+    }
+  };
+  return h(
+    "div.critical-settings",
+    h("h3", "‼️ Critical alerts"),
+    h(
+      "p.sub",
+      "Items marked critical keep alerting the people they're for until someone taps Got it.",
+    ),
+    h(
+      "div.row",
+      h(
+        "label",
+        "Up to ",
+        h(
+          "select",
+          {
+            "aria-label": "How many times",
+            onchange: (ev) => save({ alert_repeats: Number(ev.target.value) }),
+          },
+          Array.from({ length: 10 }, (_, i) => i + 1).map((n) =>
+            h(
+              "option",
+              { value: String(n), selected: n === (hh.alert_repeats ?? 10) },
+              n === 1 ? "1 time" : `${n} times`,
+            ),
+          ),
+        ),
+      ),
+      h(
+        "label",
+        " every ",
+        h(
+          "select",
+          {
+            "aria-label": "How often",
+            onchange: (ev) => save({ alert_gap: Number(ev.target.value) }),
+          },
+          [
+            [30, "30 seconds"],
+            [60, "1 minute"],
+            [120, "2 minutes"],
+            [300, "5 minutes"],
+          ].map(([v, l]) =>
+            h("option", { value: String(v), selected: v === (hh.alert_gap ?? 30) }, l),
+          ),
+        ),
+      ),
+    ),
+  );
+}
+
+/** What an event was read from: the message and the picture, at the bottom of the sheet. */
+function sourceSection(e) {
+  const box = h("div.source-box");
+  api("GET", `events/${e.id}/source`)
+    .then((src) => box.replaceChildren(sourceView(src.text, src.image)))
+    .catch(() => {});
+  return box;
+}
+
+function sourceView(text, image) {
+  if (!text && !image) return null;
+  return h(
+    "details.source",
+    { open: Boolean(image) },
+    h("summary", "Source: what this was read from"),
+    image
+      ? h(
+          "a",
+          { href: image, target: "_blank", rel: "noopener", title: "Open full size" },
+          h("img.source-img", { src: image, alt: "The original photo or page" }),
+        )
+      : null,
+    text ? h("p.source-text", text) : null,
+  );
 }
 
 /** { text, plan } from a PDF. Scanned PDFs have no text layer, so page 1 is read as a photo. */
@@ -3593,9 +3752,14 @@ function openCaptureSheet(shared = {}, { mode } = {}) {
     hidden: true,
     onchange: () => readFile(file.files[0]),
   });
+  let sourceImage = null;
   async function readFile(f) {
     if (!f) return;
     err.textContent = "";
+    sourceImage = null;
+    sourceSnapshot(f)
+      .then((img) => (sourceImage = img))
+      .catch(() => {});
     const isPdf = f.type === "application/pdf" || /\.pdf$/i.test(f.name);
     status.textContent = isPdf ? "Opening the PDF…" : "Getting the reader ready…";
     try {
@@ -3673,7 +3837,12 @@ function openCaptureSheet(shared = {}, { mode } = {}) {
             people: state.household.people.map((p) => p.display_name),
           });
           closeSheet();
-          openEventSheet(null, { ...draft, captured_via: via, source_text: text.value });
+          openEventSheet(null, {
+            ...draft,
+            captured_via: via,
+            source_text: text.value,
+            source_image: sourceImage,
+          });
         } catch (e) {
           err.textContent = `Couldn't read that: ${e.message}`;
         }
@@ -3682,7 +3851,7 @@ function openCaptureSheet(shared = {}, { mode } = {}) {
     h("h1", "Capture"),
     h(
       "p.sub",
-      "Paste a message, or pick a photo or PDF of a letter. OpenBaya fills in an event for you to check. It's read on this phone; nothing is saved until you tap Add. ",
+      "Paste a message, or pick a photo or PDF of a letter. OpenBaya fills in an event for you to check. It's read on this phone; nothing is saved until you tap Add. The original is then kept with the event, on your family's hub. ",
       h("a", { href: "/privacy.html" }, "What's read, and where"),
     ),
     file,
@@ -4655,6 +4824,11 @@ function openEventSheet(existing, draft) {
     id: "etitle",
   });
   const date = h("input", { type: "date", value: startDate, required: true, id: "edate" });
+  const critical = h("input", {
+    type: "checkbox",
+    id: "ecritical",
+    checked: existing?.meta?.critical === true,
+  });
   const allDay = h("input", {
     type: "checkbox",
     checked: existing?.all_day || draft?.all_day || false,
@@ -4887,6 +5061,12 @@ function openEventSheet(existing, draft) {
       else delete meta.born;
       body.meta = Object.keys(meta).length ? meta : null;
     }
+    if (critical.checked || existing?.meta?.critical) {
+      const meta = { ...(existing?.meta ?? {}), ...(body.meta ?? {}) };
+      if (critical.checked) meta.critical = true;
+      else delete meta.critical;
+      body.meta = Object.keys(meta).length ? meta : null;
+    }
     if (!isEdit && repeat.value !== "none") {
       body.repeat = repeat.value;
       if (repeatUntil.value) body.repeat_until = repeatUntil.value;
@@ -4898,6 +5078,11 @@ function openEventSheet(existing, draft) {
       if (isEdit) await api("PATCH", `events/${existing.id}`, body);
       else {
         const made = await api("POST", "events", body);
+        if (draft?.source_text || draft?.source_image)
+          await api("PUT", `events/${made.id}/source`, {
+            text: draft.source_text || undefined,
+            image: draft.source_image || undefined,
+          }).catch(() => toast("Added, but the original couldn't be kept"));
         for (const p of prep?.chosen() || [])
           await api("POST", "chores", { ...p, list: "carpark", event_id: made.id });
       }
@@ -4936,6 +5121,12 @@ function openEventSheet(existing, draft) {
       isEdit ? null : untilBox,
       h("label", "Remind me"),
       remindBox,
+      h(
+        "label.check.critical",
+        { for: "ecritical" },
+        critical,
+        " ‼️ Critical: keep alerting until someone taps Got it",
+      ),
       h("label", "Who's it for (tap more than one if it's for several)"),
       who,
       h("label", { for: "eloc" }, "Where"),
@@ -4944,11 +5135,10 @@ function openEventSheet(existing, draft) {
       kind,
       bornBox,
       prep?.box,
-      draft?.source_text
-        ? h("details.source", h("summary", "Original message"), h("p", draft.source_text))
-        : null,
+      draft ? sourceView(draft.source_text, draft.source_image) : null,
       isEdit ? prepSection(existing, startDate) : null,
       isEdit && existing.kind === "birthday" ? owedGifts(existing.title) : null,
+      isEdit && existing.editable ? sourceSection(existing) : null,
       scopeBox,
       err,
       h(
@@ -5036,6 +5226,7 @@ function openChoreSheet() {
     id: "ctitle",
   });
   const who = personChips(null, { allowNone: true });
+  const critical = h("input", { type: "checkbox" });
   const repeats = [
     ["", "Just once"],
     ["FREQ=DAILY", "Every day"],
@@ -5093,6 +5284,7 @@ function openChoreSheet() {
               assignee_id: who.value() || undefined,
               recurrence,
               due_on: !r && due.value ? due.value : undefined,
+              critical: critical.checked || undefined,
             });
             closeSheet();
             toast("Chore added");
@@ -5111,6 +5303,11 @@ function openChoreSheet() {
       repeat,
       dayRow,
       dueRow,
+      h(
+        "label.check.critical",
+        critical,
+        " ‼️ Critical: alert them until it's done (on its due day, or now)",
+      ),
       err,
       h(
         "div.row",

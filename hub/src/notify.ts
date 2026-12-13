@@ -13,6 +13,10 @@ export interface Notice {
   url?: string;
   /** Same tag replaces an earlier notification instead of stacking. */
   tag?: string;
+  /** Stays on screen and buzzes; tapping it (or Got it) posts to ack. */
+  critical?: boolean;
+  /** Path that acknowledges a critical notice, e.g. /api/v0/alerts/ack?id=…&key=… */
+  ack?: string;
 }
 
 export interface DeliveryReport {
@@ -95,9 +99,9 @@ export async function sendTest(ctx: Ctx): Promise<Response> {
   return json(report);
 }
 
-type Row = PushTarget & { id: string };
+export type Row = PushTarget & { id: string };
 
-async function deliver(env: Env, rows: Row[], notice: Notice): Promise<DeliveryReport> {
+export async function deliver(env: Env, rows: Row[], notice: Notice): Promise<DeliveryReport> {
   const report: DeliveryReport = { sent: 0, failed: 0, removed: 0 };
   const vapid = vapidFrom(env);
   if (!vapid || rows.length === 0) return report;

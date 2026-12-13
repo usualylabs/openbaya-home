@@ -1,3 +1,4 @@
+import { kindColumn, kindExt } from "./kinds";
 // Repeating native events. Each repeat is its own event row linked to an event_series, so
 // everything that reads events (agenda, TV, Alexa, reminders) works unchanged, and skipping
 // one week or a run of holiday weeks is just deleting those rows. A cron tops series up so
@@ -146,8 +147,8 @@ export function repeatRows(
     return db
       .prepare(
         `INSERT INTO event (id, household_id, source_id, owner_id, title, location, starts_at, ends_at, all_day,
-                            kind, notes, dedupe_key, updated_at, series_id, remind, meta, also_for)
-         VALUES (?, ?, NULL, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+                            kind, kind_ext, notes, dedupe_key, updated_at, series_id, remind, meta, also_for)
+         VALUES (?, ?, NULL, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
       )
       .bind(
         crypto.randomUUID(),
@@ -158,7 +159,8 @@ export function repeatRows(
         starts_at,
         ends_at,
         t.all_day ? 1 : 0,
-        t.kind,
+        kindColumn(t.kind),
+        kindExt(t.kind),
         t.notes,
         dedupe(t.title, starts_at),
         now,

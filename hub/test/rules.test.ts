@@ -89,6 +89,8 @@ describe("rules API", () => {
             school: 3,
             appointment: 1,
             renewal: 60,
+            club: 1,
+            vacation: 14,
             social: 3,
             observance: 7,
             bin: 0,

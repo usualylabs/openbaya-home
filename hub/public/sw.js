@@ -1,5 +1,5 @@
 // App shell cache so the app opens instantly and offline. API calls always go to the network.
-const CACHE = "openbaya-shell-v48";
+const CACHE = "openbaya-shell-v49";
 // PDF and photo readers (~7 MB): cached on first use, kept across app updates.
 const READERS = "openbaya-readers-v1";
 const SHELL = [
@@ -120,19 +120,38 @@ self.addEventListener("push", (event) => {
       tag: data.tag,
       icon: "/icon-192.png",
       badge: "/icon-192.png",
-      data: { url: data.url || "/" },
+      data: { url: data.url || "/", ack: data.ack },
+      // Critical: stays until tapped, buzzes again on every repeat, with a Got it button.
+      ...(data.critical
+        ? {
+            requireInteraction: true,
+            renotify: Boolean(data.tag),
+            vibrate: [600, 200, 600, 200, 600],
+            actions: [{ action: "ack", title: "Got it" }],
+          }
+        : {}),
     }),
   );
 });
 
 self.addEventListener("notificationclick", (event) => {
   event.notification.close();
+  // Tapping a critical notification, or its Got it, stops the repeats for everyone.
+  const ack = event.notification.data?.ack;
+  const acked = ack ? fetch(ack, { method: "POST" }).catch(() => {}) : Promise.resolve();
+  if (event.action === "ack") {
+    event.waitUntil(acked);
+    return;
+  }
   const target = new URL(event.notification.data?.url || "/", location.origin).href;
   event.waitUntil(
-    self.clients.matchAll({ type: "window", includeUncontrolled: true }).then((list) => {
-      const open = list.find((c) => new URL(c.url).origin === location.origin);
-      if (open) return open.navigate(target).then((c) => (c || open).focus());
-      return self.clients.openWindow(target);
-    }),
+    self.clients
+      .matchAll({ type: "window", includeUncontrolled: true })
+      .then((list) => {
+        const open = list.find((c) => new URL(c.url).origin === location.origin);
+        if (open) return open.navigate(target).then((c) => (c || open).focus());
+        return self.clients.openWindow(target);
+      })
+      .then((r) => acked.then(() => r)),
   );
 });
