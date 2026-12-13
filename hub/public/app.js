@@ -1142,7 +1142,7 @@ function lookaheadItem(rule, save) {
   const LIMITS = { days: 90, hours: 72, minutes: 1440 };
   /** "6, 5,1" → [6, 5, 1]; null when something isn't a whole number in range. */
   const parse = (text, max) => {
-    const parts = text.split(/[,\s]+/).filter(Boolean);
+    const parts = text.split(/[,.;\s]+/).filter(Boolean);
     const nums = parts.map(Number);
     if (parts.length > 6 || nums.some((n) => !Number.isInteger(n) || n < 0 || n > max)) return null;
     return [...new Set(nums)].sort((a, b) => b - a);
@@ -1168,7 +1168,7 @@ function lookaheadItem(rule, save) {
     for (const unit of Object.keys(LIMITS))
       boxes[unit] = h("input", {
         type: "text",
-        inputmode: "numeric",
+        inputmode: "decimal",
         value: n[unit].join(", "),
         placeholder: "–",
         "aria-label": `${label}: ${unit} before, commas between`,
@@ -1215,7 +1215,7 @@ function lookaheadItem(rule, save) {
         h("summary", "How far ahead things show in Coming up"),
         h(
           "p.sub",
-          "Type one or more numbers with commas, like 6, 5, 1. You get a notification at each one, and it shows in Coming up from the earliest. Empty means only when it has prep still to do.",
+          "Type one or more numbers, like 6, 5, 1 (a dot or space between them works too). You get a notification at each one, and it shows in Coming up from the earliest. Empty means only when it has prep still to do.",
         ),
         h(
           "div.lead-table",
