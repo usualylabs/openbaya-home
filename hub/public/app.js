@@ -3453,12 +3453,87 @@ async function sourceSnapshot(f) {
   return null;
 }
 
-/** The people (by id) with no paired phone that has notifications on. */
+/** The people (by id) with no phone that has notifications and critical alerts on. */
 function unreachable(ids) {
   const devices = state.household.devices || [];
   return ids.filter(
-    (id) => !devices.some((d) => d.person_id === id && d.kind === "phone" && d.notifications),
+    (id) =>
+      !devices.some(
+        (d) =>
+          d.person_id === id &&
+          d.kind === "phone" &&
+          d.notifications &&
+          d.critical_alerts !== false,
+      ),
   );
+}
+
+/**
+ * In a person's sheet: every phone and browser in the family, ticked if it's theirs, with
+ * whether its notifications are on and whether it rings for critical alerts.
+ */
+function personDevices(person) {
+  const people = peopleById();
+  const rows = (state.household.devices || [])
+    .filter((d) => d.kind === "phone")
+    .map((d) => {
+      const mine = h("input", { type: "checkbox", checked: d.person_id === person.id });
+      const critical = h("input", { type: "checkbox", checked: d.critical_alerts !== false });
+      const owner = people.get(d.person_id)?.display_name;
+      const sync = () => (critical.disabled = !mine.checked);
+      mine.addEventListener("change", sync);
+      sync();
+      return {
+        d,
+        mine,
+        critical,
+        el: h(
+          "li.device-pick",
+          h(
+            "label.check",
+            mine,
+            ` 📱 ${d.name}${d.id === state.me.device_id ? " (this one)" : ""}`,
+            h(
+              "small",
+              [
+                d.person_id && d.person_id !== person.id ? `now ${owner}'s` : null,
+                d.notifications ? "🔔 notifications on" : "🔕 notifications off",
+              ]
+                .filter(Boolean)
+                .join(" · "),
+            ),
+          ),
+          h("label.check.critical.sub-check", critical, " ‼️ Rings for critical alerts"),
+        ),
+      };
+    });
+  const box = h(
+    "div.person-devices",
+    h("h2", `${person.display_name}'s phones`),
+    h(
+      "p.sub",
+      "Tick the phones that are theirs. Their reminders and critical alerts go to these. A phone with notifications off can only turn them on from itself: Family → This device.",
+    ),
+    rows.length
+      ? h(
+          "ul.plain",
+          rows.map((r) => r.el),
+        )
+      : h("p.empty", "No phones are paired yet. Add one from Family → Add a device."),
+  );
+  return {
+    box,
+    async save() {
+      for (const { d, mine, critical } of rows) {
+        const body = {};
+        const was = d.person_id === person.id;
+        if (mine.checked !== was) body.person_id = mine.checked ? person.id : null;
+        if (mine.checked && critical.checked !== (d.critical_alerts !== false))
+          body.critical_alerts = critical.checked;
+        if (Object.keys(body).length) await api("PATCH", `devices/${d.id}`, body);
+      }
+    },
+  };
 }
 
 /**
@@ -3477,7 +3552,7 @@ function criticalNote(box, whoIds) {
     note.textContent = !ids.length
       ? "It will alert the adults' phones."
       : missing.length
-        ? `⚠️ ${names(missing).join(" and ")} ${missing.length > 1 ? "have" : "has"} no phone with notifications on, so the adults will be alerted instead. Pair their phone and turn notifications on in Family.`
+        ? `⚠️ ${names(missing).join(" and ")} ${missing.length > 1 ? "have" : "has"} no phone set up for critical alerts, so the adults will be alerted instead. In Family, tap their name and tick their phone.`
         : `It will alert ${names(ids).join(" and ")}'s phone.`;
   };
   box.addEventListener("change", update);
@@ -5410,6 +5485,7 @@ function openPersonSheet(person = null) {
   }
   pick(colour);
   const err = h("p.error");
+  const devices = editing ? personDevices(person) : null;
   openSheet(
     h(
       "form",
@@ -5422,8 +5498,10 @@ function openPersonSheet(person = null) {
             colour,
           };
           try {
-            if (editing) await api("PATCH", `people/${person.id}`, body);
-            else await api("POST", "people", body);
+            if (editing) {
+              await api("PATCH", `people/${person.id}`, body);
+              await devices.save();
+            } else await api("POST", "people", body);
             closeSheet();
             refresh();
           } catch (e) {
@@ -5438,6 +5516,7 @@ function openPersonSheet(person = null) {
       h("label", "Colour ", preview),
       h("div.swatches", ...swatches, custom),
       h("p.sub", "Their events show in this colour on the phones and the TV."),
+      devices?.box,
       err,
       h(
         "div.row",

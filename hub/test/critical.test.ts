@@ -137,6 +137,39 @@ describe("critical alerts", () => {
     expect(await sendDueCritical(env, T0 + 30_000)).toBe(0);
   });
 
+  it("skips a phone whose critical alerts are off, and lets a person be given a phone", async () => {
+    const home = await setUpHome();
+    const env = await vapidEnv();
+    await subscribe(env, home);
+    const hh = (await call("GET", "/api/v0/household", { token: home.token })).body as {
+      devices: { id: string; person_id: string; critical_alerts: boolean }[];
+    };
+    const phone = hh.devices.find((d) => d.person_id === home.me)!;
+    expect(phone.critical_alerts).toBe(true);
+    // Hand the phone to the kid and back again.
+    const moved = await call("PATCH", `/api/v0/devices/${phone.id}`, {
+      token: home.token,
+      body: { person_id: home.kid },
+    });
+    expect((moved.body as { person_id: string }).person_id).toBe(home.kid);
+    await call("PATCH", `/api/v0/devices/${phone.id}`, {
+      token: home.token,
+      body: { person_id: home.me, critical_alerts: false },
+    });
+    expect(
+      (
+        await call("PATCH", `/api/v0/devices/${phone.id}`, {
+          token: home.token,
+          body: { critical_alerts: "no" },
+        })
+      ).status,
+    ).toBe(400);
+    await criticalEvent(home);
+    mockPushService();
+    await runRules(env, T0);
+    expect(await sendDueCritical(env, T0)).toBe(0); // its only phone doesn't ring for these
+  });
+
   it("checks the family's settings", async () => {
     const home = await setUpHome();
     const set = (body: Record<string, unknown>) =>

@@ -119,6 +119,7 @@ In the demo hub (`npm run dev` in `hub`, port 8800, with a demo family and **inv
 - [ ] **Recover a lost primary phone** with the setup key; 5 wrong keys lock recovery for an hour; a right key resets the count.
 - [ ] Pair a TV with its code; the TV can read and can't change anything.
 - [ ] Rename the family.
+- [ ] **A person's phones**: in Family, tap a person, tick any paired phone to make it theirs (it moves from whoever had it), untick to make it shared. Each shows whether its notifications are on. **‼️ Rings for critical alerts** per phone: off means that phone gets normal notifications but not critical ones; a person with no phone ringing for them is covered by the adults.
 - [ ] **(I)** A removed device gets "not signed in", never another family's data.
 
 ### CAL: calendar core
