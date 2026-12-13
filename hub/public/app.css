@@ -1387,3 +1387,13 @@ body.sheet-open {
   width: 100%;
   height: auto;
 }
+
+/* The small Rename next to the family's name. */
+h1 .rename {
+  font-size: 0.8rem;
+  font-weight: 500;
+  margin-left: 8px;
+  padding: 2px 6px;
+  vertical-align: middle;
+  display: inline;
+}
