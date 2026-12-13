@@ -353,3 +353,35 @@ nav button[aria-current="true"] {
   flex: none;
   background: var(--logo) center / contain no-repeat;
 }
+
+/* Today: done, on now, next. */
+li.is-past {
+  opacity: 0.45;
+}
+li.is-now {
+  background: rgba(79, 209, 165, 0.16);
+  box-shadow: inset 6px 0 0 #4fd1a5;
+  padding-left: 16px;
+}
+li.is-next {
+  background: rgba(255, 106, 43, 0.14);
+  box-shadow: inset 6px 0 0 #ff6a2b;
+  padding-left: 16px;
+}
+.status {
+  display: block;
+  font-size: 20px;
+  letter-spacing: 0.05em;
+  text-transform: uppercase;
+}
+li.is-now .status {
+  color: #4fd1a5;
+}
+li.is-next .status {
+  color: #ff6a2b;
+}
+.dots {
+  display: flex;
+  gap: 6px;
+  flex: none;
+}

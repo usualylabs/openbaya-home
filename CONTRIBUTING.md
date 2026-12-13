@@ -33,6 +33,9 @@ Full setup, including secrets: [docs/INSTALL.md](docs/INSTALL.md).
 6. If you change `hub/src/capture`, run `npm run build:capture` in `hub/` and commit
    `hub/public/vendor/capture.js` (CI checks it's up to date).
 7. Run `npx prettier --check .` and `npx tsc --noEmit` in `hub/` before pushing.
+8. Follow [docs/TESTING.md](docs/TESTING.md): name the areas you touched, retest what its
+   heatmap says, and end the pull request with its impact brief. A new feature adds its
+   checks to that file in the same pull request.
 
 ## Adding a device or a calendar source
 

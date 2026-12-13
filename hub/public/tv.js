@@ -99,10 +99,12 @@
   // ---- Pairing (#23): code on the TV, confirmed on a phone ----
   var pairTimer = null;
 
+  var colours = {};
   function keepPeople(list) {
     people = {};
     (list || []).forEach(function (p) {
       people[p.id] = p.display_name;
+      colours[p.id] = p.colour;
     });
   }
 
@@ -153,15 +155,46 @@
   }
 
   // ---- Views ----
+  // Today's timed events: done, on now, or the next to start.
+  var statuses = {};
+  function markStatuses(events) {
+    statuses = {};
+    var now = Date.now();
+    var next = Infinity;
+    events.forEach(function (e) {
+      if (e.all_day) return;
+      var s = Date.parse(e.starts_at);
+      var end = e.ends_at ? Date.parse(e.ends_at) : s + 3600e3;
+      if (end <= now) statuses[e.id + e.starts_at] = "past";
+      else if (s <= now) statuses[e.id + e.starts_at] = "now";
+      else if (s < next) next = s;
+    });
+    events.forEach(function (e) {
+      if (!e.all_day && Date.parse(e.starts_at) === next) statuses[e.id + e.starts_at] = "next";
+    });
+  }
+  function dotsFor(e) {
+    var ids = e.for_ids && e.for_ids.length ? e.for_ids : e.owner ? [e.owner.id] : [];
+    var out = ids
+      .map(function (id) {
+        var c = colours[id] || (e.owner && e.owner.id === id ? e.owner.colour : "");
+        return c ? '<span class="dot" style="background:' + esc(c) + '"></span>' : "";
+      })
+      .join("");
+    return out || '<span class="dot"></span>';
+  }
   function eventRow(e) {
-    var colour = e.owner ? e.owner.colour : "#556";
+    var st = statuses[e.id + e.starts_at];
     return (
-      '<li><span class="time">' +
+      "<li" +
+      (st ? ' class="is-' + st + '"' : "") +
+      '><span class="time">' +
+      (st ? '<b class="status">' + { past: "Done", now: "Now", next: "Next" }[st] + "</b>" : "") +
       (e.all_day ? "All day" : esc(timeOf(e.starts_at))) +
       "</span>" +
-      '<span class="dot" style="background:' +
-      esc(colour) +
-      '"></span>' +
+      '<span class="dots">' +
+      dotsFor(e) +
+      "</span>" +
       '<span class="what">' +
       esc(named(e)) +
       details(e) +
@@ -223,6 +256,8 @@
         return e.kind !== "bin";
       });
       var when = kind === "morning" ? "today" : "tomorrow";
+      if (kind === "morning") markStatuses(events);
+      else statuses = {};
       return (
         '<div class="col wide">' +
         list(

@@ -223,20 +223,58 @@ function forNames(e) {
   return names.length > 1 ? `${names.slice(0, -1).join(", ")} & ${names.at(-1)}` : names[0];
 }
 
-function eventItem(e) {
+/** The people an event is for, as ids. */
+const forIds = (e) => (e.for_ids?.length ? e.for_ids : e.owner ? [e.owner.id] : []);
+
+/** A coloured dot for each person an event is for. */
+function whoDots(e) {
+  const people = peopleById();
+  const dots = forIds(e)
+    .map((id) => people.get(id))
+    .filter(Boolean)
+    .map((p) => h("span.dot", { style: { background: p.colour }, title: p.display_name }));
+  return dots.length ? h("span.dots", { "aria-hidden": "true" }, dots) : null;
+}
+
+const eventKey = (e) => `${e.id}@${e.starts_at}`;
+const endOf = (e) => (e.ends_at ? Date.parse(e.ends_at) : Date.parse(e.starts_at) + 3600e3);
+
+/**
+ * Today's timed events: "past" once over, "now" while on, "next" for the first still to start
+ * (several when they start together). All-day events have none.
+ */
+function eventStatuses(events, now = Date.now()) {
+  const out = new Map();
+  const timed = events.filter((e) => !e.all_day);
+  for (const e of timed) {
+    if (endOf(e) <= now) out.set(eventKey(e), "past");
+    else if (Date.parse(e.starts_at) <= now) out.set(eventKey(e), "now");
+  }
+  const later = timed.filter((e) => Date.parse(e.starts_at) > now);
+  const first = Math.min(...later.map((e) => Date.parse(e.starts_at)));
+  for (const e of later) if (Date.parse(e.starts_at) === first) out.set(eventKey(e), "next");
+  return out;
+}
+const STATUS_LABEL = { past: "Done", now: "Now", next: "Next" };
+
+function eventItem(e, status = null) {
   const colour = e.owner?.colour || "var(--muted)";
   const time = e.all_day ? "All day" : clock(e.starts_at);
   const meta = [forNames(e), e.location, e.source !== "native" ? sourceLabel(e.source) : null]
     .filter(Boolean)
     .join(" · ");
   return h(
-    "li.item",
+    `li.item${status ? `.is-${status}` : ""}`,
     e.editable
-      ? tappable(() => openEventSheet(e), `${time}, ${named(e)}${meta ? `, ${meta}` : ""}. Edit`)
+      ? tappable(
+          () => openEventSheet(e),
+          `${status ? `${STATUS_LABEL[status]}: ` : ""}${time}, ${named(e)}${meta ? `, ${meta}` : ""}. Edit`,
+        )
       : null,
     h("span.bar", { style: { background: colour } }),
-    h("span.time", time),
+    h("span.time", time, status ? h("span.status", STATUS_LABEL[status]) : null),
     h("div.main", h("div.title", named(e)), meta ? h("div.meta", meta) : null),
+    whoDots(e),
   );
 }
 
@@ -698,6 +736,7 @@ async function renderToday() {
         ? "Good afternoon"
         : "Good evening";
   const me = peopleById().get(state.me.person_id);
+  const status = eventStatuses(day.events, now);
 
   render(
     h("h1", `${greeting}${me ? `, ${me.display_name}` : ""}`),
@@ -717,7 +756,10 @@ async function renderToday() {
         h("h2", "Calendar"),
         kindFilter(),
         shown(day.events).length
-          ? h("ul.list", shown(day.events).map(eventItem))
+          ? h(
+              "ul.list",
+              shown(day.events).map((e) => eventItem(e, status.get(eventKey(e)))),
+            )
           : h("p.empty", "Nothing in the calendar today."),
       ),
       card(mealsSection(day.meals)),
@@ -741,6 +783,7 @@ function card(...nodes) {
 
 /** One card per person: what they're doing now, then their events and chores today. */
 function personCards(day, now) {
+  const status = eventStatuses(day.events, now);
   return h(
     "div.person-cards",
     state.household.people.map((p) => {
@@ -755,7 +798,7 @@ function personCards(day, now) {
       const rows = [
         ...events.map((e) =>
           h(
-            "li",
+            `li${status.get(eventKey(e)) ? `.is-${status.get(eventKey(e))}` : ""}`,
             { onclick: () => e.editable && openEventSheet(e) },
             h("span.time", e.all_day ? "All day" : clock(e.starts_at)),
             h(
@@ -797,6 +840,7 @@ async function renderWeek() {
     { role: "group", "aria-label": "Week or month" },
     ...[
       ["week", "Week"],
+      ["times", "Times"],
       ["month", "Month"],
     ].map(([v, l]) =>
       h(
@@ -814,6 +858,7 @@ async function renderWeek() {
     ),
   );
   if (mode === "month") return renderMonth(toggle);
+  if (mode === "times") return renderWeekTimes(toggle);
   const today = localDate();
   const agenda = await api("GET", `agenda?from=${today}&days=7`);
   render(
@@ -831,6 +876,146 @@ async function renderWeek() {
             : h("p.empty", "Free"),
         ),
       ),
+    ),
+    fab(() => openEventSheet(), "Add an event"),
+  );
+}
+
+let timesOffset = 0;
+const HOUR_PX = 48;
+
+/**
+ * The week as a timetable, like Outlook: a column per day, a row per hour. Events sit at their
+ * times in their person's colour; tap an empty slot to add something then.
+ */
+async function renderWeekTimes(toggle) {
+  const today = localDate();
+  const monday = addDays(today, -((new Date(`${today}T12:00:00Z`).getUTCDay() + 6) % 7));
+  const start = addDays(monday, timesOffset * 7);
+  const agenda = await api("GET", `agenda?from=${start}&days=7`);
+  const timedOf = (d) => shown(d.events).filter((e) => !e.all_day);
+  // Hours shown: 7 am to 9 pm, stretched to fit anything earlier or later.
+  const hourOf = (iso) => Number(clock24(iso).slice(0, 2));
+  let from = 7;
+  let to = 21;
+  for (const d of agenda.days)
+    for (const e of timedOf(d)) {
+      from = Math.min(from, hourOf(e.starts_at));
+      to = Math.max(to, Math.min(24, hourOf(e.starts_at) + 1));
+    }
+  const hours = Array.from({ length: to - from }, (_, i) => from + i);
+  const label = (hr) => `${((hr + 11) % 12) + 1} ${hr < 12 ? "am" : "pm"}`;
+  const nowMins = (() => {
+    const t = clock24(new Date().toISOString()).split(":").map(Number);
+    return t[0] * 60 + t[1];
+  })();
+
+  const column = (d) => {
+    const events = timedOf(d).sort((a, b) => Date.parse(a.starts_at) - Date.parse(b.starts_at));
+    // Side by side when they overlap: each takes the first free lane.
+    const lanes = [];
+    const placed = events.map((e) => {
+      let lane = lanes.findIndex((end) => end <= Date.parse(e.starts_at));
+      if (lane < 0) lane = lanes.push(0) - 1;
+      lanes[lane] = endOf(e);
+      return { e, lane };
+    });
+    return h(
+      `div.tt-day${d.date === today ? ".today" : ""}`,
+      {
+        style: { height: `${hours.length * HOUR_PX}px` },
+        onclick: (ev) => {
+          if (ev.target !== ev.currentTarget) return;
+          const y = ev.offsetY;
+          const mins = from * 60 + Math.floor(y / (HOUR_PX / 2)) * 30;
+          const hh = String(Math.floor(mins / 60)).padStart(2, "0");
+          const mm = String(mins % 60).padStart(2, "0");
+          openEventSheet(null, { date: d.date, start_time: `${hh}:${mm}`, slot: true });
+        },
+      },
+      d.date === today && nowMins >= from * 60 && nowMins < to * 60
+        ? h("div.tt-now", { style: { top: `${((nowMins - from * 60) / 60) * HOUR_PX}px` } })
+        : null,
+      placed.map(({ e, lane }) => {
+        const [hh, mm] = clock24(e.starts_at).split(":").map(Number);
+        const top = ((hh - from) * 60 + mm) * (HOUR_PX / 60);
+        const height = Math.max(
+          22,
+          ((endOf(e) - Date.parse(e.starts_at)) / 60000) * (HOUR_PX / 60) - 2,
+        );
+        const width = 100 / lanes.length;
+        return h(
+          "button.tt-event",
+          {
+            type: "button",
+            style: {
+              top: `${top}px`,
+              height: `${height}px`,
+              left: `${lane * width}%`,
+              width: `calc(${width}% - 2px)`,
+              borderLeftColor: e.owner?.colour || "var(--muted)",
+            },
+            onclick: () => e.editable && openEventSheet(e),
+          },
+          h("b", named(e)),
+          h("small", [clock(e.starts_at), e.location].filter(Boolean).join(" · ")),
+        );
+      }),
+    );
+  };
+
+  const shortDate = (date) =>
+    new Intl.DateTimeFormat("en-GB", { weekday: "short", day: "numeric", timeZone: "UTC" }).format(
+      new Date(`${date}T12:00:00Z`),
+    );
+  const move = (n) => {
+    timesOffset = n === 0 ? 0 : timesOffset + n;
+    refresh();
+  };
+  render(
+    h(
+      "div.month-head",
+      h("h1", timesOffset ? `Week of ${dayLabel(start, "short")}` : "This week"),
+      toggle,
+    ),
+    h(
+      "div.month-nav",
+      h("button", { type: "button", "aria-label": "Previous week", onclick: () => move(-1) }, "‹"),
+      timesOffset ? h("button", { type: "button", onclick: () => move(0) }, "This week") : null,
+      h("button", { type: "button", "aria-label": "Next week", onclick: () => move(1) }, "›"),
+    ),
+    kindFilter(),
+    h(
+      "div.timetable",
+      { style: { "--days": 7 } },
+      h("div.tt-corner"),
+      agenda.days.map((d) =>
+        h(`div.tt-head${d.date === today ? ".today" : ""}`, shortDate(d.date)),
+      ),
+      h("div.tt-corner.tt-allday-label", "All day"),
+      agenda.days.map((d) =>
+        h(
+          "div.tt-allday",
+          shown(d.events)
+            .filter((e) => e.all_day)
+            .map((e) =>
+              h(
+                "button.tt-pill",
+                {
+                  type: "button",
+                  style: { borderLeftColor: e.owner?.colour || "var(--muted)" },
+                  onclick: () => e.editable && openEventSheet(e),
+                },
+                named(e),
+              ),
+            ),
+        ),
+      ),
+      h(
+        "div.tt-hours",
+        hours.map((hr) => h("div.tt-hour", { style: { height: `${HOUR_PX}px` } }, label(hr))),
+      ),
+      agenda.days.map(column),
     ),
     fab(() => openEventSheet(), "Add an event"),
   );
@@ -1060,6 +1245,8 @@ function comingUpSection(items) {
               "div.meta",
               [
                 i.days === 1 ? "tomorrow" : `in ${i.days} days`,
+                !i.event.all_day && clock(i.event.starts_at),
+                i.event.location && `📍 ${i.event.location}`,
                 i.prep.total ? `${i.prep.done} of ${i.prep.total} ready` : null,
                 i.event.notes,
               ]
@@ -1067,6 +1254,7 @@ function comingUpSection(items) {
                 .join(" · "),
             ),
           ),
+          whoDots(i.event),
         ),
       ),
     ),
@@ -4535,8 +4723,8 @@ function openEventSheet(existing, draft) {
       : "");
   date.addEventListener("change", showWeekday);
   showWeekday();
-  const prep = draft ? draftPrep(draft, date) : null;
-  if (draft) {
+  const prep = draft && !draft.slot ? draftPrep(draft, date) : null;
+  if (draft && !draft.slot) {
     if (!draft.title) title.classList.add("blank");
     if (!draft.date) date.classList.add("blank");
     if (!draft.all_day && !draft.start_time) start.classList.add("blank");
@@ -4727,8 +4915,8 @@ function openEventSheet(existing, draft) {
     h(
       "form",
       { onsubmit: save },
-      h("h1", isEdit ? "Edit event" : draft ? "Check and add" : "New event"),
-      draft
+      h("h1", isEdit ? "Edit event" : draft && !draft.slot ? "Check and add" : "New event"),
+      draft && !draft.slot
         ? h("p.sub", "Read from your message. Check anything highlighted.")
         : isEdit
           ? null
