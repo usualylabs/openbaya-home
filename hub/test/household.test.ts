@@ -225,3 +225,29 @@ describe("clear family data", () => {
     expect(n!.people).toBeGreaterThan(0);
   });
 });
+
+describe("recover the primary phone", () => {
+  const device = { kind: "phone", platform: "ios", name: "New phone" };
+
+  it("with the setup key, makes this phone primary and drops the lost one", async () => {
+    const home = await setUpHome();
+    const res = await call("POST", "/api/v0/recover", { body: { setup_key: SETUP_KEY, device } });
+    expect(res.status).toBe(200);
+    expect((await call("GET", "/api/v0/household", { token: home.token })).status).toBe(401);
+    const view = await call("GET", "/api/v0/household", { token: res.body.token });
+    expect(view.body.me.primary ?? view.body.devices[0].is_primary).toBeTruthy();
+    expect(view.body.devices).toHaveLength(1);
+  });
+
+  it("locks after five wrong keys", async () => {
+    await setUpHome();
+    for (let i = 0; i < 5; i++) {
+      const bad = await call("POST", "/api/v0/recover", { body: { setup_key: "nope", device } });
+      expect(bad.status).toBe(403);
+    }
+    const locked = await call("POST", "/api/v0/recover", {
+      body: { setup_key: SETUP_KEY, device },
+    });
+    expect(locked.status).toBe(429);
+  });
+});

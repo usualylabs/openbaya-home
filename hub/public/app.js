@@ -393,6 +393,12 @@ function joinForm() {
     required: true,
     id: "code",
   });
+  // A scanned QR code opens #join=123456 and fills the code in.
+  const fromLink = /^#join=(\d{6})$/.exec(location.hash);
+  if (fromLink) {
+    code.value = fromLink[1];
+    history.replaceState(null, "", location.pathname);
+  }
   const name = h("input", {
     value: defaultDeviceName(),
     maxlength: 60,
@@ -429,6 +435,55 @@ function joinForm() {
     name,
     err,
     h("button.primary", { type: "submit" }, "Join"),
+    h(
+      "button.link",
+      { type: "button", onclick: () => form.replaceWith(recoverForm()) },
+      "Lost the primary phone?",
+    ),
+  );
+  return form;
+}
+
+/** The primary phone was lost: the setup key makes this phone the primary one. */
+function recoverForm() {
+  const key = h("input", { type: "password", autocomplete: "off", required: true, id: "rkey" });
+  const name = h("input", {
+    value: defaultDeviceName(),
+    maxlength: 60,
+    required: true,
+    id: "rname",
+  });
+  const err = h("p.error");
+  const form = h(
+    "form",
+    {
+      onsubmit: async (ev) => {
+        ev.preventDefault();
+        err.textContent = "";
+        try {
+          const res = await api("POST", "recover", {
+            setup_key: key.value,
+            device: { kind: "phone", platform: platform(), name: name.value },
+          });
+          localStorage.setItem(TOKEN_KEY, res.token);
+          boot();
+        } catch (e) {
+          err.textContent = e.message;
+        }
+      },
+    },
+    h("h2", "Lost the primary phone?"),
+    h(
+      "p",
+      "Enter the setup key you used when you first set up the family. This phone becomes the primary phone and the lost one is removed. Everything else stays.",
+    ),
+    h("label", { for: "rkey" }, "Setup key"),
+    key,
+    h("label", { for: "rname" }, "Name this phone"),
+    name,
+    err,
+    h("button.primary", { type: "submit" }, "Make this the primary phone"),
+    h("button.link", { type: "button", onclick: () => form.replaceWith(joinForm()) }, "Back"),
   );
   return form;
 }
@@ -2416,7 +2471,30 @@ async function renderFamily() {
   const hh = state.household;
   const people = peopleById();
   render(
-    h("h1", hh.name),
+    h(
+      "h1",
+      hh.name,
+      " ",
+      h(
+        "button.link",
+        {
+          type: "button",
+          "aria-label": "Rename the family",
+          onclick: async () => {
+            const name = prompt("The family's name", hh.name);
+            if (name === null || !name.trim() || name.trim() === hh.name) return;
+            try {
+              await api("PATCH", "household", { name: name.trim() });
+              toast("Renamed.");
+              refresh();
+            } catch (e) {
+              toast(e.message);
+            }
+          },
+        },
+        "Rename",
+      ),
+    ),
     h("p.sub", `Times shown in ${hh.timezone}`),
     h(
       "div.segmented",
@@ -4785,6 +4863,26 @@ function openDeviceSheet(d) {
     err,
   );
 }
+/** A QR code for a link, drawn by the vendored qrcode-generator (MIT) once it has loaded. */
+function qrBox(link) {
+  const box = h("div.qr", { role: "img", "aria-label": "QR code to join" });
+  const draw = () => {
+    const qr = window.qrcode(0, "M");
+    qr.addData(link);
+    qr.make();
+    box.innerHTML = qr.createSvgTag({ cellSize: 6, margin: 3, scalable: true });
+  };
+  if (window.qrcode) draw();
+  else {
+    const s = document.createElement("script");
+    s.src = "/vendor/qr/qrcode.js";
+    s.onload = draw;
+    s.onerror = () => box.remove();
+    document.head.append(s);
+  }
+  return box;
+}
+
 async function openPairSheet() {
   openSheet(h("h1", "Add a device"), h("p.loading", "Getting a code…"));
   try {
@@ -4801,7 +4899,9 @@ async function openPairSheet() {
     tick();
     openSheet(
       h("h1", "Add a device"),
-      h("p", `On the new phone or TV, open ${location.host} and choose Join. Enter this code:`),
+      h("p", "On the new phone, scan this with the camera:"),
+      qrBox(`${location.origin}/#join=${code}`),
+      h("p", `Or open ${location.host} on the new phone or TV and enter this code:`),
       h("div.code", code),
       left,
       h(
