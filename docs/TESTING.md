@@ -196,6 +196,7 @@ In the demo hub (`npm run dev` in `hub`, port 8800, with a demo family and **inv
 - [ ] Themes, light and dark; small phone (375 px), tablet and desktop widths.
 - [ ] Offline: shows the last data with a note; no data is lost.
 - [ ] Refresh (↻) and the service worker pick up a new version.
+- [ ] **Family → Testing** (just above the reset area), each giving a plain ✅ or ❌ line: check the hub; send a test to each phone (refused clearly when its notifications are off); send to each person's phones; start a test critical alert to a person or the adults (it repeats until Got it); test the Echos; TV and speakers show when they last checked in.
 - [ ] Accessibility: buttons have labels, keyboard Enter works on items, contrast is readable.
 
 ### TV: TV screen

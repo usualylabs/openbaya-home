@@ -164,3 +164,55 @@ export async function notifyPerson(
   }
   return deliver(env, results, notice);
 }
+
+/** POST /api/v0/devices/{id}/test: a test notification to one paired device. */
+export async function testDevice(id: string, ctx: Ctx): Promise<Response> {
+  requireVapid(ctx.env);
+  const device = await ctx.env.DB.prepare(
+    "SELECT name FROM device WHERE id = ? AND household_id = ?",
+  )
+    .bind(id, ctx.householdId)
+    .first<{ name: string }>();
+  if (!device) throw new HttpError(404, "not_found");
+  const report = await notifyDevice(ctx.env, id, {
+    title: "OpenBaya test",
+    body: `Notifications are working on ${device.name}.`,
+    url: "/#family",
+    tag: "test",
+  });
+  if (report.sent + report.failed + report.removed === 0)
+    throw new HttpError(409, "not_subscribed", "Notifications are off on that device");
+  return json(report);
+}
+
+/** POST /api/v0/people/{id}/test: a test notification to every phone of one person. */
+export async function testPerson(id: string, ctx: Ctx): Promise<Response> {
+  requireVapid(ctx.env);
+  const person = await ctx.env.DB.prepare(
+    "SELECT display_name FROM person WHERE id = ? AND household_id = ?",
+  )
+    .bind(id, ctx.householdId)
+    .first<{ display_name: string }>();
+  if (!person) throw new HttpError(404, "not_found");
+  const { results } = await ctx.env.DB.prepare(
+    `SELECT s.id, s.endpoint, s.p256dh, s.auth
+       FROM push_subscription s JOIN device d ON d.id = s.device_id
+      WHERE d.household_id = ? AND d.person_id = ?`,
+  )
+    .bind(ctx.householdId, id)
+    .all<Row>();
+  if (!results.length)
+    throw new HttpError(
+      409,
+      "not_subscribed",
+      `${person.display_name} has no phone with notifications on`,
+    );
+  return json(
+    await deliver(ctx.env, results, {
+      title: "OpenBaya test",
+      body: `Hello ${person.display_name}, your reminders will arrive here.`,
+      url: "/#today",
+      tag: "test",
+    }),
+  );
+}

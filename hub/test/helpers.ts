@@ -1,5 +1,6 @@
 import { env } from "cloudflare:test";
 import { handle } from "../src/app";
+import type { Env } from "../src/env";
 
 export const SETUP_KEY = "test-setup-key-0123456789";
 export const CONFIG_KEY = "AAECAwQFBgcICQoLDA0ODxAREhMUFRYXGBkaGxwdHh8"; // 32 bytes, tests only
@@ -9,7 +10,7 @@ export const testEnv = { ...env, SETUP_KEY, CONFIG_KEY };
 export async function call(
   method: string,
   path: string,
-  opts: { token?: string; body?: unknown } = {},
+  opts: { token?: string; body?: unknown; env?: Env } = {},
 ) {
   const headers: Record<string, string> = {};
   if (opts.token) headers.authorization = `Bearer ${opts.token}`;
@@ -20,7 +21,7 @@ export async function call(
       headers,
       body: opts.body === undefined ? undefined : JSON.stringify(opts.body),
     }),
-    testEnv,
+    opts.env ?? testEnv,
   );
   const text = await res.text();
   return { status: res.status, body: text ? JSON.parse(text) : null };

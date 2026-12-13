@@ -24,7 +24,7 @@ import {
 import { getComingUp } from "./comingup";
 import type { Env } from "./env";
 import { createEvent, deleteEvent, updateEvent } from "./events";
-import { ackAlert, getSource, listAlerts, putSource } from "./critical";
+import { ackAlert, getSource, listAlerts, putSource, testCritical } from "./critical";
 import {
   addPerson,
   makePrimary,
@@ -67,7 +67,7 @@ import {
   updateShop,
   updateStock,
 } from "./shopping";
-import { getVapidKey, sendTest, subscribe, unsubscribe } from "./notify";
+import { getVapidKey, sendTest, subscribe, testDevice, testPerson, unsubscribe } from "./notify";
 import { testVoice } from "./voice";
 import { listRules, updateRule } from "./rules";
 import {
@@ -177,6 +177,9 @@ const routes: [string, RegExp, Handler][] = [
   ["POST", /^push\/subscriptions$/, (r, c) => subscribe(r, c)],
   ["DELETE", /^push\/subscriptions$/, (_r, c) => unsubscribe(c)],
   ["POST", /^push\/test$/, (_r, c) => sendTest(c)],
+  ["POST", new RegExp(`^devices/${ID}/test$`), (_r, c, p) => testDevice(p[0]!, c)],
+  ["POST", new RegExp(`^people/${ID}/test$`), (_r, c, p) => testPerson(p[0]!, c)],
+  ["POST", new RegExp("^alerts/test$"), (r, c) => testCritical(r, c)],
   ["POST", /^voice\/test$/, (_r, c) => testVoice(c.env, c.householdId)],
   ["GET", /^rules$/, (_r, c) => listRules(c)],
   ["PATCH", new RegExp(`^rules/${ID}$`), (r, c, p) => updateRule(p[0]!, r, c)],

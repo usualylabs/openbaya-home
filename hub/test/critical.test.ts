@@ -216,3 +216,40 @@ describe("event source and new kinds", () => {
     expect(e.status).toBe(201);
   });
 });
+
+describe("Family → Testing", () => {
+  afterEach(() => vi.restoreAllMocks());
+
+  it("tests one phone, one person and a critical alert", async () => {
+    const home = await setUpHome();
+    const env = await vapidEnv();
+    const hh = (await call("GET", "/api/v0/household", { token: home.token })).body as {
+      devices: { id: string; person_id: string }[];
+    };
+    const phone = hh.devices.find((d) => d.person_id === home.me)!;
+    // Before notifications are on: a plain-English refusal.
+    const off = await call("POST", `/api/v0/devices/${phone.id}/test`, { token: home.token, env });
+    expect(off.status).toBe(409);
+    const kidOff = await call("POST", `/api/v0/people/${home.kid}/test`, {
+      token: home.token,
+      env,
+    });
+    expect(kidOff.status).toBe(409);
+    await subscribe(env, home);
+    const push = mockPushService();
+    const one = await call("POST", `/api/v0/devices/${phone.id}/test`, { token: home.token, env });
+    expect((one.body as { sent: number }).sent).toBe(1);
+    const me = await call("POST", `/api/v0/people/${home.me}/test`, { token: home.token, env });
+    expect((me.body as { sent: number }).sent).toBe(1);
+    const alert = await call("POST", "/api/v0/alerts/test", {
+      token: home.token,
+      env,
+      body: { person_id: home.me },
+    });
+    expect(alert.body).toMatchObject({ started: 1, sent: 1 });
+    expect((alert.body as { to: string[] }).to).toHaveLength(1);
+    expect(push).toHaveBeenCalledTimes(3);
+    // It repeats like a real one, until Got it.
+    expect(await sendDueCritical(env, Date.now() + 31_000)).toBe(1);
+  });
+});
