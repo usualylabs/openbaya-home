@@ -1,5 +1,5 @@
 // Per-event reminders ("notify before"), chosen on each event. Codes:
-//   start, 15m, 30m, 1h, 2h, 1d, 1w   before the start (all-day events count from 9 am)
+//   start, 15m, 30m, 1h, 2h, 4h, 1d, 1w  before the start (all-day events count from 9 am)
 //   eve       7 pm the evening before
 //   morning   8 am on the day
 import type { Env } from "./env";
@@ -15,6 +15,7 @@ export const REMIND_CODES = [
   "30m",
   "1h",
   "2h",
+  "4h",
   "1d",
   "1w",
   "eve",
@@ -27,6 +28,7 @@ const MINUTES: Record<string, number> = {
   "30m": 30,
   "1h": 60,
   "2h": 120,
+  "4h": 240,
   "1d": 1440,
   "1w": 10080,
 };
@@ -80,6 +82,7 @@ function lead(code: string): string {
       "30m": "in 30 min",
       "1h": "in 1 hour",
       "2h": "in 2 hours",
+      "4h": "in 4 hours",
       "1d": "tomorrow",
       "1w": "in a week",
       eve: "tomorrow",
