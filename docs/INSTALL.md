@@ -2,7 +2,7 @@
 
 About 15 minutes for the hub and the first phone, plus 10 for a TV and 15 for Alexa. Nothing
 here costs money. You need a computer only for this part; afterwards everything happens on
-phones. A friendlier version with pictures: https://vivekmanivel.github.io/openbaya/install.html
+phones. A friendlier version with pictures: https://usualylabs.github.io/openbaya/install.html
 
 ## 0. Accounts you need
 
@@ -19,7 +19,7 @@ Mac: `brew install node`) and [Git](https://git-scm.com).
 ## 1. The hub (5 minutes)
 
 ```sh
-git clone https://github.com/vivekmanivel/openbaya-home.git openbaya
+git clone https://github.com/usualylabs/openbaya-home.git openbaya
 cd openbaya
 npm install
 npm run setup

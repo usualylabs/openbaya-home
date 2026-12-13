@@ -31,7 +31,7 @@ Apple or Google.
 | Voice Monkey            | Only if you set it up    | The text of each notification spoken aloud (at most your daily limit). A small third-party service: read its terms before turning it on. |
 
 Nothing else: no analytics, no ads, no tracking, no AI services. The website
-(vivekmanivel.github.io) is hosted by GitHub Pages and sets no cookies.
+(usualylabs.github.io) is hosted by GitHub Pages and sets no cookies.
 
 ## Children
 

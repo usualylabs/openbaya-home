@@ -9,7 +9,7 @@ Cloudflare account, and only your family can see it.
 
 > The name comes from the baya weaver, which weaves a safe, closed nest from what is around it.
 
-- **Website, screenshots and video:** https://vivekmanivel.github.io/openbaya/
+- **Website, screenshots and video:** https://usualylabs.github.io/openbaya/
 - **Install guide:** [docs/INSTALL.md](docs/INSTALL.md)
 - **How to use it:** [docs/USER-GUIDE.md](docs/USER-GUIDE.md)
 - **Privacy and disclaimer:** [PRIVACY.md](PRIVACY.md)
@@ -37,7 +37,7 @@ You need a computer with [Node.js 22](https://nodejs.org) and [Git](https://git-
 free [Cloudflare account](https://dash.cloudflare.com/sign-up).
 
 ```sh
-git clone https://github.com/vivekmanivel/openbaya-home.git openbaya
+git clone https://github.com/usualylabs/openbaya-home.git openbaya
 cd openbaya
 npm install
 npm run setup

@@ -1,6 +1,6 @@
 # Using OpenBaya
 
-A tour of every screen. Pictures and a video: https://vivekmanivel.github.io/openbaya/guide.html
+A tour of every screen. Pictures and a video: https://usualylabs.github.io/openbaya/guide.html
 
 The app has four tabs at the bottom (**Today**, **Week**, **Lists**, **Family**), a theme
 picker and a **↻ refresh** button at the top, and a **+** button on most screens.
