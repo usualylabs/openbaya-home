@@ -1397,3 +1397,161 @@ h1 .rename {
   vertical-align: middle;
   display: inline;
 }
+
+/* Today: done, on now and next, each its own colour. */
+.item.is-past,
+.person-card li.is-past {
+  opacity: 0.5;
+}
+.item.is-past .title {
+  text-decoration: line-through;
+}
+.item.is-now,
+.person-card li.is-now {
+  background: color-mix(in srgb, var(--ok) 16%, transparent);
+  box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--ok) 60%, transparent);
+  border-radius: 10px;
+}
+.item.is-next,
+.person-card li.is-next {
+  background: color-mix(in srgb, var(--sig) 14%, transparent);
+  box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--sig) 55%, transparent);
+  border-radius: 10px;
+}
+.item .status {
+  display: block;
+  font-size: 0.7rem;
+  font-weight: 700;
+  letter-spacing: 0.04em;
+  text-transform: uppercase;
+}
+.item.is-now .status {
+  color: var(--ok);
+}
+.item.is-next .status {
+  color: var(--sig);
+}
+.item.is-past .status {
+  color: var(--muted);
+}
+
+/* Who an event is for: a dot per person. */
+.dots {
+  display: flex;
+  gap: 4px;
+  flex: none;
+  align-self: center;
+}
+.dots .dot {
+  width: 10px;
+  height: 10px;
+}
+
+/* Week as a timetable. */
+.timetable {
+  display: grid;
+  grid-template-columns: 52px repeat(7, minmax(92px, 1fr));
+  overflow-x: auto;
+  border: 1px solid var(--line);
+  border-radius: 14px;
+  background: color-mix(in srgb, var(--ink2) 70%, transparent);
+  margin-top: 8px;
+}
+.tt-head {
+  position: sticky;
+  top: 0;
+  padding: 8px 4px;
+  text-align: center;
+  font-weight: 600;
+  font-size: 0.85rem;
+  border-bottom: 1px solid var(--line);
+  border-left: 1px solid var(--line);
+}
+.tt-head.today {
+  color: var(--sig);
+}
+.tt-corner {
+  border-bottom: 1px solid var(--line);
+}
+.tt-allday-label {
+  font-size: 0.65rem;
+  color: var(--muted);
+  padding: 6px 4px;
+}
+.tt-allday {
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+  padding: 4px;
+  border-left: 1px solid var(--line);
+  border-bottom: 1px solid var(--line);
+  min-height: 30px;
+}
+.tt-pill,
+.tt-event {
+  font: inherit;
+  color: inherit;
+  text-align: left;
+  cursor: pointer;
+  border: 0;
+  border-left: 4px solid var(--muted);
+  border-radius: 6px;
+  background: color-mix(in srgb, var(--paper) 10%, transparent);
+  padding: 2px 6px;
+  font-size: 0.72rem;
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+}
+.tt-hours {
+  grid-column: 1;
+}
+.tt-hour {
+  font-size: 0.65rem;
+  color: var(--muted);
+  text-align: right;
+  padding: 2px 6px 0 0;
+  border-top: 1px solid var(--line);
+}
+.tt-day {
+  position: relative;
+  border-left: 1px solid var(--line);
+  cursor: copy;
+  background-image: repeating-linear-gradient(to bottom, var(--line) 0 1px, transparent 1px 48px);
+}
+.tt-day.today {
+  background-color: color-mix(in srgb, var(--sig) 6%, transparent);
+}
+.tt-event {
+  position: absolute;
+  display: flex;
+  flex-direction: column;
+  white-space: normal;
+}
+.tt-event b {
+  font-weight: 600;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.tt-event small {
+  color: var(--muted);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.tt-now {
+  position: absolute;
+  left: 0;
+  right: 0;
+  height: 2px;
+  background: var(--sig);
+  pointer-events: none;
+}
+
+.month-nav {
+  display: flex;
+  gap: 8px;
+  justify-content: flex-end;
+  margin: 4px 0 8px;
+}
