@@ -1373,3 +1373,17 @@ body.sheet-open {
   margin: 28px 0 4px;
   background: var(--logo) left center / contain no-repeat;
 }
+
+/* QR code to join: always dark on white so cameras read it in every theme. */
+.qr {
+  width: min(220px, 60vw);
+  margin: 8px auto;
+  padding: 6px;
+  background: #fff;
+  border-radius: 12px;
+}
+.qr svg {
+  display: block;
+  width: 100%;
+  height: auto;
+}

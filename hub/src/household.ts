@@ -162,6 +162,50 @@ export async function setup(request: Request, env: Env): Promise<Response> {
   return json({ ...paired, household: await householdView(env, householdId) }, 201);
 }
 
+const RECOVER_MAX_FAILS = 5;
+const RECOVER_LOCK_MINUTES = 60;
+
+/**
+ * POST /api/v0/recover {setup_key, device}: the primary phone was lost. With the setup key, this
+ * phone joins and becomes the primary device; the old primary entry is removed. Five wrong keys
+ * lock recovery for an hour.
+ */
+export async function recoverPrimary(request: Request, env: Env): Promise<Response> {
+  const body = await readJson(request);
+  if (!env.SETUP_KEY) throw new HttpError(403, "setup_disabled", "Set the SETUP_KEY secret first");
+  const hh = await env.DB.prepare(
+    "SELECT id, recover_fails, recover_locked_until FROM household LIMIT 1",
+  ).first<{ id: string; recover_fails: number; recover_locked_until: string | null }>();
+  if (!hh) throw new HttpError(409, "not_set_up", "Set up the family first");
+  const now = nowIso();
+  if (hh.recover_locked_until && hh.recover_locked_until > now)
+    throw new HttpError(429, "too_many_requests", "Too many wrong keys. Try again in an hour.");
+  if (typeof body.setup_key !== "string" || !(await safeEqual(body.setup_key, env.SETUP_KEY))) {
+    const fails = hh.recover_fails + 1;
+    const lock =
+      fails >= RECOVER_MAX_FAILS
+        ? new Date(Date.now() + RECOVER_LOCK_MINUTES * 60_000).toISOString()
+        : null;
+    await env.DB.prepare(
+      "UPDATE household SET recover_fails = ?, recover_locked_until = ? WHERE id = ?",
+    )
+      .bind(lock ? 0 : fails, lock, hh.id)
+      .run();
+    throw new HttpError(403, "bad_setup_key", "That isn't the setup key");
+  }
+  const device = parseDevice(body.device);
+  if (device.kind !== "phone") bad("not_a_phone", "Only a phone can be the primary device");
+  await assertPerson(env, hh.id, device.person_id);
+  await env.DB.batch([
+    env.DB.prepare("DELETE FROM device WHERE household_id = ? AND is_primary = 1").bind(hh.id),
+    env.DB.prepare(
+      "UPDATE household SET recover_fails = 0, recover_locked_until = NULL WHERE id = ?",
+    ).bind(hh.id),
+  ]);
+  const paired = await insertDevice(env, hh.id, device, true);
+  return json({ ...paired, household: await householdView(env, hh.id) });
+}
+
 function parsePerson(value: unknown, index: number) {
   if (!value || typeof value !== "object") bad("bad_people");
   const body = value as Record<string, unknown>;

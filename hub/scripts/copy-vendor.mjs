@@ -1,4 +1,4 @@
-// Copies the PDF and photo readers into public/vendor so the hub serves them
+// Copies the PDF and photo readers and the QR code maker into public/vendor so the hub serves them
 // itself: nothing is fetched from a CDN and photos never leave the phone.
 // The files are large (~10 MB) so they're built, not committed.
 import { copyFileSync, mkdirSync } from "node:fs";
@@ -17,6 +17,7 @@ const files = [
   ["tesseract.js-core", "tesseract-core-lstm.wasm.js", "ocr/tesseract-core-lstm.wasm.js"],
   ["tesseract.js-core", "tesseract-core-simd-lstm.wasm.js", "ocr/tesseract-core-simd-lstm.wasm.js"],
   ["@tesseract.js-data/eng", "4.0.0_best_int/eng.traineddata.gz", "ocr/eng.traineddata.gz"],
+  ["qrcode-generator", "qrcode.js", "qr/qrcode.js"],
 ];
 
 for (const [name, from, to] of files) {

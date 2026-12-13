@@ -40,6 +40,7 @@ import {
   removeDevice,
   updateDevice,
   setup,
+  recoverPrimary,
   factoryReset,
   clearFamilyData,
   type Ctx,
@@ -186,6 +187,7 @@ export async function handleApi(request: Request, env: Env): Promise<Response> {
     // Unauthenticated: first-run setup and pairing a new device with a code.
     if (request.method === "POST" && path === "setup") return await setup(request, env);
     if (request.method === "POST" && path === "pair") return await pair(request, env);
+    if (request.method === "POST" && path === "recover") return await recoverPrimary(request, env);
     if (request.method === "POST" && path === "pair/tv") return await startTvPair(env);
     if (request.method === "POST" && path === "pair/tv/poll") return await pollTvPair(request, env);
     if (request.method === "GET" && path === "status") {

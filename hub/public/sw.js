@@ -1,5 +1,5 @@
 // App shell cache so the app opens instantly and offline. API calls always go to the network.
-const CACHE = "openbaya-shell-v43";
+const CACHE = "openbaya-shell-v44";
 // PDF and photo readers (~7 MB): cached on first use, kept across app updates.
 const READERS = "openbaya-readers-v1";
 const SHELL = [
@@ -16,6 +16,7 @@ const SHELL = [
   "/brand/logo-blossom.svg",
   "/brand/logo-meadow.svg",
   "/vendor/capture.js",
+  "/vendor/qr/qrcode.js",
   "/tv",
   "/tv.css",
   "/tv.js",

@@ -11,3 +11,4 @@ hub/public/vendor/ocr/
 openbaya-keys.txt
 hub/.setup-secrets.json
 .claude/
+hub/public/vendor/qr/
