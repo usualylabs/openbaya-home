@@ -1,7 +1,7 @@
 import { env } from "cloudflare:test";
 import { afterEach, describe, expect, it } from "vitest";
 import { notifyPerson } from "../src/notify";
-import { missed, setVoiceClock, setVoiceFetch, spoken, voiceOut } from "../src/voice";
+import { missed, setVoiceClock, setVoiceFetch, spoken, testVoice, voiceOut } from "../src/voice";
 import { call, setUpHome } from "./helpers";
 
 const household = async (token: string) =>
@@ -123,5 +123,25 @@ describe("Test the Echos", () => {
     const home = await setUpHome();
     const res = await call("POST", "/api/v0/voice/test", { token: home.token });
     expect(res.body).toMatchObject({ yellow: "not set up", voice: "not set up" });
+  });
+
+  it("speaks even at night, and shows Voice Monkey's error", async () => {
+    const home = await setUpHome();
+    const hh = await household(home.token);
+    const night = new Date();
+    night.setUTCHours(23, 30, 0, 0);
+    setVoiceClock(() => night);
+    const cfg = Object.assign(Object.create(env), {
+      VOICEMONKEY_TOKEN: "vm",
+      VOICEMONKEY_DEVICE: "kitchen",
+    });
+    setVoiceFetch(async () => new Response(JSON.stringify({ success: true })));
+    expect(JSON.parse(await (await testVoice(cfg, hh)).text()).voice).toBe("ok");
+    setVoiceFetch(
+      async () => new Response(JSON.stringify({ error: "DEVICE_NOT_FOUND" }), { status: 404 }),
+    );
+    expect(JSON.parse(await (await testVoice(cfg, hh)).text()).voice).toBe(
+      'failed: voice monkey 404 {"error":"DEVICE_NOT_FOUND"}',
+    );
   });
 });

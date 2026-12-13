@@ -155,16 +155,26 @@ async function sendAlert(
   if (!res.ok) throw new Error(`alexa event ${res.status} ${await res.text()}`);
 }
 
-/** Voice Monkey: an Echo says it, then says it again. Quiet overnight. */
-export async function announce(env: Env, householdId: string, text: string): Promise<boolean> {
+/**
+ * Voice Monkey: an Echo says it, then says it again. Quiet overnight, and up to the day's limit,
+ * unless `always` (Test the Echos speaks whenever it's tapped, so a setup problem shows).
+ */
+export async function announce(
+  env: Env,
+  householdId: string,
+  text: string,
+  always = false,
+): Promise<boolean> {
   if (!env.VOICEMONKEY_TOKEN || !env.VOICEMONKEY_DEVICE) return false;
   const hh = await env.DB.prepare("SELECT timezone, voice_daily_limit FROM household WHERE id = ?")
     .bind(householdId)
     .first<{ timezone: string; voice_daily_limit: number }>();
   const tz = hh?.timezone ?? "Europe/London";
-  const hour = localHour(now(), tz);
-  if (hour >= QUIET_FROM || hour < QUIET_TO) return false;
-  if ((await spokenToday(env, householdId, tz)) >= (hh?.voice_daily_limit ?? 6)) return false;
+  if (!always) {
+    const hour = localHour(now(), tz);
+    if (hour >= QUIET_FROM || hour < QUIET_TO) return false;
+    if ((await spokenToday(env, householdId, tz)) >= (hh?.voice_daily_limit ?? 6)) return false;
+  }
   const res = await doFetch(VOICEMONKEY_URL, {
     method: "POST",
     headers: { "content-type": "application/json" },
@@ -236,10 +246,7 @@ export async function testVoice(env: Env, householdId: string): Promise<Response
       : "not set up";
   const voice =
     env.VOICEMONKEY_TOKEN && env.VOICEMONKEY_DEVICE
-      ? await result(
-          () => announce(env, householdId, text),
-          "not spoken now (9 pm to 7 am, or today's limit reached)",
-        )
+      ? await result(() => announce(env, householdId, text, true), "not spoken")
       : "not set up";
   const users = await env.DB.prepare(
     "SELECT count(*) AS n, COALESCE(sum(can_notify), 0) AS ok FROM alexa_user WHERE household_id = ?",
