@@ -241,7 +241,7 @@ export async function householdView(env: Env, householdId: string) {
     .bind(householdId)
     .all();
   const devices = await env.DB.prepare(
-    `SELECT id, kind, platform, name, room, person_id, last_seen_at, is_primary,
+    `SELECT id, kind, platform, name, room, person_id, last_seen_at, is_primary, critical_alerts,
             EXISTS (SELECT 1 FROM push_subscription s WHERE s.device_id = device.id) AS notifications
        FROM device WHERE household_id = ? ORDER BY rowid`,
   )
@@ -254,6 +254,7 @@ export async function householdView(env: Env, householdId: string) {
       ...d,
       notifications: Boolean(d.notifications),
       is_primary: Boolean(d.is_primary),
+      critical_alerts: Boolean(d.critical_alerts),
     })),
   };
 }
@@ -400,20 +401,32 @@ export async function updatePerson(id: string, request: Request, ctx: Ctx): Prom
 export async function updateDevice(id: string, request: Request, ctx: Ctx): Promise<Response> {
   const body = await readJson(request);
   const row = await ctx.env.DB.prepare(
-    "SELECT id, kind, platform, name, room, person_id, last_seen_at FROM device WHERE id = ? AND household_id = ?",
+    "SELECT id, kind, platform, name, room, person_id, last_seen_at, critical_alerts FROM device WHERE id = ? AND household_id = ?",
   )
     .bind(id, ctx.householdId)
-    .first<{ id: string; name: string; room: string | null; person_id: string | null }>();
+    .first<{
+      id: string;
+      name: string;
+      room: string | null;
+      person_id: string | null;
+      critical_alerts: number;
+    }>();
   if (!row) throw new HttpError(404, "not_found");
   const name = body.name === undefined ? row.name : reqString(body, "name", 60);
   const room = body.room === undefined ? row.room : (optString(body, "room", 60) ?? null);
   const personId =
     body.person_id === undefined ? row.person_id : (optString(body, "person_id", 64) ?? null);
   await assertPerson(ctx.env, ctx.householdId, personId ?? undefined);
-  await ctx.env.DB.prepare("UPDATE device SET name = ?, room = ?, person_id = ? WHERE id = ?")
-    .bind(name, room, personId, id)
+  if (body.critical_alerts !== undefined && typeof body.critical_alerts !== "boolean")
+    bad("bad_critical_alerts", "true or false");
+  const critical =
+    body.critical_alerts === undefined ? row.critical_alerts : body.critical_alerts ? 1 : 0;
+  await ctx.env.DB.prepare(
+    "UPDATE device SET name = ?, room = ?, person_id = ?, critical_alerts = ? WHERE id = ?",
+  )
+    .bind(name, room, personId, critical, id)
     .run();
-  return json({ ...row, name, room, person_id: personId });
+  return json({ ...row, name, room, person_id: personId, critical_alerts: Boolean(critical) });
 }
 
 /** POST /api/v0/pair/code: a paired device asks for a code to add another one. */

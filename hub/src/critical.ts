@@ -32,7 +32,7 @@ export async function startCritical(
   const { results: people } = await env.DB.prepare(
     `SELECT p.id, p.role,
             EXISTS (SELECT 1 FROM device d JOIN push_subscription s ON s.device_id = d.id
-                     WHERE d.person_id = p.id) AS reachable
+                     WHERE d.person_id = p.id AND d.critical_alerts = 1) AS reachable
        FROM person p WHERE p.household_id = ?`,
   )
     .bind(householdId)
@@ -117,7 +117,7 @@ export async function sendDueCritical(env: Env, now: number): Promise<number> {
     const { results: subs } = await env.DB.prepare(
       `SELECT s.id, s.endpoint, s.p256dh, s.auth
          FROM push_subscription s JOIN device d ON d.id = s.device_id
-        WHERE d.household_id = ? AND d.person_id = ?`,
+        WHERE d.household_id = ? AND d.person_id = ? AND d.critical_alerts = 1`,
     )
       .bind(a.household_id, a.person_id)
       .all<Row>();

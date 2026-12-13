@@ -1619,3 +1619,20 @@ h1 .rename {
 .critical-note {
   margin-top: -4px;
 }
+.person-devices ul.plain {
+  list-style: none;
+  padding: 0;
+  margin: 8px 0;
+  display: grid;
+  gap: 10px;
+}
+.device-pick small {
+  display: block;
+  margin-left: 30px;
+  color: var(--muted);
+  font-weight: 400;
+}
+.device-pick .sub-check {
+  margin-left: 30px;
+  font-size: 0.9rem;
+}
