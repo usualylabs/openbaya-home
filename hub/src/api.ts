@@ -41,6 +41,7 @@ import {
   updateDevice,
   setup,
   factoryReset,
+  clearFamilyData,
   type Ctx,
 } from "./household";
 import { error, HttpError, json } from "./http";
@@ -118,6 +119,7 @@ const routes: [string, RegExp, Handler][] = [
   ["POST", new RegExp(`^devices/${ID}/primary$`), (_r, c, p) => makePrimary(p[0]!, c)],
   ["PATCH", /^household$/, (r, c) => updateHousehold(r, c)],
   ["DELETE", /^household$/, (r, c) => factoryReset(r, c)],
+  ["POST", /^household\/clear$/, (r, c) => clearFamilyData(r, c)],
   ["PATCH", new RegExp(`^people/${ID}$`), (r, c, p) => updatePerson(p[0]!, r, c)],
   ["POST", /^pair\/code$/, (_r, c) => createPairCode(c)],
   ["POST", /^pair\/tv\/confirm$/, (r, c) => confirmTvPair(r, c)],

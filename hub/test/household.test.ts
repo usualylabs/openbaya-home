@@ -188,3 +188,40 @@ describe("factory reset", () => {
     await setUpHome();
   });
 });
+
+describe("clear family data", () => {
+  it("needs the name, deletes the data and keeps the setup and pairings", async () => {
+    const home = await setUpHome();
+    await call("POST", "/api/v0/chores", {
+      token: home.token,
+      body: { title: "Milk", list: "shopping" },
+    });
+    await env.DB.prepare(
+      "INSERT INTO calendar_source (id, household_id, kind, name, config_enc, sync_cursor, last_synced_at) VALUES ('cs1', (SELECT id FROM household), 'ics', 'School', 'x', 'c', '2026-12-01')",
+    ).run();
+    const wrong = await call("POST", "/api/v0/household/clear", {
+      token: home.token,
+      body: { confirm: "nope" },
+    });
+    expect(wrong.status).toBe(400);
+    const ok = await call("POST", "/api/v0/household/clear", {
+      token: home.token,
+      body: { confirm: "Test Home" },
+    });
+    expect(ok.status).toBe(204);
+    const view = await call("GET", "/api/v0/household", { token: home.token });
+    expect(view.status).toBe(200);
+    const n = await env.DB.prepare(
+      "SELECT (SELECT count(*) FROM chore) AS chores, (SELECT count(*) FROM device) AS devices, (SELECT count(*) FROM person) AS people, (SELECT sync_cursor FROM calendar_source) AS cursor, (SELECT count(*) FROM calendar_source) AS cals",
+    ).first<{
+      chores: number;
+      devices: number;
+      people: number;
+      cursor: string | null;
+      cals: number;
+    }>();
+    expect(n).toMatchObject({ chores: 0, cals: 1, cursor: null });
+    expect(n!.devices).toBeGreaterThan(0);
+    expect(n!.people).toBeGreaterThan(0);
+  });
+});
