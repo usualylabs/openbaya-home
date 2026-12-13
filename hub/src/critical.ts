@@ -140,6 +140,7 @@ async function stillCritical(env: Env, itemKey: string): Promise<boolean> {
         .bind(id)
         .first(),
     );
+  if (kind === "test") return true;
   if (kind === "event")
     return Boolean(
       await env.DB.prepare(
@@ -294,4 +295,31 @@ export async function stopCritical(env: Env, householdId: string, prefix: string
   )
     .bind(new Date().toISOString(), householdId, prefix.length, prefix)
     .run();
+}
+
+/**
+ * POST /api/v0/alerts/test {person_id?}: a real critical alert titled as a test, to one person
+ * (or the adults). It repeats like any other until someone taps Got it.
+ */
+export async function testCritical(request: Request, ctx: Ctx): Promise<Response> {
+  const body = await readJson(request);
+  const person = typeof body.person_id === "string" ? body.person_id : null;
+  const now = Date.now();
+  const started = await startCritical(
+    ctx.env,
+    ctx.householdId,
+    `test:${newId()}`,
+    person ? [person] : [],
+    { title: "Test critical alert", body: "Just a test. Tap Got it to stop it", url: "/#family" },
+    now,
+  );
+  const sent = await sendDueCritical(ctx.env, now);
+  const { results } = await ctx.env.DB.prepare(
+    `SELECT DISTINCT p.display_name AS name FROM critical_alert a JOIN person p ON p.id = a.person_id
+      WHERE a.household_id = ? AND a.item_key LIKE 'test:%' AND a.acked_at IS NULL
+        AND a.created_at >= ?`,
+  )
+    .bind(ctx.householdId, new Date(now - 5000).toISOString())
+    .all<{ name: string }>();
+  return json({ started, sent, to: results.map((r) => r.name) });
 }

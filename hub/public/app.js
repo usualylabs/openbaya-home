@@ -2974,7 +2974,173 @@ async function renderFamily() {
       },
       "Unpair this device",
     ),
+    testingSection(hh),
     hh.devices?.find((d) => d.id === state.me.device_id)?.is_primary ? factoryResetBox(hh) : null,
+  );
+}
+
+/**
+ * Family → Testing: harmless test messages anyone can send to check every part works:
+ * each phone, each person, a critical alert, the Echos, the TV and the hub itself.
+ */
+function testingSection(hh) {
+  const people = peopleById();
+  /** A button that runs a test and shows ✅ or ❌ with a plain-English result beside it. */
+  const testButton = (label, run) => {
+    const out = h("span.test-result", { role: "status" });
+    const btn = h(
+      "button.test-btn",
+      {
+        type: "button",
+        onclick: async () => {
+          btn.disabled = true;
+          out.className = "test-result";
+          out.textContent = "Sending…";
+          try {
+            out.textContent = `✅ ${await run()}`;
+            out.classList.add("ok");
+          } catch (e) {
+            out.textContent = `❌ ${e.message}`;
+            out.classList.add("bad");
+          } finally {
+            btn.disabled = false;
+          }
+        },
+      },
+      label,
+    );
+    return h("div.test-row", btn, out);
+  };
+  const ago = (iso) => {
+    if (!iso) return "never";
+    const mins = Math.round((Date.now() - Date.parse(iso)) / 60000);
+    if (mins < 2) return "just now";
+    if (mins < 60) return `${mins} min ago`;
+    const hrs = Math.round(mins / 60);
+    return hrs < 48 ? `${hrs} h ago` : `${Math.round(hrs / 24)} days ago`;
+  };
+  const phones = hh.devices.filter((d) => d.kind === "phone");
+  const others = hh.devices.filter((d) => d.kind !== "phone");
+  const pickPerson = h(
+    "select",
+    { "aria-label": "Who to send the test alert to" },
+    h("option", { value: "" }, "The adults"),
+    hh.people.map((p) => h("option", { value: p.id }, p.display_name)),
+  );
+  const block = (icon, title, sub, ...body) =>
+    h("div.test-block", h("h3", `${icon} ${title}`), sub ? h("p.sub", sub) : null, ...body);
+
+  return h(
+    "section.testing",
+    h("h2", "Testing"),
+    h(
+      "p.sub",
+      "Send harmless test messages to check everything works. Nothing is added to your calendar or lists.",
+    ),
+    block(
+      "🌐",
+      "The hub",
+      "Checks the hub and its database are up.",
+      testButton("Check the hub", async () => {
+        const r = await fetch("/health").then((x) => x.json());
+        if (r.status !== "ok" || r.db !== "ok")
+          throw new Error("The hub or its database isn't answering");
+        return "The hub and its database are working";
+      }),
+    ),
+    block(
+      "📱",
+      "Each phone",
+      "Sends a test notification to one phone. If it doesn't arrive, turn notifications on from that phone: Family → This device.",
+      phones.length
+        ? phones.map((d) =>
+            h(
+              "div.test-device",
+              h(
+                "div",
+                h("b", d.name, d.id === state.me.device_id ? " (this one)" : ""),
+                h(
+                  "small",
+                  [
+                    people.get(d.person_id)?.display_name ?? "Shared",
+                    d.notifications ? "🔔 notifications on" : "🔕 notifications off",
+                    `last used ${ago(d.last_seen_at)}`,
+                  ].join(" · "),
+                ),
+              ),
+              testButton("Send a test", async () => {
+                const r = await api("POST", `devices/${d.id}/test`);
+                if (!r.sent)
+                  throw new Error(
+                    "It didn't go through. Turn notifications off and on again on that phone",
+                  );
+                return `Sent. Check ${d.name}`;
+              }),
+            ),
+          )
+        : h("p.empty", "No phones paired yet."),
+    ),
+    block(
+      "👤",
+      "Each person",
+      "Sends a test to every phone that belongs to that person, the way their reminders travel.",
+      hh.people.map((p) =>
+        h(
+          "div.test-device",
+          h("div", h("b", p.display_name), h("small", p.role === "child" ? "Child" : "Adult")),
+          testButton(`Send to ${p.display_name}`, async () => {
+            const r = await api("POST", `people/${p.id}/test`);
+            return `Sent to ${r.sent} phone${r.sent === 1 ? "" : "s"}`;
+          }),
+        ),
+      ),
+    ),
+    block(
+      "‼️",
+      "A critical alert",
+      `A real critical alert, marked as a test. It repeats up to ${hh.alert_repeats ?? 10} times, every ${(hh.alert_gap ?? 30) < 60 ? `${hh.alert_gap ?? 30} seconds` : `${(hh.alert_gap ?? 30) / 60} min`}, until someone taps Got it.`,
+      h("label", "Send it to ", pickPerson),
+      testButton("Start a test alert", async () => {
+        const r = await api("POST", "alerts/test", { person_id: pickPerson.value || undefined });
+        if (!r.to.length || !r.sent)
+          throw new Error(
+            "No phone got it: nobody it went to has notifications on. Tap Got it on Today to clear it",
+          );
+        return `Alerting ${r.to.join(" and ")}. Tap Got it to stop`;
+      }),
+    ),
+    block(
+      "🔊",
+      "The Echos",
+      "Lights up the yellow ring and says a test sentence out loud, if Alexa is set up.",
+      testButton("Test the Echos", async () => {
+        const r = await api("POST", "voice/test");
+        const parts = [
+          r.yellow === "ok" ? "yellow light sent" : `yellow light: ${r.yellow}`,
+          r.voice === "ok" ? "spoken out loud" : `spoken: ${r.voice}`,
+        ];
+        if (r.yellow !== "ok" && r.voice !== "ok") throw new Error(parts.join(", "));
+        return parts.join(", ");
+      }),
+    ),
+    block(
+      "📺",
+      "TV and speakers",
+      "A TV checks in by itself every few minutes. If it says more than 15 min, reload the page on the TV.",
+      others.length
+        ? others.map((d) => {
+            const fresh = d.last_seen_at && Date.now() - Date.parse(d.last_seen_at) < 15 * 60000;
+            return h(
+              "div.test-device",
+              h(
+                "div",
+                h("b", `${{ tv: "📺", speaker: "🔊" }[d.kind] || "•"} ${d.name}`),
+                h("small", `${fresh ? "✅" : "⚠️"} last checked in ${ago(d.last_seen_at)}`),
+              ),
+            );
+          })
+        : h("p.empty", "No TV or speaker paired."),
+    ),
   );
 }
 

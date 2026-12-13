@@ -1636,3 +1636,51 @@ h1 .rename {
   margin-left: 30px;
   font-size: 0.9rem;
 }
+
+/* Family → Testing */
+.testing .test-block {
+  border: 1px solid var(--line);
+  border-radius: 14px;
+  padding: 12px 14px;
+  margin: 10px 0;
+}
+.testing h3 {
+  margin: 0 0 4px;
+  font-size: 1rem;
+}
+.test-row {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px 12px;
+  margin-top: 8px;
+}
+.test-btn {
+  width: auto;
+}
+.test-result {
+  font-size: 0.9rem;
+  color: var(--muted);
+}
+.test-result.ok {
+  color: var(--ok);
+}
+.test-result.bad {
+  color: var(--bad);
+}
+.test-device {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: space-between;
+  align-items: center;
+  gap: 4px 12px;
+  padding: 8px 0;
+  border-top: 1px solid var(--line);
+}
+.test-device small {
+  display: block;
+  color: var(--muted);
+}
+.test-device .test-row {
+  margin-top: 0;
+}
