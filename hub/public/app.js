@@ -2476,7 +2476,7 @@ async function renderFamily() {
       hh.name,
       " ",
       h(
-        "button.link",
+        "button.link.rename",
         {
           type: "button",
           "aria-label": "Rename the family",
