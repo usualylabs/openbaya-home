@@ -93,18 +93,18 @@ Home Screen first). **Send a test** checks it.
 
 ## Family
 
-|                                 |                                                                                                                                                                       |
-| ------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| **Times / clock**               | 12- or 24-hour.                                                                                                                                                       |
-| **TV theme**                    | The theme the TV uses.                                                                                                                                                |
-| **People**                      | Add, rename, recolour; adult or child (children don't get reminders).                                                                                                 |
-| **Devices**                     | Every phone, TV and Alexa. Tap one to rename it, make it primary or remove it.                                                                                        |
-| **Echo announcements a day**    | With an Alexa and Voice Monkey: how many notifications the Echos say aloud each day (default 6, 0 = never). **Test the Echos** checks the yellow light and the voice. |
-| **+ Add a device / TV / Alexa** | Pairing codes and the Alexa link.                                                                                                                                     |
-| **Calendars**                   | Calendar links and iCloud; each shows when it last synced.                                                                                                            |
-| **Home**                        | Equipment like a second washing machine, used by routines.                                                                                                            |
-| **This device**                 | Notifications, the iPhone share Shortcut, **Unpair this device**.                                                                                                     |
-| **Factory reset**               | Primary phone only, at the bottom: deletes everything and starts again.                                                                                               |
+|                                 |                                                                                                                                                                                                                                |
+| ------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| **Times / clock**               | 12- or 24-hour.                                                                                                                                                                                                                |
+| **TV theme**                    | The theme the TV uses.                                                                                                                                                                                                         |
+| **People**                      | Add, rename, recolour; adult or child (children don't get reminders).                                                                                                                                                          |
+| **Devices**                     | Every phone, TV and Alexa. Tap one to rename it, make it primary or remove it.                                                                                                                                                 |
+| **Echo announcements a day**    | With an Alexa and Voice Monkey: how many notifications the Echos say aloud each day (default 6, 0 = never). **Test the Echos** checks the yellow light and the voice.                                                          |
+| **+ Add a device / TV / Alexa** | Pairing codes and the Alexa link.                                                                                                                                                                                              |
+| **Calendars**                   | Calendar links and iCloud; each shows when it last synced.                                                                                                                                                                     |
+| **Home**                        | Equipment like a second washing machine, used by routines.                                                                                                                                                                     |
+| **This device**                 | Notifications, the iPhone share Shortcut, **Unpair this device**.                                                                                                                                                              |
+| **Reset**                       | Primary phone only, at the bottom. **Clear family data**: deletes events, lists, gifts, meals and routines, keeps people, paired devices, calendar links and settings. **Factory reset**: deletes everything and starts again. |
 
 ## Themes and refresh
 

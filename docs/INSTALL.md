@@ -123,13 +123,13 @@ app-specific password from appleid.apple.com. Links are encrypted on the hub and
 
 ## Keeping it running
 
-|                       |                                                                                                                             |
-| --------------------- | --------------------------------------------------------------------------------------------------------------------------- |
-| **Update**            | `npm run update` in the `openbaya` folder, then tap ↻ in the app (0 on the TV).                                             |
-| **Back up**           | `cd hub` then `npx wrangler d1 export openbaya --remote --output backup.sql`. Keep it with your `CONFIG_KEY`.               |
-| **Cost**              | A family stays well inside Cloudflare's free tier (a cron each minute, a sync every 15 minutes).                            |
-| **Start again**       | On the primary phone: Family → Factory reset. Deletes everything; the setup key works again.                                |
-| **Remove completely** | Cloudflare dashboard → Workers → delete `openbaya-hub`; D1 → delete `openbaya`. Alexa developer console → delete the skill. |
+|                       |                                                                                                                                                                                       |
+| --------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| **Update**            | `npm run update` in the `openbaya` folder, then tap ↻ in the app (0 on the TV).                                                                                                       |
+| **Back up**           | `cd hub` then `npx wrangler d1 export openbaya --remote --output backup.sql`. Keep it with your `CONFIG_KEY`.                                                                         |
+| **Cost**              | A family stays well inside Cloudflare's free tier (a cron each minute, a sync every 15 minutes).                                                                                      |
+| **Start again**       | On the primary phone: Family → Reset. **Clear family data** empties calendar and lists but keeps everyone linked; **Factory reset** deletes everything and the setup key works again. |
+| **Remove completely** | Cloudflare dashboard → Workers → delete `openbaya-hub`; D1 → delete `openbaya`. Alexa developer console → delete the skill.                                                           |
 
 ## Troubleshooting
 
