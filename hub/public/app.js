@@ -4351,6 +4351,8 @@ function openEventSheet(existing, draft) {
       ["start", "When it starts"],
       ["15m", "15 min before"],
       ["1h", "1 hour before"],
+      ["2h", "2 hours before"],
+      ["4h", "4 hours before"],
       ["1d", "A day before"],
       ["eve", "Evening before"],
       ["morning", "Morning of"],

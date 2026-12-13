@@ -9,6 +9,7 @@ describe("per-event reminders", () => {
   it("works out when each reminder is due", () => {
     const timed = { starts_at: "2027-01-08T16:30:00Z", all_day: false };
     expect(new Date(dueAt(timed, "1h", TZ)).toISOString()).toBe("2027-01-08T15:30:00.000Z");
+    expect(new Date(dueAt(timed, "4h", TZ)).toISOString()).toBe("2027-01-08T12:30:00.000Z");
     expect(new Date(dueAt(timed, "eve", TZ)).toISOString()).toBe("2027-01-07T19:00:00.000Z");
     expect(new Date(dueAt(timed, "morning", TZ)).toISOString()).toBe("2027-01-08T08:00:00.000Z");
     // British Summer Time: 7 pm local is 6 pm UTC.
