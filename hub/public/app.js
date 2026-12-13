@@ -765,7 +765,11 @@ async function renderToday() {
           running.alerts.map((a) =>
             h(
               "div.alert-row",
-              h("b", `‼️ ${a.title}`),
+              h(
+                "div",
+                h("b", `‼️ ${a.title}`),
+                a.sent_to ? h("small.alert-to", `Alerting ${a.sent_to}'s phone`) : null,
+              ),
               h(
                 "button.primary",
                 {
@@ -2347,6 +2351,7 @@ function openItemSheet(c) {
         : null,
       mine ? h("label.inline", priv, " Just me (only my phones see it)") : null,
       h("label.check.critical", critical, " ‼️ Critical: keep alerting until it's done"),
+      criticalNote(critical, () => [who.value()].filter(Boolean)),
       c.event ? h("p.sub", `Prep for ${c.event.title}`) : null,
       err,
       h(
@@ -3446,6 +3451,39 @@ async function sourceSnapshot(f) {
     if (url.length < 1_400_000) return url;
   }
   return null;
+}
+
+/** The people (by id) with no paired phone that has notifications on. */
+function unreachable(ids) {
+  const devices = state.household.devices || [];
+  return ids.filter(
+    (id) => !devices.some((d) => d.person_id === id && d.kind === "phone" && d.notifications),
+  );
+}
+
+/**
+ * Under a Critical tick box: says whose phones will ring, and warns when someone it's for has
+ * no phone with notifications on (the adults get it instead).
+ */
+function criticalNote(box, whoIds) {
+  const note = h("p.sub.critical-note");
+  const update = () => {
+    note.hidden = !box.checked;
+    if (!box.checked) return;
+    const people = peopleById();
+    const ids = whoIds();
+    const missing = unreachable(ids);
+    const names = (list) => list.map((id) => people.get(id)?.display_name).filter(Boolean);
+    note.textContent = !ids.length
+      ? "It will alert the adults' phones."
+      : missing.length
+        ? `⚠️ ${names(missing).join(" and ")} ${missing.length > 1 ? "have" : "has"} no phone with notifications on, so the adults will be alerted instead. Pair their phone and turn notifications on in Family.`
+        : `It will alert ${names(ids).join(" and ")}'s phone.`;
+  };
+  box.addEventListener("change", update);
+  document.addEventListener("click", () => setTimeout(update), { capture: true });
+  update();
+  return note;
 }
 
 /** Family → Reminders: how critical alerts repeat. */
@@ -5127,6 +5165,7 @@ function openEventSheet(existing, draft) {
         critical,
         " ‼️ Critical: keep alerting until someone taps Got it",
       ),
+      criticalNote(critical, () => who.value()),
       h("label", "Who's it for (tap more than one if it's for several)"),
       who,
       h("label", { for: "eloc" }, "Where"),
@@ -5308,6 +5347,7 @@ function openChoreSheet() {
         critical,
         " ‼️ Critical: alert them until it's done (on its due day, or now)",
       ),
+      criticalNote(critical, () => [who.value()].filter(Boolean)),
       err,
       h(
         "div.row",
