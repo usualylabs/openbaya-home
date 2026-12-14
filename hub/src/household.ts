@@ -21,7 +21,7 @@ const ROLES = ["adult", "child"] as const;
 const COLOUR_RE = /^#[0-9a-fA-F]{6}$/;
 const PALETTE = ["#ff6a2b", "#4f8cff", "#4fd1a5", "#c77dff", "#ffb347", "#ff5c8a"];
 
-const PAIR_CODE_MINUTES = 10;
+const PAIR_CODE_MINUTES = 3;
 const PAIR_MAX_ATTEMPTS = 10;
 
 /** Resolves the bearer token to a device, or null. */
@@ -473,7 +473,7 @@ export { assertPerson };
 
 // ---- TV pairing (#23): the code shows on the TV and is confirmed on a phone ----
 
-const TV_PAIR_MINUTES = 10;
+const TV_PAIR_MINUTES = 3;
 const TV_PAIR_LIVE_MAX = 20;
 
 /** POST /api/v0/pair/tv (no token): the TV starts a request and shows the code. */

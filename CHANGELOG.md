@@ -4,6 +4,7 @@ Every change to OpenBaya, newest first. Each line is one merged change; the numb
 
 ## 2026-12-14 (latest)
 
+- Pairing codes for new phones and TVs now last 3 minutes instead of 10; the unused spike secret was removed from the hub; the Share menu tests get more time when the whole suite runs
 - Security hardening: strict Content-Security-Policy and security headers on every page and API answer (no outside scripts, no framing, no MIME sniffing, no referrer, HTTPS only); the theme script moved out of the page; critical-alert "Got it" keys checked in constant time; threat model updated with a full review
 - Added this changelog
 - Echo setting inside the Alexa device (#166)

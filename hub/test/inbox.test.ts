@@ -8,7 +8,8 @@ async function send(url: string, body: BodyInit) {
   return { status: res.status, text: await res.text() };
 }
 
-describe("iPhone Share menu through a Shortcut", () => {
+// A 2.5 MB photo goes through the hub and back: allow time when the whole suite runs at once.
+describe("iPhone Share menu through a Shortcut", { timeout: 30_000 }, () => {
   it("passes shared text and photos to the app once", async () => {
     const home = await setUpHome();
     const link = await call("POST", "/api/v0/share-link", { token: home.token });
