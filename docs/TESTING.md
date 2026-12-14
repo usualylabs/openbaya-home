@@ -86,6 +86,14 @@ Automated, from the repository root:
 - [ ] `npx prettier --check .` (or `npm run format`, then commit the result).
 - [ ] `cd hub && npm run build:capture` if anything in `src/capture` changed, and commit `public/vendor/capture.js` with it.
 - [ ] CI (`.github/workflows/ci.yml`) is green on the pull request.
+- [ ] **Guards** (`hub/test/guards.test.ts`) are green. They must never be loosened to make a change pass:
+  - every signed-in route refuses a request without a device key (a new route is checked automatically);
+  - a removed device is locked out at once; pairing codes work once and last 3 minutes;
+  - only the primary phone, typing the family name, can clear or factory reset;
+  - broken or oversized input gets a 4xx, never a 500; unknown ids give 404;
+  - text that looks like code is stored as text; source pictures must be real images; colours must be real colours;
+  - a "Just me" item never reaches another phone; deleting an event deletes its source (as the privacy notice promises).
+- [ ] Every hub answer carries the security headers (`health.test.ts`); in the demo, nothing is blocked in the console and photo and PDF reading still work.
 
 In the demo hub (`npm run dev` in `hub`, port 8800, with a demo family and **invented data only**, never the live family):
 
