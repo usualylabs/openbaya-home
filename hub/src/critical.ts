@@ -1,5 +1,6 @@
 // Critical items (events and to-dos): the notification repeats, up to the family's
 // alert_repeats times alert_gap seconds apart, until someone taps "Got it".
+import { safeEqual } from "./secrets";
 import type { Env } from "./env";
 import type { Ctx } from "./household";
 import { bad, HttpError, json, newId, readJson } from "./http";
@@ -219,7 +220,7 @@ export async function ackAlert(
     .bind(id)
     .first<{ household_id: string; item_key: string; ack_key: string; person_id: string }>();
   if (!row) throw new HttpError(404, "not_found");
-  if (ctx ? ctx.householdId !== row.household_id : key !== row.ack_key)
+  if (ctx ? ctx.householdId !== row.household_id : !(await safeEqual(key ?? "", row.ack_key)))
     throw new HttpError(404, "not_found");
   await env.DB.prepare(
     `UPDATE critical_alert SET acked_at = ?, acked_by = ?

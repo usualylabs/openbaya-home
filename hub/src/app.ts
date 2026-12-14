@@ -9,7 +9,23 @@ import { runCritical } from "./critical";
 import { replanAll } from "./routines";
 import { SYNC_CRON, syncAll } from "./sources";
 
+/** Sent with every answer from the hub, as well as the page headers in public/_headers. */
+const SECURITY_HEADERS: Record<string, string> = {
+  "x-content-type-options": "nosniff",
+  "x-frame-options": "DENY",
+  "referrer-policy": "no-referrer",
+  "content-security-policy": "default-src 'none'; frame-ancestors 'none'",
+  "strict-transport-security": "max-age=31536000; includeSubDomains",
+};
+
 export async function handle(request: Request, env: Env): Promise<Response> {
+  const res = await route(request, env);
+  const out = new Response(res.body, res);
+  for (const [k, v] of Object.entries(SECURITY_HEADERS)) out.headers.set(k, v);
+  return out;
+}
+
+async function route(request: Request, env: Env): Promise<Response> {
   const { pathname } = new URL(request.url);
 
   if (request.method === "GET" && pathname === "/health") {

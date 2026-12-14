@@ -36,3 +36,17 @@ describe("worker entry", () => {
     expect(Object.keys(entry)).toEqual(["default"]);
   });
 });
+
+describe("security headers", () => {
+  it("every hub answer says no sniffing, no framing, no referrer", async () => {
+    const { handle } = await import("../src/app");
+    const { testEnv } = await import("./helpers");
+    for (const path of ["/health", "/api/v0/household", "/nope"]) {
+      const res = await handle(new Request(`https://hub.test${path}`), testEnv);
+      expect(res.headers.get("x-content-type-options")).toBe("nosniff");
+      expect(res.headers.get("x-frame-options")).toBe("DENY");
+      expect(res.headers.get("referrer-policy")).toBe("no-referrer");
+      expect(res.headers.get("content-security-policy")).toContain("frame-ancestors 'none'");
+    }
+  });
+});
