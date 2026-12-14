@@ -253,3 +253,74 @@ describe("Family → Testing", () => {
     expect(await sendDueCritical(env, Date.now() + 31_000)).toBe(1);
   });
 });
+
+describe("edges of this week's features", () => {
+  afterEach(() => vi.restoreAllMocks());
+
+  it("a share from the iPhone pings the person's phone, and says so", async () => {
+    const home = await setUpHome();
+    const env = await vapidEnv();
+    const url: string = (await call("POST", "/api/v0/share-link", { token: home.token, env })).body
+      .url;
+    const path = new URL(url).pathname;
+    const { handle } = await import("../src/app");
+    const share = async () => {
+      const res = await handle(
+        new Request(`https://hub.test${path}`, { method: "POST", body: "Swimming Sat 10am" }),
+        env,
+      );
+      return { status: res.status, text: await res.text() };
+    };
+    // No phone with notifications yet: told to open the app.
+    const quiet = await share();
+    expect(quiet.status).toBe(201);
+    expect(quiet.text).toContain("Home Screen");
+    await subscribe(env, home);
+    const push = mockPushService();
+    const loud = await share();
+    expect(loud.status).toBe(201);
+    expect(loud.text).toContain("notification");
+    expect(push).toHaveBeenCalledTimes(1);
+  });
+
+  it("a test alert with no phone set up says nobody, without failing", async () => {
+    const home = await setUpHome();
+    const env = await vapidEnv();
+    const res = await call("POST", "/api/v0/alerts/test", { token: home.token, env, body: {} });
+    expect(res.status).toBe(200);
+    expect(res.body.sent).toBe(0);
+  });
+
+  it("Got it from one phone stops the alert for everyone", async () => {
+    const home = await setUpHome();
+    const env = await vapidEnv();
+    await subscribe(env, home);
+    mockPushService();
+    await call("POST", "/api/v0/alerts/test", { token: home.token, env, body: {} });
+    const open = (await call("GET", "/api/v0/alerts", { token: home.token, env })).body;
+    const list = (open.alerts ?? open) as { id: string }[];
+    expect(list.length).toBeGreaterThan(0);
+    await call("POST", `/api/v0/alerts/${list[0]!.id}/ack`, { token: home.token, env });
+    const after = (await call("GET", "/api/v0/alerts", { token: home.token, env })).body;
+    expect((after.alerts ?? after).length).toBe(0);
+    expect(await sendDueCritical(env, Date.now() + 10 * 60_000)).toBe(0);
+  });
+
+  it("a routine moved from two days back to any time replans cleanly", async () => {
+    const home = await setUpHome();
+    const t = { token: home.token };
+    const r = await call("POST", "/api/v0/routines", {
+      ...t,
+      body: { template: "laundry", ready_by_days: ["tue", "fri"] },
+    });
+    expect(r.body.times_per_week).toBe(2);
+    const back = await call("PATCH", `/api/v0/routines/${r.body.id}`, {
+      ...t,
+      body: { ready_by_days: [], times_per_week: 3 },
+    });
+    expect(back.status).toBe(200);
+    expect(back.body).toMatchObject({ ready_by_days: [], ready_by_day: null, times_per_week: 3 });
+    const chores = (await call("GET", "/api/v0/chores", t)).body as { routine_id?: string }[];
+    expect(chores.filter((c) => c.routine_id === r.body.id).length).toBeLessThanOrEqual(3);
+  });
+});

@@ -103,7 +103,8 @@ const replanning =
 type Handler = (request: Request, ctx: Ctx, params: string[], url: URL) => Promise<Response>;
 
 const ID = "([A-Za-z0-9-]{1,64})";
-const routes: [string, RegExp, Handler][] = [
+/** Every signed-in route. Exported so a test can check each one refuses requests without a key. */
+export const routes: [string, RegExp, Handler][] = [
   ["GET", /^household$/, (_r, c) => getHousehold(c)],
   ["POST", /^people$/, (r, c) => addPerson(r, c)],
   ["GET", /^gift-budgets$/, (_r, c) => listBudgets(c)],
