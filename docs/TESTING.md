@@ -198,6 +198,9 @@ In the demo hub (`npm run dev` in `hub`, port 8800, with a demo family and **inv
 - [ ] Refresh (↻) and the service worker pick up a new version.
 - [ ] **Family → Reminders stays put while editing**: change a time with the scrolling picker, a day, and a value in How far ahead. The picker isn't closed mid-scroll, the panel stays open, the page doesn't jump, and a Saved message shows. Turning a reminder off and on redraws only that row.
 - [ ] **Coming up nudges**: in How far ahead, type several values per kind in Days, Hours and Minutes (e.g. 6, 5, 1 · 2 · 30). They save, a bad value (2000 minutes, letters) is outlined in red and not saved, the item shows in Coming up from the earliest, and a push arrives at each value, once each, to the people it's for (the adults for birthdays and children's events).
+- [ ] **Rename a device**: tap a device in Family; type a new name and tap Rename. The list, the sheet title and the Remove button all show the new name.
+- [ ] **Routine on several days**: open a routine (e.g. Family wash) and tap two or more Ready by days. How often hides, the note says one run before each day, it saves, the list shows "ready by Tue, Fri", and one run is planned before each day. Tapping no day spreads the runs over the week; one day plans them all in the week before it.
+- [ ] The Echo test is only in Testing (not under the Alexa device).
 - [ ] **Family → Testing** (just above the reset area), each giving a plain ✅ or ❌ line: check the hub; send a test to each phone (refused clearly when its notifications are off); send to each person's phones; start a test critical alert to a person or the adults (it repeats until Got it); test the Echos; TV and speakers show when they last checked in.
 - [ ] Accessibility: buttons have labels, keyboard Enter works on items, contrast is readable.
 

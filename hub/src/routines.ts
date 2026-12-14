@@ -28,6 +28,8 @@ export interface RoutineInput {
   name: string;
   times_per_week: number;
   ready_by_day: Day | null;
+  /** Several ready-by days: one run is planned before each. Empty = any time in the week. */
+  ready_by_days: Day[];
   ready_by_time: string;
   owner_id: string | null;
   steps: Step[];
@@ -43,6 +45,7 @@ export const TEMPLATES: Record<string, RoutineInput> = {
     name: "Family wash",
     times_per_week: 3,
     ready_by_day: null,
+    ready_by_days: [],
     ready_by_time: "18:00",
     owner_id: null,
     steps: [WASH, DRY, { name: "Fold and put away", minutes: 30 }],
@@ -51,6 +54,7 @@ export const TEMPLATES: Record<string, RoutineInput> = {
     name: "School uniforms",
     times_per_week: 1,
     ready_by_day: "sun",
+    ready_by_days: ["sun"],
     ready_by_time: "18:00",
     owner_id: null,
     steps: [WASH, DRY, { name: "Iron", minutes: 30 }],
@@ -59,6 +63,7 @@ export const TEMPLATES: Record<string, RoutineInput> = {
     name: "Change the beds",
     times_per_week: 1,
     ready_by_day: "sat",
+    ready_by_days: ["sat"],
     ready_by_time: "20:00",
     owner_id: null,
     steps: [{ name: "Strip and wash", minutes: 150 }, DRY, { name: "Make the beds", minutes: 30 }],
@@ -115,6 +120,8 @@ export interface PlanInput {
   nowMinute: number;
   /** Length of one run, in minutes. */
   minutes: number;
+  /** Earliest day a run may go (after the previous ready-by day). */
+  first?: string;
   /** Runs still to plan this week. */
   count: number;
   /** Calendar events per day (busier days are avoided). */
@@ -128,7 +135,8 @@ export interface PlanInput {
  * days are avoided and runs are spread out. A simple greedy pick, no optimiser.
  */
 export function planRuns(p: PlanInput): string[] {
-  const first = addDays(p.deadline.date, -6);
+  const first =
+    p.first && p.first > addDays(p.deadline.date, -6) ? p.first : addDays(p.deadline.date, -6);
   // Latest start: a run starting that morning still finishes by the deadline.
   const latest = addDays(
     p.deadline.date,
@@ -166,6 +174,7 @@ interface RoutineRow {
   name: string;
   times_per_week: number;
   ready_by_day: Day | null;
+  ready_by_days: string | null;
   ready_by_time: string;
   owner_id: string | null;
   steps_json: string;
@@ -207,9 +216,19 @@ async function readRoutine(
       bad("bad_times_per_week", "1 to 7");
     out.times_per_week = n as number;
   }
-  if (body.ready_by_day !== undefined || !base)
+  if (body.ready_by_days !== undefined) {
+    const list = body.ready_by_days;
+    if (!Array.isArray(list) || !list.every((d) => (DAYS as readonly unknown[]).includes(d)))
+      bad("bad_ready_by_days", `Some of ${DAYS.join(", ")}`);
+    out.ready_by_days = DAYS.filter((d) => (list as unknown[]).includes(d));
+    out.ready_by_day = out.ready_by_days[0] ?? null;
+  } else if (body.ready_by_day !== undefined || !base) {
     out.ready_by_day =
       body.ready_by_day == null ? null : oneOf(body.ready_by_day, DAYS, "ready_by_day");
+    out.ready_by_days = out.ready_by_day ? [out.ready_by_day] : [];
+  }
+  // Several days: one run before each.
+  if (out.ready_by_days.length > 1) out.times_per_week = out.ready_by_days.length;
   if (body.ready_by_time !== undefined || !base) {
     const t = body.ready_by_time ?? "18:00";
     if (typeof t !== "string" || !TIME_RE.test(t)) bad("bad_ready_by_time", "Use HH:MM");
@@ -235,6 +254,11 @@ const toInput = (r: RoutineRow): RoutineInput => ({
   name: r.name,
   times_per_week: r.times_per_week,
   ready_by_day: r.ready_by_day,
+  ready_by_days: r.ready_by_days
+    ? (r.ready_by_days.split(",") as Day[])
+    : r.ready_by_day
+      ? [r.ready_by_day]
+      : [],
   ready_by_time: r.ready_by_time,
   owner_id: r.owner_id,
   steps: JSON.parse(r.steps_json) as Step[],
@@ -284,60 +308,70 @@ export async function planRoutine(
   const today = localDate(now, tz);
   const nowMinute = minuteOf(clock(now.toISOString(), tz));
   const input = toInput(row);
-  const deadline = nextDeadline(input.ready_by_day, input.ready_by_time, today, nowMinute);
   const minutes = runMinutes(input.steps, await availableResources(env, householdId));
   const db = env.DB;
-
-  const { results: existing } = await db
-    .prepare(
-      "SELECT id, due_on, done_at FROM chore WHERE routine_id = ? AND plan_key = ? ORDER BY due_on",
-    )
-    .bind(row.id, deadline.date)
-    .all<{ id: string; due_on: string; done_at: string | null }>();
-  const fixed = existing.filter((c) => c.done_at || c.due_on <= today);
-  const open = existing.filter((c) => !fixed.includes(c));
-
-  const first = addDays(deadline.date, -6);
   const ctx: Ctx = { env, householdId, tz, deviceId: "", personId: null };
-  const events = await eventsBetween(ctx, first, 7);
-  const busy: Record<string, number> = {};
-  for (let d = first; d <= deadline.date; d = addDays(d, 1))
-    busy[d] = events.filter((e) => onDay(e, d, tz)).length;
 
-  const days = planRuns({
-    deadline,
-    today,
-    nowMinute,
-    minutes,
-    count: Math.max(0, input.times_per_week - fixed.length),
-    busy,
-    taken: fixed.map((c) => c.due_on),
-  });
-
+  // One window per ready-by day: each gets one run, between the previous ready-by day and it.
+  // A single day (or any time) keeps the week before it and the chosen number of runs.
+  const several = input.ready_by_days.length > 1;
+  const deadlines = (several ? input.ready_by_days : [input.ready_by_day])
+    .map((d) => nextDeadline(d, input.ready_by_time, today, nowMinute))
+    .sort((x, y) => x.date.localeCompare(y.date));
   const stmts: D1PreparedStatement[] = [];
   const moved: { from: string; to: string }[] = [];
-  days.forEach((day, i) => {
-    const chore = open[i];
-    if (!chore) {
-      stmts.push(
-        db
-          .prepare(
-            `INSERT INTO chore (id, household_id, list, visibility, assignee_id, title, due_on, routine_id, plan_key)
-             VALUES (?, ?, 'chores', 'family', ?, ?, ?, ?, ?)`,
-          )
-          .bind(newId(), householdId, input.owner_id, input.name, day, row.id, deadline.date),
-      );
-    } else if (chore.due_on !== day) {
-      moved.push({ from: chore.due_on, to: day });
-      stmts.push(
-        db
-          .prepare("UPDATE chore SET due_on = ?, assignee_id = ?, title = ? WHERE id = ?")
-          .bind(day, input.owner_id, input.name, chore.id),
-      );
-    }
-  });
-  for (const chore of open.slice(days.length))
-    stmts.push(db.prepare("DELETE FROM chore WHERE id = ?").bind(chore.id));
+  const chosen: string[] = [];
+  let created = 0;
+  for (const [i, deadline] of deadlines.entries()) {
+    const prev = i ? deadlines[i - 1]!.date : addDays(deadlines.at(-1)!.date, -7);
+    const { results: existing } = await db
+      .prepare(
+        "SELECT id, due_on, done_at FROM chore WHERE routine_id = ? AND plan_key = ? ORDER BY due_on",
+      )
+      .bind(row.id, deadline.date)
+      .all<{ id: string; due_on: string; done_at: string | null }>();
+    const fixed = existing.filter((c) => c.done_at || c.due_on <= today);
+    const open = existing.filter((c) => !fixed.includes(c));
+    const first = addDays(deadline.date, -6);
+    const events = await eventsBetween(ctx, first, 7);
+    const busy: Record<string, number> = {};
+    for (let d = first; d <= deadline.date; d = addDays(d, 1))
+      busy[d] = events.filter((e) => onDay(e, d, tz)).length;
+    const days = planRuns({
+      deadline,
+      today,
+      nowMinute,
+      minutes,
+      first: several ? addDays(prev, 1) : undefined,
+      count: Math.max(0, (several ? 1 : input.times_per_week) - fixed.length),
+      busy,
+      taken: [...fixed.map((c) => c.due_on), ...chosen],
+    });
+    chosen.push(...days, ...fixed.map((c) => c.due_on));
+    days.forEach((day, j) => {
+      const chore = open[j];
+      if (!chore) {
+        created++;
+        stmts.push(
+          db
+            .prepare(
+              `INSERT INTO chore (id, household_id, list, visibility, assignee_id, title, due_on, routine_id, plan_key)
+               VALUES (?, ?, 'chores', 'family', ?, ?, ?, ?, ?)`,
+            )
+            .bind(newId(), householdId, input.owner_id, input.name, day, row.id, deadline.date),
+        );
+      } else if (chore.due_on !== day) {
+        moved.push({ from: chore.due_on, to: day });
+        stmts.push(
+          db
+            .prepare("UPDATE chore SET due_on = ?, assignee_id = ?, title = ? WHERE id = ?")
+            .bind(day, input.owner_id, input.name, chore.id),
+        );
+      }
+    });
+    for (const chore of open.slice(days.length))
+      stmts.push(db.prepare("DELETE FROM chore WHERE id = ?").bind(chore.id));
+  }
   if (stmts.length) await db.batch(stmts);
 
   if (opts.notify && moved.length && input.owner_id && vapidFrom(env)) {
@@ -349,7 +383,7 @@ export async function planRoutine(
       tag: `routine-${row.id}`,
     });
   }
-  return { created: Math.max(0, days.length - open.length), moved };
+  return { created, moved };
 }
 
 /** Replans every routine of a household (after a calendar or equipment change). */
@@ -401,8 +435,8 @@ export async function createRoutine(request: Request, ctx: Ctx): Promise<Respons
     : await readRoutine(ctx, body);
   const id = newId();
   await ctx.env.DB.prepare(
-    `INSERT INTO routine (id, household_id, name, times_per_week, ready_by_day, ready_by_time, owner_id, steps_json, template, created_at)
-     VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+    `INSERT INTO routine (id, household_id, name, times_per_week, ready_by_day, ready_by_days, ready_by_time, owner_id, steps_json, template, created_at)
+     VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
   )
     .bind(
       id,
@@ -410,6 +444,7 @@ export async function createRoutine(request: Request, ctx: Ctx): Promise<Respons
       input.name,
       input.times_per_week,
       input.ready_by_day,
+      input.ready_by_days.join(",") || null,
       input.ready_by_time,
       input.owner_id,
       JSON.stringify(input.steps),
@@ -427,13 +462,14 @@ export async function updateRoutine(id: string, request: Request, ctx: Ctx): Pro
   const row = await getRoutine(ctx, id);
   const input = await readRoutine(ctx, await readJson(request), toInput(row));
   await ctx.env.DB.prepare(
-    `UPDATE routine SET name = ?, times_per_week = ?, ready_by_day = ?, ready_by_time = ?,
+    `UPDATE routine SET name = ?, times_per_week = ?, ready_by_day = ?, ready_by_days = ?, ready_by_time = ?,
        owner_id = ?, steps_json = ? WHERE id = ?`,
   )
     .bind(
       input.name,
       input.times_per_week,
       input.ready_by_day,
+      input.ready_by_days.join(",") || null,
       input.ready_by_time,
       input.owner_id,
       JSON.stringify(input.steps),
