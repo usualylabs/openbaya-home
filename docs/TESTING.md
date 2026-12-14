@@ -201,6 +201,7 @@ In the demo hub (`npm run dev` in `hub`, port 8800, with a demo family and **inv
 - [ ] **Rename a device**: tap a device in Family; type a new name and tap Rename. The list, the sheet title and the Remove button all show the new name.
 - [ ] **Routine on several days**: open a routine (e.g. Family wash) and tap two or more Ready by days. How often hides, the note says one run before each day, it saves, the list shows "ready by Tue, Fri", and one run is planned before each day. Tapping no day spreads the runs over the week; one day plans them all in the week before it.
 - [ ] The Echo test is only in Testing (not under the Alexa device).
+- [ ] **iPhone share → notification**: share a photo or text with Add to OpenBaya. The Shortcut says Sent ✓, an OpenBaya notification follows, and tapping it opens the Home Screen app with the capture sheet ready. With notifications off, the Shortcut says to open OpenBaya from the Home Screen.
 - [ ] **Family → Testing** (just above the reset area), each giving a plain ✅ or ❌ line: check the hub; send a test to each phone (refused clearly when its notifications are off); send to each person's phones; start a test critical alert to a person or the adults (it repeats until Got it); test the Echos; TV and speakers show when they last checked in.
 - [ ] Accessibility: buttons have labels, keyboard Enter works on items, contrast is readable.
 

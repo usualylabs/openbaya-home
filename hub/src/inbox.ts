@@ -5,6 +5,7 @@
 import type { Env } from "./env";
 import { json, newId, nowIso } from "./http";
 import type { Ctx } from "./household";
+import { notifyPerson, vapidFrom } from "./notify";
 import { randomToken, sha256Hex } from "./secrets";
 
 const KEEP_MS = 60 * 60 * 1000; // an hour, then it's gone
@@ -117,7 +118,29 @@ export async function receiveShare(request: Request, env: Env, token: string): P
       );
   }
   await env.DB.batch(stmts);
-  return reply(201, "Sent to OpenBaya. Open the app to check it.");
+  // A tap on this opens the Home Screen app, which picks the share up straight away.
+  // (A Shortcut can only open Safari, where the phone isn't paired.)
+  let pinged = false;
+  if (vapidFrom(env))
+    try {
+      pinged =
+        (
+          await notifyPerson(env, householdId, personId, {
+            title: "Shared to OpenBaya",
+            body: "Tap to check it and add it",
+            url: "/#today",
+            tag: "share",
+          })
+        ).sent > 0;
+    } catch {
+      // The share is safe on the hub; the app picks it up when opened.
+    }
+  return reply(
+    201,
+    pinged
+      ? "Sent ✓ Tap the OpenBaya notification to check it"
+      : "Sent ✓ Open OpenBaya from your Home Screen to check it",
+  );
 }
 
 /**

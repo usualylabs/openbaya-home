@@ -5045,7 +5045,7 @@ async function openShareLinkSheet() {
       ),
       h(
         "p.sub",
-        "Then in Photos, Mail, Safari or Files: Share → Add to OpenBaya, and open OpenBaya. For a WhatsApp message, tap and hold it, tap More, then the Share button at the bottom. ",
+        "Then in Photos, Mail, Safari or Files: Share → Add to OpenBaya. An OpenBaya notification follows: tap it and OpenBaya opens with what you shared, ready to check (with notifications off, open OpenBaya from your Home Screen). For a WhatsApp message, tap and hold it, tap More, then the Share button at the bottom. ",
         h("a", { href: "/iphone.html" }, "Full guide"),
       ),
       h(
