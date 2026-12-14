@@ -1,23 +1,123 @@
 # Changelog
 
-## 1.0.0 (December 2026): first public release
+Every change to OpenBaya, newest first. Each line is one merged change; the number is its pull request in the main repository.
 
-Everything one family has used daily since November 2026:
+## 2026-12-14 (latest)
 
-- **Calendar:** native events; .ics, Google and iCloud (CalDAV) feeds with de-duplication;
-  repeating events (daily to yearly) with edit and delete for one, a few weeks or all later
-  ones; per-event reminders; events for several people; birthdays with ages.
-- **Smart capture:** paste, share, photo, PDF and speech, read on the phone; bin timetables,
-  festival calendars and meal plans.
-- **Lists:** chores, car park (with private items), shopping by aisle and by shop (add straight
-  to a shop), fridge & cupboard with running low, thinking leaf, gifts (received, given back,
-  thank-you nudges, ideas, budgets).
-- **Coming up, routines, meals** and **reminders** by Web Push (event, morning summary, bins,
-  renewals, due today, week ahead).
-- **TV view** for LG webOS and any TV browser, with themes and a refresh key.
-- **Alexa:** a private skill per family, with events, lists, birthdays, gifts, running low and
-  "what did I miss"; Alexa notifications; spoken announcements through Voice Monkey with quiet
-  hours and a daily limit; Test the Echos.
-- **Themes:** Forest, Ocean, Sunset, Midnight, Blossom and Meadow.
-- **Admin:** ↻ refresh on phones and TV; factory reset; `npm run setup`, `npm run setup:alexa`
-  and `npm run update`.
+- Security hardening: strict Content-Security-Policy and security headers on every page and API answer (no outside scripts, no framing, no MIME sniffing, no referrer, HTTPS only); the theme script moved out of the page; critical-alert "Got it" keys checked in constant time; threat model updated with a full review
+- Added this changelog
+- Echo setting inside the Alexa device (#166)
+- iPhone Share menu: prompt with link for the Shortcuts AI (#165)
+- iPhone share: notification that opens the app (#164)
+- Rename devices; routines on several days; one Echo test (#163)
+
+## 2026-12-13
+
+- Coming up boxes: keypad that can separate numbers (#162)
+- Reminders stay put while editing; Coming up nudges (#161)
+- Family → Testing section (#160)
+- A person's phones, and a critical-alerts switch per phone (#159)
+- Test plan: who a critical alert reaches (#158)
+- Critical alerts: show who is alerted, warn when they can't be (#157)
+- Critical alerts, event source, club and vacation kinds (#156)
+- Week timetable, Today status colours, people dots; docs/TESTING.md (#155)
+- School term-date PDFs and a school pick-up reminder (#154)
+- Smaller Rename next to the family's name (#153)
+- Reminders: 2 hours and 4 hours before (#152)
+- Recover the primary phone, QR code to join, rename the family (#151)
+- Reset two ways: clear family data or factory reset (#150)
+- Test the Echos speaks at any hour (#149)
+
+## 2026-12-12
+
+- Logo: the woven straw nest (#148)
+- Official OpenBaya logo (#147)
+
+## 2026-12-11
+
+- Refresh button, factory reset, Echo settings by the devices (#146)
+- Echo notifications: one per batch (#145)
+- Echo yellow light: Unicast and permission check (#144)
+- Test the Echos button (#143)
+- Test plan: latest checks (#142)
+- Events for several people; readable toasts; Alexa running low (#141)
+- Shop view: add straight to the shop (#140)
+- Echo announcements: a daily limit on the Family screen (default 6) (#139)
+- Test plan: setup steps and basics (#138)
+- Echos hear every notification: what did I miss, yellow light, said aloud (#137)
+- Gift budget: rough prices on ideas, a budget per person (#136)
+- Birthday ages: add the birth year, see turns N everywhere (#135)
+- Review fixes: any number of reminders; cleaner gift names from Alexa (#134)
+- Thank-you nudge: remind the adults to say thanks for a gift (#133)
+- Gift ideas: note what someone would like, see it on their birthday (#132)
+- Test plan: reminders, birthdays, gifts and Alexa (#131)
+- Birthdays remind you of gifts to give back (#130)
+- Alexa: add birthdays, record gifts, set an event's reminder (#129)
+- Gifts received: who gave what, and what we gave back (#128)
+- Per-event reminders; birthdays repeat yearly with evening and morning reminders (#127)
+- Test plan: M10 family feedback tests (#126)
+- TV theme, chosen in Family on a phone (#125)
+- The + button opens every way to add something; screens scroll by themselves (#124)
+- Themes: six to choose from, picked at the top (#123)
+- Phone layout fixes: no zoom, no null, aligned fields and buttons (#122)
+- New look: glass cards, a card per person, month view, hills background (#121)
+- TV: show where each event is, its end time and note (#120)
+- Repeating events, with skipping holiday weeks (#119)
+- Family feedback batch 1: 12-hour time, member colours, primary device, Back (#118)
+- TV: number buttons switch views in the LG browser (#117)
+
+## 2026-12-10
+
+- Bring STATUS.md up to date (#116)
+- Add the test plan (#115)
+- Spike: home network insight (no-go for now) (#114)
+- Format older files so prettier --check passes (#113)
+- iCloud calendars over CalDAV (read only) (#112)
+- Read bin calendar PDFs by their coloured ticks (#111)
+
+## 2026-12-08
+
+- iPhone Share menu through an Apple Shortcut (#110)
+- Never turn an unreadable bin calendar into one event (#109)
+- Read photographed month-grid bin calendars (#108)
+- M9: docs for going public (#107)
+- M8: Alexa skill on the hub (#106)
+- Fix: rebuild the capture bundle after M7 (#105)
+- M7: TV mode, TV pairing, webOS wrapper (#104)
+- M6: routine planner (routines, equipment, templates, replanning) (#103)
+- M3: festival reader for grid and box calendar layouts (#102)
+- M5: shopping list from meals, shop views, purchase history, stock (#101)
+- M5: import a weekly meal plan, meals on Today and Week (#100)
+- M4: Coming up, lead times, week-ahead push (#99)
+- M4: bins, renewal, due-today and next-year reminders (#98)
+- M3: import a temple's festival calendar for the year (#97)
+- M3: bin colours, renewal provider, iPhone guide and privacy note (#96)
+- M3: import a council bin calendar from its PDF or a photo (#95)
+- M3: tune capture on real family messages (#94)
+- M3: share to OpenBaya from other apps, iPhone paste guide (#93)
+- M3: read photos and PDFs of letters on the phone (#92)
+- M3: paste a message, get a checked event (#91)
+
+## 2026-12-07
+
+- M2.5: car park, shopping and thinking-leaf lists (#38)
+
+## 2026-12-06
+
+- M2: reminder rules v0 (#18) (#37)
+- M2: Web Push subscriptions per device (#17) (#36)
+- M2: phone app (installable web app served by the hub) (#35)
+- M1: shared brain API (setup, pairing, events, chores, ICS feeds, agenda) (#34)
+
+## 2026-12-04
+
+- Rename project to OpenBaya (#33)
+
+## 2026-12-02
+
+- M0: mock server and Web Push test page (#32)
+- M0: Foundations (#31)
+
+## 2026-11-29 to 2026-12-02
+
+- The idea and plan: README, visual pitch page, delivery plan with workstreams and milestones
