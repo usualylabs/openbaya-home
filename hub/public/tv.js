@@ -135,7 +135,7 @@
         '<div class="code">' +
         esc(p.code) +
         "</div>" +
-        "<p>The code changes every 10 minutes.</p></div>";
+        "<p>The code changes every 3 minutes.</p></div>";
       var poll = function () {
         api("POST", "pair/tv/poll", { id: p.id, secret: p.secret }).then(
           function (res) {
