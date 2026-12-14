@@ -2889,40 +2889,6 @@ async function renderFamily() {
         ),
       ),
     ),
-    hh.devices.some((d) => d.kind === "speaker")
-      ? [
-          h(
-            "label.tv-theme",
-            "Echo announcements a day ",
-            h("input", {
-              type: "number",
-              inputmode: "numeric",
-              min: 0,
-              max: 50,
-              step: 1,
-              value: hh.voice_daily_limit ?? 6,
-              style: "width: 4.5em",
-              onchange: async (ev) => {
-                const n = Number(ev.target.value);
-                try {
-                  await api("PATCH", "household", { voice_daily_limit: n });
-                  toast(
-                    n
-                      ? `The Echos speak up to ${n} a day`
-                      : "The Echos won't speak; they still light up",
-                  );
-                } catch (e) {
-                  toast(e.message);
-                }
-              },
-            }),
-          ),
-          h(
-            "p.sub",
-            "Spoken out loud with Voice Monkey (its free plan: 200 a month). 0 = never. The rest still light up yellow; ask Alexa what did I miss. To check the Echos, use Testing further down.",
-          ),
-        ]
-      : null,
     h("button.link", { onclick: openPairSheet }, "+ Add a device"),
     h("button.link", { onclick: openTvPairSheet }, "+ Add a TV"),
     h("button.link", { onclick: openAlexaSheet }, "+ Add Alexa"),
@@ -5806,6 +5772,41 @@ function openPersonSheet(person = null) {
  * A device: the primary device can remove any device and hand its role to another phone;
  * any device can remove itself.
  */
+/** Alexa's own settings, shown in the Alexa device's sheet. Other assistants would bring their own. */
+function echoSettings(hh) {
+  return [
+    h(
+      "label.tv-theme",
+      "Echo announcements a day ",
+      h("input", {
+        type: "number",
+        inputmode: "numeric",
+        min: 0,
+        max: 50,
+        step: 1,
+        value: hh.voice_daily_limit ?? 6,
+        style: "width: 4.5em",
+        onchange: async (ev) => {
+          const n = Number(ev.target.value);
+          try {
+            await api("PATCH", "household", { voice_daily_limit: n });
+            hh.voice_daily_limit = n;
+            toast(
+              n ? `The Echos speak up to ${n} a day` : "The Echos won't speak; they still light up",
+            );
+          } catch (e) {
+            toast(e.message);
+          }
+        },
+      }),
+    ),
+    h(
+      "p.sub",
+      "Spoken out loud with Voice Monkey (its free plan: 200 a month). 0 = never. The rest still light up yellow; ask Alexa what did I miss. To check the Echos, use Family → Testing.",
+    ),
+  ];
+}
+
 function openDeviceSheet(d) {
   const hh = state.household;
   const meIsPrimary = hh.devices.some((x) => x.id === state.me.device_id && x.is_primary);
@@ -5837,6 +5838,7 @@ function openDeviceSheet(d) {
   openSheet(
     title,
     rename,
+    d.kind === "speaker" ? echoSettings(hh) : null,
     h(
       "p.sub",
       d.is_primary
