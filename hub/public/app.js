@@ -2408,7 +2408,11 @@ function routineItem(r, people) {
   const next = r.runs.find((x) => !x.done);
   const meta = [
     r.times_per_week === 1 ? "Once a week" : `${r.times_per_week}× a week`,
-    r.ready_by_day ? `ready by ${SHOP_DAYS[r.ready_by_day]} ${r.ready_by_time}` : null,
+    r.ready_by_days?.length
+      ? `ready by ${r.ready_by_days.map((d) => SHOP_DAYS[d]).join(", ")} ${r.ready_by_time}`
+      : r.ready_by_day
+        ? `ready by ${SHOP_DAYS[r.ready_by_day]} ${r.ready_by_time}`
+        : null,
     `${hoursText(r.run_minutes)} a run`,
     next ? `next: ${dayLabel(next.start_on, "short")}` : null,
     people.get(r.owner_id)?.display_name,
@@ -2473,11 +2477,35 @@ function openRoutineSheet(r) {
       h("option", { value: n, selected: n === r.times_per_week }, n === 1 ? "Once" : `${n} times`),
     ),
   );
+  const picked = new Set(r.ready_by_days ?? (r.ready_by_day ? [r.ready_by_day] : []));
+  const dayNote = h("p.sub");
+  const showDays = () => {
+    const n = picked.size;
+    times.closest("label").hidden = n > 1;
+    dayNote.textContent =
+      n > 1
+        ? `One run is planned before each day: ${n} a week.`
+        : n === 1
+          ? "All the runs are planned in the week before that day."
+          : "No day picked: the runs are spread over the week.";
+  };
   const day = h(
-    "select",
-    h("option", { value: "" }, "Any time in the week"),
+    "div.day-picks",
+    { role: "group", "aria-label": "Ready by which days" },
     Object.entries(SHOP_DAYS).map(([v, l]) =>
-      h("option", { value: v, selected: v === r.ready_by_day }, l),
+      h(
+        "button.chip",
+        {
+          type: "button",
+          "aria-pressed": String(picked.has(v)),
+          onclick: (ev) => {
+            picked.has(v) ? picked.delete(v) : picked.add(v);
+            ev.currentTarget.setAttribute("aria-pressed", String(picked.has(v)));
+            showDays();
+          },
+        },
+        l,
+      ),
     ),
   );
   const time = h("input", { type: "time", value: r.ready_by_time });
@@ -2509,6 +2537,7 @@ function openRoutineSheet(r) {
     return { s, hours, withRes };
   });
   const err = h("p.error");
+  setTimeout(showDays);
   openSheet(
     h(
       "form",
@@ -2520,7 +2549,7 @@ function openRoutineSheet(r) {
             await api("PATCH", `routines/${r.id}`, {
               name: name.value,
               times_per_week: Number(times.value),
-              ready_by_day: day.value || null,
+              ready_by_days: Object.keys(SHOP_DAYS).filter((d) => picked.has(d)),
               ready_by_time: time.value || "18:00",
               owner_id: owner.value || null,
               steps: stepRows.map(({ s, hours, withRes }) =>
@@ -2544,7 +2573,7 @@ function openRoutineSheet(r) {
       h("h1", r.name),
       h("label", "Name", name),
       h("label", "How often each week", times),
-      h("label", "Ready by", day),
+      h("div.field", h("span.label", "Ready by (tap one or more days)"), day, dayNote),
       h("label", "At", time),
       h("label", "Whose job", owner),
       h("h2", "Steps (hours)"),
@@ -2890,25 +2919,7 @@ async function renderFamily() {
           ),
           h(
             "p.sub",
-            "Spoken out loud with Voice Monkey (its free plan: 200 a month). 0 = never. The rest still light up yellow; ask Alexa what did I miss.",
-          ),
-          h(
-            "button.link",
-            {
-              type: "button",
-              onclick: async () => {
-                try {
-                  const r = await api("POST", "voice/test");
-                  const say = (v) => (v === "ok" ? "sent" : v);
-                  alert(
-                    `Yellow light: ${say(r.yellow)}\nAlexa permission: ${r.permission}\nSaid out loud: ${say(r.voice)}`,
-                  );
-                } catch (e) {
-                  toast(e.message);
-                }
-              },
-            },
-            "Test the Echos",
+            "Spoken out loud with Voice Monkey (its free plan: 200 a month). 0 = never. The rest still light up yellow; ask Alexa what did I miss. To check the Echos, use Testing further down.",
           ),
         ]
       : null,
@@ -5769,8 +5780,31 @@ function openDeviceSheet(d) {
   const self = d.id === state.me.device_id;
   const canRemove = self || meIsPrimary;
   const err = h("p.error");
+  const title = h("h1", d.name);
+  const nameBox = h("input", { maxlength: 60, value: d.name, "aria-label": "Device name" });
+  const rename = h(
+    "form.rename",
+    {
+      onsubmit: async (ev) => {
+        ev.preventDefault();
+        const name = nameBox.value.trim();
+        if (!name || name === d.name) return;
+        try {
+          await api("PATCH", `devices/${d.id}`, { name });
+          toast("Renamed");
+          refresh();
+          openDeviceSheet({ ...d, name });
+        } catch (e) {
+          err.textContent = e.message;
+        }
+      },
+    },
+    h("label", "Name", nameBox),
+    h("button", { type: "submit" }, "Rename"),
+  );
   openSheet(
-    h("h1", d.name),
+    title,
+    rename,
     h(
       "p.sub",
       d.is_primary

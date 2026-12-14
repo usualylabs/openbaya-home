@@ -142,6 +142,45 @@ describe("routines API (#79, #80)", () => {
     expect(chores.some((c) => c.title === "Uniforms")).toBe(false);
   });
 
+  it("several ready-by days: one run before each, in its own window", async () => {
+    const home = await setUpHome();
+    const t = { token: home.token };
+    const bad = await call("POST", "/api/v0/routines", {
+      ...t,
+      body: { template: "laundry", ready_by_days: ["tue", "funday"] },
+    });
+    expect(bad.status).toBe(400);
+    const made = await call("POST", "/api/v0/routines", {
+      ...t,
+      body: { template: "laundry", ready_by_days: ["fri", "tue"] },
+    });
+    expect(made.status).toBe(201);
+    expect(made.body).toMatchObject({
+      ready_by_days: ["tue", "fri"],
+      ready_by_day: "tue",
+      times_per_week: 2,
+    });
+    const row = await testEnv.DB.prepare("SELECT * FROM routine WHERE id = ?")
+      .bind(made.body.id)
+      .first();
+    await testEnv.DB.prepare("DELETE FROM chore WHERE routine_id = ?").bind(made.body.id).run();
+    // Monday 14 Dec, 08:00: a run before Tuesday 18:00 and another before Friday 18:00.
+    const now = new Date("2026-12-14T08:00:00Z");
+    // eslint-disable-next-line @typescript-eslint/no-explicit-any
+    const r = await planRoutine(testEnv, (row as any).household_id, "Europe/London", row as any, {
+      now,
+    });
+    expect(r.created).toBe(2);
+    const { results } = await testEnv.DB.prepare(
+      "SELECT due_on, plan_key FROM chore WHERE routine_id = ? ORDER BY due_on",
+    )
+      .bind(made.body.id)
+      .all<{ due_on: string; plan_key: string }>();
+    expect(results.map((c) => c.plan_key)).toEqual(["2026-12-15", "2026-12-18"]);
+    expect(results[0]!.due_on <= "2026-12-14").toBe(true);
+    expect(results[1]!.due_on > "2026-12-15" && results[1]!.due_on < "2026-12-18").toBe(true);
+  });
+
   it("switching the dryer off lengthens the run", async () => {
     const home = await setUpHome();
     const t = { token: home.token };
