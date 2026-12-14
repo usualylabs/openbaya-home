@@ -5003,6 +5003,23 @@ async function openShareLinkSheet() {
   try {
     const { url } = await api("POST", "share-link");
     const box = h("textarea", { rows: 3, readonly: true }, url);
+    // For "Describe a shortcut" in the Shortcuts app (Apple Intelligence).
+    const prompt = [
+      "Make a shortcut called Add to OpenBaya.",
+      "It shows in the Share Sheet and accepts text, images, PDFs and files.",
+      `It gets the contents of the URL ${url} with method POST and a Form request body that has one field named file, of type File, set to the Shortcut Input.`,
+      "Then it shows a notification with the contents of that URL.",
+      "Nothing else: do not open any URL or app.",
+    ].join(" ");
+    const promptBox = h("textarea", { rows: 7, readonly: true }, prompt);
+    const copy = (text, area) => async () => {
+      try {
+        await navigator.clipboard.writeText(text);
+        toast("Copied");
+      } catch {
+        area.select();
+      }
+    };
     openSheet(
       h("h1", "iPhone Share menu"),
       h(
@@ -5029,7 +5046,22 @@ async function openShareLinkSheet() {
           "Copy link",
         ),
       ),
-      h("h2", "Make the Shortcut (once)"),
+      h("h2", "Quickest: let the iPhone build it"),
+      h(
+        "p.sub",
+        "With Apple Intelligence: copy this, open Shortcuts, tap +, and paste it into Describe a shortcut. Then check it against the steps below.",
+      ),
+      promptBox,
+      h(
+        "div.row",
+        { style: { marginTop: "12px" } },
+        h(
+          "button.primary",
+          { type: "button", onclick: copy(prompt, promptBox) },
+          "Copy prompt with link",
+        ),
+      ),
+      h("h2", "Or make the Shortcut yourself (once)"),
       h(
         "ol",
         h("li", "Copy the link above, then open the Shortcuts app and tap +."),
