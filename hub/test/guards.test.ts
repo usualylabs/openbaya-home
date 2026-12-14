@@ -157,7 +157,9 @@ describe("guards: bad input gets a clear no, never a crash", () => {
       ["GET", `events/${FAKE_ID}/source`, undefined],
     ] as const) {
       const res = await call(method, `/api/v0/${path}`, { ...t, body });
-      expect([404, 409], `${method} ${path}`).toContain(res.status);
+      // 503: a hub without push keys (like CI) says notifications aren't set up first.
+      expect([404, 409, 503], `${method} ${path}`).toContain(res.status);
+      expect(res.status, `${method} ${path}`).not.toBe(500);
     }
   });
 
