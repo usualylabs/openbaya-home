@@ -6,3 +6,4 @@ export * from "./layout";
 export * from "./meals";
 export * from "./bingrid";
 export * from "./termgrid";
+export * from "./schoolmenu";

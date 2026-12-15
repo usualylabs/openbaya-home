@@ -73,6 +73,7 @@ describe("rules API", () => {
         { when: "daily", time: "07:30", days: ["mon", "tue", "wed", "thu", "fri"] },
       ],
       ["Bins out tonight", true, { when: "bins.evening", time: "19:00" }],
+      ["Packed lunch tomorrow", true, { when: "packed.evening", time: "19:00" }],
       ["Renewals coming up", true, { when: "renewal", time: "08:00", days_before: [60, 30, 7] }],
       ["Due today", true, { when: "prep.due", time: "07:30" }],
       ["Load next year's calendars", true, { when: "calendar.ending", time: "09:00", weeks: 6 }],
@@ -94,13 +95,15 @@ describe("rules API", () => {
             social: 3,
             observance: 7,
             bin: 0,
+            lunch: 0,
+            packed: 1,
             other: 0,
           },
         },
       ],
     ]);
     // Listing again doesn't add more.
-    expect(await rules(home.token)).toHaveLength(8);
+    expect(await rules(home.token)).toHaveLength(9);
   });
 
   it("adds new kinds of rule to a household that already has some", async () => {
@@ -267,6 +270,27 @@ describe("plan-ahead reminders (M4)", () => {
     expect(await runRules(env, Date.parse("2026-12-08T19:00:30Z"))).toBe(1);
     expect(await runRules(env, Date.parse("2026-12-08T19:02:00Z"))).toBe(0); // once
     expect(await runRules(env, Date.parse("2026-12-09T19:00:30Z"))).toBe(0); // nothing on the 10th
+  });
+
+  it("says whose packed lunch to make, the evening before, and not for the menu itself", async () => {
+    const { env, post } = await setUp();
+    await post("events", {
+      title: "Packed lunch",
+      starts_at: "2026-12-09",
+      all_day: true,
+      kind: "packed",
+      notes: "Instead of: Fish pie",
+    });
+    await post("events", {
+      title: "School lunch: Pasta",
+      starts_at: "2026-12-10",
+      all_day: true,
+      kind: "lunch",
+    });
+    expect(await runRules(env, Date.parse("2026-12-08T18:59:00Z"))).toBe(0);
+    expect(await runRules(env, Date.parse("2026-12-08T19:00:30Z"))).toBe(1);
+    expect(await runRules(env, Date.parse("2026-12-08T19:02:00Z"))).toBe(0); // once
+    expect(await runRules(env, Date.parse("2026-12-09T19:00:30Z"))).toBe(0); // only a menu on the 10th
   });
 
   it("reminds about a renewal 60, 30 and 7 days ahead", async () => {

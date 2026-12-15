@@ -1763,3 +1763,66 @@ form.rename label {
 form.rename button {
   width: auto;
 }
+
+/* School lunch menu sheet */
+fieldset.menu-week {
+  border: 1px solid var(--line);
+  border-radius: 12px;
+  margin: 14px 0;
+  padding: 8px 12px 12px;
+}
+fieldset.menu-week legend {
+  font-weight: 700;
+  padding: 0 6px;
+}
+.menu-day {
+  margin-top: 10px;
+}
+.menu-day-head {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 8px;
+}
+textarea.menu-dishes {
+  margin-top: 4px;
+  min-height: 2.6em;
+}
+ul.menu-runs,
+ul.menu-specials {
+  list-style: none;
+  margin: 8px 0;
+  padding: 0;
+}
+li.menu-run,
+li.menu-special {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+  padding: 6px 0;
+  border-bottom: 1px solid var(--line);
+}
+li.menu-run input[type="date"],
+li.menu-special input[type="date"] {
+  flex: 1 1 140px;
+}
+li.menu-special textarea {
+  flex: 1 1 100%;
+}
+.sub.warn {
+  color: var(--sig);
+  flex-basis: 100%;
+}
+
+/* Drag along the all-day row to add an event over several days. */
+.tt-allday {
+  cursor: cell;
+  touch-action: none;
+  user-select: none;
+}
+.tt-allday.picking {
+  background: color-mix(in srgb, var(--sig) 25%, transparent);
+  outline: 2px dashed var(--sig);
+  outline-offset: -2px;
+}

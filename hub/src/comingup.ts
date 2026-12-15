@@ -19,6 +19,8 @@ export const DEFAULT_LEADS: Record<Kind, number> = {
   club: 1,
   vacation: 14,
   bin: 0,
+  lunch: 0,
+  packed: 1,
   other: 0,
 };
 export const MAX_LEAD = 90;
