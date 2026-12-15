@@ -1,4 +1,4 @@
-/* TV mode (M7, #20): 10-foot layout, dark, 32px body (24px floor), D-pad focus. */
+/* TV mode (M7, #20): 10-foot layout, dark, 2rem body (1.5rem floor), D-pad focus. */
 * {
   box-sizing: border-box;
 }
@@ -7,45 +7,58 @@ body {
   margin: 0;
   height: 100%;
 }
+/* One size for the whole screen, from the TV's own width and height: the same layout fits a
+   small 720p set and a big 4K one. 1rem is 16px on a 1920 x 1080 screen, less on smaller ones. */
+html {
+  font-size: clamp(8px, min(0.72vw, 1.3vh), 28px);
+}
+body {
+  display: flex;
+  flex-direction: column;
+}
+main {
+  flex: 1;
+  min-height: 0;
+}
 body {
   background: #0d1117;
   color: #f2f4f7;
   font:
-    32px/1.35 system-ui,
+    2rem/1.35 system-ui,
     "Segoe UI",
     Roboto,
     sans-serif;
-  padding: 40px 64px;
+  padding: 2.5rem 4rem;
   overflow: hidden;
 }
 header {
   display: flex;
   align-items: baseline;
-  gap: 32px;
-  margin-bottom: 28px;
+  gap: 2rem;
+  margin-bottom: 1.75rem;
 }
 .clock {
-  font-size: 88px;
+  font-size: 5.5rem;
   font-weight: 700;
   line-height: 1;
 }
 .date {
-  font-size: 40px;
+  font-size: 2.5rem;
   color: #aab3c0;
   flex: 1;
 }
 nav {
   display: flex;
-  gap: 16px;
+  gap: 1rem;
 }
 nav button {
   font: inherit;
-  font-size: 28px;
+  font-size: 1.75rem;
   color: #f2f4f7;
   background: #1b2230;
-  border: 3px solid transparent;
-  border-radius: 40px;
-  padding: 10px 28px;
+  border: 0.1875rem solid transparent;
+  border-radius: 2.5rem;
+  padding: 0.625rem 1.75rem;
   cursor: pointer;
 }
 nav button[aria-current="true"] {
@@ -58,8 +71,7 @@ nav button:focus {
 }
 main {
   display: flex;
-  gap: 48px;
-  height: calc(100% - 150px);
+  gap: 3rem;
 }
 .col {
   flex: 1;
@@ -70,35 +82,35 @@ main {
   flex: 2;
 }
 h2 {
-  font-size: 30px;
+  font-size: 1.875rem;
   color: #aab3c0;
   font-weight: 600;
-  margin: 0 0 14px;
+  margin: 0 0 0.875rem;
 }
 h2 + .empty {
   margin-top: 0;
 }
 ul {
   list-style: none;
-  margin: 0 0 28px;
+  margin: 0 0 1.75rem;
   padding: 0;
 }
 li {
   display: flex;
-  gap: 20px;
+  gap: 1.25rem;
   align-items: center;
-  padding: 12px 0;
+  padding: 0.75rem 0;
   border-bottom: 2px solid #1b2230;
 }
 .time {
-  width: 170px;
+  width: 10.625rem;
   flex: none;
   color: #aab3c0;
   font-variant-numeric: tabular-nums;
 }
 .dot {
-  width: 22px;
-  height: 22px;
+  width: 1.375rem;
+  height: 1.375rem;
   border-radius: 50%;
   flex: none;
   background: #556;
@@ -112,78 +124,78 @@ li {
 }
 .who {
   color: #aab3c0;
-  font-size: 26px;
+  font-size: 1.625rem;
   flex: none;
 }
 .empty {
   color: #7d8796;
-  margin: 8px 0 28px;
+  margin: 0.5rem 0 1.75rem;
 }
 .days {
   display: grid;
   grid-template-columns: repeat(7, minmax(0, 1fr));
-  gap: 16px;
+  gap: 1rem;
   width: 100%;
 }
 .day {
   background: #151b26;
-  border-radius: 16px;
-  padding: 16px;
+  border-radius: 1rem;
+  padding: 1rem;
   overflow: hidden;
 }
 .day h3 {
-  margin: 0 0 10px;
-  font-size: 26px;
+  margin: 0 0 0.625rem;
+  font-size: 1.625rem;
 }
 .day.today h3 {
   color: var(--sig);
 }
 .day p {
-  margin: 0 0 8px;
-  font-size: 24px;
+  margin: 0 0 0.5rem;
+  font-size: 1.5rem;
   line-height: 1.25;
 }
 .day small {
   color: #aab3c0;
   display: block;
-  font-size: 24px;
+  font-size: 1.5rem;
 }
 .pair {
-  margin: 60px auto;
+  margin: 3.75rem auto;
   text-align: center;
 }
 .code {
-  font-size: 160px;
+  font-size: 10rem;
   font-weight: 700;
-  letter-spacing: 24px;
+  letter-spacing: 1.5rem;
   color: var(--sig);
-  margin: 24px 0;
+  margin: 1.5rem 0;
 }
 .keys {
   position: fixed;
-  right: 24px;
-  bottom: 24px;
+  right: 1.5rem;
+  bottom: 1.5rem;
   background: #1b2230;
-  padding: 12px 20px;
-  border-radius: 12px;
-  font-size: 24px;
+  padding: 0.75rem 1.25rem;
+  border-radius: 0.75rem;
+  font-size: 1.5rem;
 }
 .stale {
   color: #f0b429;
-  font-size: 24px;
+  font-size: 1.5rem;
 }
 
 /* The number to press on the remote for each view. */
 #views .num {
   opacity: 0.55;
-  margin-right: 4px;
+  margin-right: 0.25rem;
 }
 
 /* Where and until when, under each event. */
 .what .sub {
   display: block;
-  margin-top: 4px;
-  font-size: 24px;
+  margin-top: 0.25rem;
+  font-size: 1.5rem;
   color: #aab3c0;
 }
 
@@ -192,12 +204,12 @@ li {
 }
 #clock small {
   font-size: 0.4em;
-  margin-left: 6px;
+  margin-left: 0.375rem;
 }
 
 .day p {
-  border-left: 4px solid transparent;
-  padding-left: 8px;
+  border-left: 0.25rem solid transparent;
+  padding-left: 0.5rem;
 }
 .day .where {
   margin-top: 2px;
@@ -304,11 +316,11 @@ nav button {
   border: 1px solid var(--line);
 }
 .col {
-  border-radius: 28px;
-  padding: 24px 28px;
+  border-radius: 1.75rem;
+  padding: 1.5rem 1.75rem;
 }
 .day {
-  border-radius: 24px;
+  border-radius: 1.5rem;
 }
 nav button {
   color: var(--text);
@@ -347,8 +359,8 @@ nav button[aria-current="true"] {
   --logo: url(/brand/logo-meadow.svg);
 }
 .brand-mark {
-  width: 64px;
-  height: 80px;
+  width: 4rem;
+  height: 5rem;
   align-self: center;
   flex: none;
   background: var(--logo) center / contain no-repeat;
@@ -360,17 +372,17 @@ li.is-past {
 }
 li.is-now {
   background: rgba(79, 209, 165, 0.16);
-  box-shadow: inset 6px 0 0 #4fd1a5;
-  padding-left: 16px;
+  box-shadow: inset 0.375rem 0 0 #4fd1a5;
+  padding-left: 1rem;
 }
 li.is-next {
   background: rgba(255, 106, 43, 0.14);
-  box-shadow: inset 6px 0 0 #ff6a2b;
-  padding-left: 16px;
+  box-shadow: inset 0.375rem 0 0 #ff6a2b;
+  padding-left: 1rem;
 }
 .status {
   display: block;
-  font-size: 20px;
+  font-size: 1.25rem;
   letter-spacing: 0.05em;
   text-transform: uppercase;
 }
@@ -382,6 +394,6 @@ li.is-next .status {
 }
 .dots {
   display: flex;
-  gap: 6px;
+  gap: 0.375rem;
   flex: none;
 }
