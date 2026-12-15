@@ -4213,6 +4213,7 @@ const CAPTURED = {
   share: "shared from another app",
   voice: "by voice",
   manual: "by hand",
+  menu: "from the school lunch menu",
 };
 const PLATFORMS = { ios: "iPhone", android: "Android", webos: "LG TV", alexa: "Alexa", other: "" };
 
