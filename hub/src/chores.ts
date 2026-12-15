@@ -341,11 +341,12 @@ export async function clearDone(url: URL, ctx: Ctx): Promise<Response> {
   const list = oneOf(url.searchParams.get("list"), LISTS, "list");
   const res = await ctx.env.DB.prepare(
     `DELETE FROM chore AS c WHERE c.household_id = ? AND ${VISIBLE}
-       AND c.list = ? AND c.done_at IS NOT NULL`,
+       AND c.list = ? AND c.done_at IS NOT NULL RETURNING id`,
   )
     .bind(ctx.householdId, ctx.personId, list)
-    .run();
-  return json({ deleted: res.meta.changes ?? 0 });
+    .all();
+  // Count the items, not the rows that go with them (their history).
+  return json({ deleted: res.results.length });
 }
 
 export async function deleteChore(id: string, ctx: Ctx): Promise<Response> {

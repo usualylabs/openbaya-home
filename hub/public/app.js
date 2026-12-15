@@ -2393,6 +2393,7 @@ function openItemSheet(c) {
         h("button", { type: "button", onclick: closeSheet }, "Cancel"),
         h("button.primary", { type: "submit" }, "Save"),
       ),
+      historySection("chore", c),
     ),
   );
 }
@@ -3829,6 +3830,78 @@ function criticalSettings() {
       ),
     ),
   );
+}
+
+const HISTORY_VERBS = {
+  added: "Added",
+  changed: "Changed",
+  source: "Kept the original",
+  done: "Ticked off",
+  reopened: "Un-ticked",
+};
+const CAPTURED = {
+  photo: "from a photo",
+  pdf: "from a PDF",
+  paste: "from a pasted message",
+  share: "shared from another app",
+  voice: "by voice",
+  manual: "by hand",
+};
+const PLATFORMS = { ios: "iPhone", android: "Android", webos: "LG TV", alexa: "Alexa", other: "" };
+
+function historyWhen(iso) {
+  return new Date(iso).toLocaleString(undefined, {
+    weekday: "short",
+    day: "numeric",
+    month: "short",
+    hour: "numeric",
+    minute: "2-digit",
+  });
+}
+
+/** Who added or changed it, from which device, and when: closed until tapped. */
+function historySection(kind, item) {
+  const box = h("details.history", h("summary", "History"));
+  api("GET", `${kind === "event" ? "events" : "chores"}/${item.id}/history`)
+    .then((r) => {
+      const rows = r.entries.map((x) => {
+        const what =
+          x.action === "added" && CAPTURED[x.detail]
+            ? `Added ${CAPTURED[x.detail]}`
+            : x.action === "changed" && x.detail
+              ? `Changed ${x.detail}`
+              : HISTORY_VERBS[x.action] || x.action;
+        const device = [x.device_name || "a removed device", PLATFORMS[x.platform]]
+          .filter(Boolean)
+          .join(", ");
+        return h(
+          "li",
+          h("b", what),
+          h("span.sub", x.person_name ? ` by ${x.person_name} on ${device}` : ` on ${device}`),
+          h("div.sub", historyWhen(x.at)),
+        );
+      });
+      const first = r.entries[r.entries.length - 1];
+      const origin = r.calendar
+        ? `From the linked calendar "${r.calendar}"`
+        : r.routine
+          ? "Planned by a routine"
+          : null;
+      const hint = first
+        ? `added by ${first.person_name || first.device_name || "someone"}, ${historyWhen(first.at)}`
+        : origin
+          ? origin.toLowerCase()
+          : "";
+      const parts = [
+        h("summary", "History", hint ? h("span.sub", ` · ${hint}`) : null),
+        origin ? h("p.sub", origin) : null,
+        rows.length ? h("ul.history-list", rows) : null,
+        !rows.length && !origin ? h("p.sub", "Added before OpenBaya kept a history.") : null,
+      ];
+      box.replaceChildren(...parts.filter(Boolean));
+    })
+    .catch(() => box.remove());
+  return box;
 }
 
 /** What an event was read from: the message and the picture, at the bottom of the sheet. */
@@ -5518,6 +5591,7 @@ function openEventSheet(existing, draft) {
           : h("button", { type: "button", onclick: closeSheet }, "Cancel"),
         h("button.primary", { type: "submit" }, isEdit ? "Save" : "Add"),
       ),
+      isEdit ? historySection("event", existing) : null,
     ),
   );
 }

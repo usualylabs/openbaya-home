@@ -102,7 +102,8 @@ In the demo hub (`npm run dev` in `hub`, port 8800, with a demo family and **inv
 - [ ] Add an event, edit it, delete it: it appears and disappears on Today, Week and Month.
 - [ ] An all-day event shows on its day only (not the day after).
 - [ ] Week opens in each mode (Week, Times, Month); Lists and Family open.
-- [ ] `/tv` opens and shows Today.
+- [ ] `/tv` opens and shows Today, with Tomorrow and Coming up under it; at 1280 x 720 and 3840 x 2160 nothing is cut off or oversized.
+- [ ] Edit an event: the History section at the bottom is closed, says who added it, and opens to show each change with device and time.
 - [ ] After deploy: `/health` returns `{"status":"ok","db":"ok"}`.
 
 ## 6. End-to-end checklist by area

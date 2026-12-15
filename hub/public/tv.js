@@ -236,6 +236,7 @@
     );
   }
   function list(title, items, row, empty) {
+    if (!items.length && !empty) return "";
     return (
       "<h2>" +
       esc(title) +
@@ -247,7 +248,21 @@
   }
 
   function briefView(kind) {
-    return api("GET", "brief/" + kind).then(function (r) {
+    var extra =
+      kind === "morning"
+        ? Promise.all([
+            api("GET", "brief/evening").catch(function () {
+              return null;
+            }),
+            api("GET", "coming-up").catch(function () {
+              return null;
+            }),
+          ])
+        : Promise.resolve([null, null]);
+    return Promise.all([api("GET", "brief/" + kind), extra]).then(function (all) {
+      var r = all[0];
+      var tomorrow = all[1][0] && all[1][0].data;
+      var coming = all[1][1] && all[1][1].data;
       var b = r.data;
       var bins = b.events.filter(function (e) {
         return e.kind === "bin";
@@ -266,11 +281,33 @@
           eventRow,
           "Nothing in the calendar " + when + ".",
         ) +
+        (tomorrow
+          ? list(
+              "Tomorrow",
+              tomorrow.events.filter(function (e) {
+                return e.kind !== "bin";
+              }),
+              eventRow,
+              "Nothing in the calendar tomorrow.",
+            )
+          : "") +
+        (coming && coming.items.length
+          ? list(
+              "Coming up",
+              coming.items
+                .filter(function (it) {
+                  return it.days > 1;
+                })
+                .slice(0, 5),
+              comingRow,
+              "",
+            )
+          : "") +
         "</div>" +
         '<div class="col">' +
         (bins.length ? list("Bins", bins, eventRow, "") : "") +
         list("Meals", b.meals, mealRow, "No meals planned.") +
-        list("Chores", b.chores.slice(0, 6), choreRow, "No chores due.") +
+        list("Chores", b.chores.slice(0, 10), choreRow, "No chores due.") +
         "</div>"
       );
     });
@@ -323,28 +360,25 @@
       var items = r.data.items.slice(0, 10);
       return (
         '<div class="col wide">' +
-        list(
-          "Coming up",
-          items,
-          function (it) {
-            return (
-              '<li><span class="time">' +
-              esc(it.days === 1 ? "Tomorrow" : "In " + it.days + " days") +
-              "</span>" +
-              '<span class="what">' +
-              esc(named(it.event)) +
-              "</span>" +
-              (it.prep.total
-                ? '<span class="who">' + it.prep.done + "/" + it.prep.total + " ready</span>"
-                : "") +
-              "</li>"
-            );
-          },
-          "Nothing coming up.",
-        ) +
+        list("Coming up", items, comingRow, "Nothing coming up.") +
         "</div>"
       );
     });
+  }
+
+  function comingRow(it) {
+    return (
+      '<li><span class="time">' +
+      esc(it.days === 1 ? "Tomorrow" : "In " + it.days + " days") +
+      "</span>" +
+      '<span class="what">' +
+      esc(named(it.event)) +
+      "</span>" +
+      (it.prep.total
+        ? '<span class="who">' + it.prep.done + "/" + it.prep.total + " ready</span>"
+        : "") +
+      "</li>"
+    );
   }
 
   function load() {

@@ -2,7 +2,12 @@
 
 Every change to OpenBaya, newest first. Each line is one merged change; the number is its pull request in the main repository.
 
-## 2026-12-14 (latest)
+## 2026-12-15 (latest)
+
+- TV fits any screen: every size scales with the TV's own width and height (smaller on a 720p set, larger on 4K), and Today also shows tomorrow and what's coming up
+- History at the bottom of each event and to-do (closed until tapped): who added or changed it, what changed, from which device, and when; deleted with the item; Just me to-dos stay private
+
+## 2026-12-14
 
 - Guard tests: every signed-in route refuses requests without a key, removed devices are locked out, 3-minute single-use codes, only the primary phone can wipe, bad input never crashes, text stays text, private stays private, deleting an event deletes its source; more tests for the share notification, test alerts, Got it and routines. Privacy notices corrected: an event keeps its source on the hub, and the iPhone Share menu passes through the hub for up to an hour
 - Pairing codes for new phones and TVs now last 3 minutes instead of 10; the unused spike secret was removed from the hub; the Share menu tests get more time when the whole suite runs

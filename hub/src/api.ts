@@ -69,6 +69,7 @@ import {
 } from "./shopping";
 import { getVapidKey, sendTest, subscribe, testDevice, testPerson, unsubscribe } from "./notify";
 import { testVoice } from "./voice";
+import { getHistory, historied } from "./history";
 import { listRules, updateRule } from "./rules";
 import {
   createSource,
@@ -146,10 +147,31 @@ export const routes: [string, RegExp, Handler][] = [
   ["GET", /^meals$/, (_r, c, _p, u) => getMeals(u, c)],
   ["PATCH", new RegExp(`^meals/${ID}$`), (r, c, p) => updateMeal(p[0]!, r, c)],
   ["DELETE", new RegExp(`^meals/${ID}$`), (_r, c, p) => deleteMeal(p[0]!, c)],
-  ["POST", /^events$/, replanning((r, c) => createEvent(r, c))],
-  ["PATCH", new RegExp(`^events/${ID}$`), replanning((r, c, p) => updateEvent(p[0]!, r, c))],
+  [
+    "POST",
+    /^events$/,
+    historied(
+      "event",
+      "added",
+      replanning((r, c) => createEvent(r, c)),
+    ),
+  ],
+  [
+    "PATCH",
+    new RegExp(`^events/${ID}$`),
+    historied(
+      "event",
+      "changed",
+      replanning((r, c, p) => updateEvent(p[0]!, r, c)),
+    ),
+  ],
+  ["GET", new RegExp(`^events/${ID}/history$`), (_r, c, p) => getHistory("event", p[0]!, c)],
   ["GET", new RegExp(`^events/${ID}/source$`), (_r, c, p) => getSource(p[0]!, c)],
-  ["PUT", new RegExp(`^events/${ID}/source$`), (r, c, p) => putSource(p[0]!, r, c)],
+  [
+    "PUT",
+    new RegExp(`^events/${ID}/source$`),
+    historied("event", "source", (r, c, p) => putSource(p[0]!, r, c)),
+  ],
   ["GET", /^alerts$/, (_r, c) => listAlerts(c)],
   ["POST", new RegExp(`^alerts/${ID}/ack$`), (_r, c, p) => ackAlert(c.env, p[0]!, null, c)],
   ["DELETE", new RegExp(`^events/${ID}$`), replanning((r, c, p) => deleteEvent(p[0]!, c, r))],
@@ -163,11 +185,24 @@ export const routes: [string, RegExp, Handler][] = [
   ["PATCH", new RegExp(`^resources/${ID}$`), (r, c, p) => updateResource(p[0]!, r, c)],
   ["DELETE", new RegExp(`^resources/${ID}$`), (_r, c, p) => deleteResource(p[0]!, c)],
   ["GET", /^chores$/, (_r, c, _p, u) => listChores(u, c)],
-  ["POST", /^chores$/, (r, c) => createChore(r, c)],
+  ["POST", /^chores$/, historied("chore", "added", (r, c) => createChore(r, c))],
   ["POST", /^chores\/clear$/, (_r, c, _p, u) => clearDone(u, c)],
-  ["POST", new RegExp(`^chores/${ID}/complete$`), (_r, c, p, u) => completeChore(p[0]!, c, u)],
-  ["POST", new RegExp(`^chores/${ID}/reopen$`), (_r, c, p) => reopenChore(p[0]!, c)],
-  ["PATCH", new RegExp(`^chores/${ID}$`), (r, c, p) => updateChore(p[0]!, r, c)],
+  [
+    "POST",
+    new RegExp(`^chores/${ID}/complete$`),
+    historied("chore", "done", (_r, c, p, u) => completeChore(p[0]!, c, u)),
+  ],
+  [
+    "POST",
+    new RegExp(`^chores/${ID}/reopen$`),
+    historied("chore", "reopened", (_r, c, p) => reopenChore(p[0]!, c)),
+  ],
+  [
+    "PATCH",
+    new RegExp(`^chores/${ID}$`),
+    historied("chore", "changed", (r, c, p) => updateChore(p[0]!, r, c)),
+  ],
+  ["GET", new RegExp(`^chores/${ID}/history$`), (_r, c, p) => getHistory("chore", p[0]!, c)],
   ["DELETE", new RegExp(`^chores/${ID}$`), (_r, c, p) => deleteChore(p[0]!, c)],
   ["GET", /^sources$/, (_r, c) => listSources(c)],
   ["POST", /^sources$/, (r, c) => createSource(r, c)],
