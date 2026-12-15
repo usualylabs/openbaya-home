@@ -137,6 +137,27 @@ describe("school lunch menus", () => {
     expect((await call("DELETE", `/api/v0/school-menus/${made.body.id}`, t)).status).toBe(404);
   });
 
+  it("each entry made from the menu has its History: from the menu, by whom, on which device", async () => {
+    const home = await setUpHome();
+    await call("POST", "/api/v0/school-menus", {
+      token: home.token,
+      body: { weeks: WEEKS, schedule: [{ start: "2027-09-06", week: 0 }], for_ids: [home.kid] },
+    });
+    const { results } = await testEnv.DB.prepare(
+      "SELECT id FROM event WHERE json_extract(meta, '$.menu_id') IS NOT NULL",
+    ).all<{ id: string }>();
+    expect(results.length).toBe(6);
+    for (const { id } of results) {
+      const h = await call("GET", `/api/v0/events/${id}/history`, { token: home.token });
+      expect(h.body.entries).toHaveLength(1);
+      expect(h.body.entries[0]).toMatchObject({
+        action: "added",
+        detail: "menu",
+        device_kind: "phone",
+      });
+    }
+  });
+
   it("the menu stays out of the morning briefing; a packed lunch doesn't", async () => {
     const home = await setUpHome();
     await call("POST", "/api/v0/events", {

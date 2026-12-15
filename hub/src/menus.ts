@@ -143,15 +143,18 @@ async function plan(ctx: Ctx, menu: Menu): Promise<{ lunches: number; packed: nu
   }
   for (const sp of menu.specials)
     days.set(sp.date, { dishes: sp.dishes, packed: sp.packed, week: "Special" });
-  const insert = (date: string, kind: string, title: string, notes: string | null) =>
-    db
+  const made: string[] = [];
+  const insert = (date: string, kind: string, title: string, notes: string | null) => {
+    const id = newId();
+    made.push(id);
+    return db
       .prepare(
         `INSERT INTO event (id, household_id, source_id, owner_id, title, location, starts_at, ends_at, all_day,
                             kind, kind_ext, notes, captured_via, meta, dedupe_key, updated_at, remind, also_for)
          VALUES (?, ?, NULL, ?, ?, NULL, ?, ?, 1, ?, ?, ?, NULL, ?, ?, ?, NULL, ?)`,
       )
       .bind(
-        newId(),
+        id,
         ctx.householdId,
         who[0] ?? null,
         title,
@@ -165,6 +168,7 @@ async function plan(ctx: Ctx, menu: Menu): Promise<{ lunches: number; packed: nu
         nowIso(),
         who.length > 1 ? JSON.stringify(who.slice(1)) : null,
       );
+  };
   const writes = [
     db
       .prepare("DELETE FROM event WHERE household_id = ? AND json_extract(meta, '$.menu_id') = ?")
@@ -197,6 +201,32 @@ async function plan(ctx: Ctx, menu: Menu): Promise<{ lunches: number; packed: nu
       packed++;
     }
   }
+  // Each entry's History says it came from the school menu, saved on this device by this person.
+  const by = await db
+    .prepare(
+      `SELECT d.name AS device_name, d.kind AS device_kind, d.platform, p.display_name AS person_name
+         FROM device d LEFT JOIN person p ON p.id = d.person_id WHERE d.id = ?`,
+    )
+    .bind(ctx.deviceId)
+    .first<Record<string, string | null>>();
+  for (const id of made)
+    writes.push(
+      db
+        .prepare(
+          `INSERT INTO item_history (household_id, event_id, action, detail, device_id, device_name,
+                                     device_kind, platform, person_name)
+           VALUES (?, ?, 'added', 'menu', ?, ?, ?, ?, ?)`,
+        )
+        .bind(
+          ctx.householdId,
+          id,
+          ctx.deviceId,
+          by?.device_name ?? null,
+          by?.device_kind ?? null,
+          by?.platform ?? null,
+          by?.person_name ?? null,
+        ),
+    );
   for (let i = 0; i < writes.length; i += 50) await db.batch(writes.slice(i, i + 50));
   return { lunches, packed };
 }
