@@ -4,6 +4,11 @@ Every change to OpenBaya, newest first. Each line is one merged change; the numb
 
 ## 2026-12-15 (latest)
 
+- School lunch menus: open the menu PDF with Photo or PDF; each week's dishes by day are read from the table, with which Monday runs which week (dates that aren't Mondays flagged). Tick the packed-lunch days and who they're for; only those show on the calendar, the full menu is kept under a School menu kind. Swap weeks, add special days, or add a menu by hand in Family → School lunches. Term holidays are skipped
+- Packed lunch tomorrow: a new reminder the evening before (its own time in Reminders), to the adults and the Echo
+- School menu and Term dates start hidden under Show or hide kinds (once per phone; switch them on any time)
+- Drag along the all-day row in Times to add an event over several days; all-day events have an Until day (re-saving a multi-day event no longer shortens it to one day)
+- Copy an event: a filled-in new event to change the day or anything else
 - TV fits any screen: every size scales with the TV's own width and height (smaller on a 720p set, larger on 4K), and Today also shows tomorrow and what's coming up
 - History at the bottom of each event and to-do (closed until tapped): who added or changed it, what changed, from which device, and when; deleted with the item; Just me to-dos stay private
 

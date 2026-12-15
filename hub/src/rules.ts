@@ -7,7 +7,7 @@ import { mealsBetween } from "./meals";
 import { openChores } from "./chores";
 import type { Env } from "./env";
 import { cleanLeads, comingUp, DEFAULT_LEADS, MAX_LEAD } from "./comingup";
-import { eventsBetween, KINDS, onDay, type EventView, type Kind } from "./events";
+import { eventsBetween, KINDS, loadPeople, onDay, type EventView, type Kind } from "./events";
 import type { Ctx } from "./household";
 import { bad, HttpError, json, newId, readJson } from "./http";
 import { notifyPerson, vapidFrom, type Notice } from "./notify";
@@ -61,6 +61,8 @@ export type Trigger =
   | { when: "daily"; time: string; days: Day[] }
   // M4: the evening before a bin collection (#64)
   | { when: "bins.evening"; time: string }
+  // The evening before a packed-lunch day from a school menu.
+  | { when: "packed.evening"; time: string }
   // M4: renewals this many days ahead (#63)
   | { when: "renewal"; time: string; days_before: number[] }
   // M4: prep and car park items due today, to whoever they are for (#62)
@@ -111,6 +113,11 @@ const DEFAULTS: { name: string; trigger: Trigger; action: Action; enabled?: fals
   {
     name: "Bins out tonight",
     trigger: { when: "bins.evening", time: "19:00" },
+    action: { to: "household", via: ["push"] },
+  },
+  {
+    name: "Packed lunch tomorrow",
+    trigger: { when: "packed.evening", time: "19:00" },
     action: { to: "household", via: ["push"] },
   },
   {
@@ -391,8 +398,8 @@ async function runDaily(env: Env, rule: Rule, hh: Household, ctx: Ctx, now: numb
   const late = local.minutes - (h * 60 + m);
   if (late < 0 || late * 60_000 >= CATCH_UP_MS) return 0;
 
-  const events = (await eventsBetween(ctx, local.date, 1)).filter((e) =>
-    onDay(e, local.date, hh.timezone),
+  const events = (await eventsBetween(ctx, local.date, 1)).filter(
+    (e) => onDay(e, local.date, hh.timezone) && e.kind !== "lunch",
   );
   const chores = (await openChores(ctx, local.date)).filter(
     (c) => !c.due_on || c.due_on <= local.date,
@@ -438,6 +445,32 @@ async function runBinsEvening(env: Env, rule: Rule, hh: Household, ctx: Ctx, now
   };
   return send(env, rule, `bins:${tomorrow}`, await everyone(env, hh.id), notice);
 }
+
+/** "Packed lunch tomorrow for Maya", the evening before, to the adults (and the Echo). */
+async function runPackedEvening(env: Env, rule: Rule, hh: Household, ctx: Ctx, now: number) {
+  if (rule.trigger.when !== "packed.evening") return 0;
+  const local = localParts(now, hh.timezone);
+  if (!isTime(rule.trigger, local)) return 0;
+  const tomorrow = addDays(local.date, 1);
+  const packed = (await eventsBetween(ctx, tomorrow, 1)).filter(
+    (e) => e.kind === "packed" && eventDate(e, hh.timezone) === tomorrow,
+  );
+  if (!packed.length) return 0;
+  const people = await loadPeople(ctx);
+  const names = [...new Set(packed.flatMap((e) => e.for_ids))]
+    .map((id) => people.get(id)?.display_name)
+    .filter((n): n is string => Boolean(n));
+  const notice: Notice = {
+    title: names.length ? `Packed lunch tomorrow for ${listNames(names)}` : "Packed lunch tomorrow",
+    body: packed.find((e) => e.notes)?.notes ?? "Pack it tonight.",
+    url: "/#week",
+    tag: `packed-${tomorrow}`,
+  };
+  return send(env, rule, `packed:${tomorrow}`, await adults(env, hh.id), notice);
+}
+
+const listNames = (n: string[]) =>
+  n.length < 2 ? (n[0] ?? "") : `${n.slice(0, -1).join(", ")} and ${n[n.length - 1]}`;
 
 /** #63: "Car insurance renewal in 30 days" with who it's with and last year's price. */
 async function runRenewals(env: Env, rule: Rule, hh: Household, ctx: Ctx, now: number) {
@@ -710,6 +743,7 @@ export async function runRules(env: Env, now = Date.now()): Promise<number> {
         sent += await runEventReminders(env, rule, hh, ctx, now);
         sent += await runDaily(env, rule, hh, ctx, now);
         sent += await runBinsEvening(env, rule, hh, ctx, now);
+        sent += await runPackedEvening(env, rule, hh, ctx, now);
         sent += await runRenewals(env, rule, hh, ctx, now);
         sent += await runPrepDue(env, rule, hh, now);
         sent += await runCalendarEnding(env, rule, hh, now);

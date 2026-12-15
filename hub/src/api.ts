@@ -70,6 +70,7 @@ import {
 import { getVapidKey, sendTest, subscribe, testDevice, testPerson, unsubscribe } from "./notify";
 import { testVoice } from "./voice";
 import { getHistory, historied } from "./history";
+import { createMenu, deleteMenu, listMenus, updateMenu } from "./menus";
 import { listRules, updateRule } from "./rules";
 import {
   createSource,
@@ -175,6 +176,10 @@ export const routes: [string, RegExp, Handler][] = [
   ["GET", /^alerts$/, (_r, c) => listAlerts(c)],
   ["POST", new RegExp(`^alerts/${ID}/ack$`), (_r, c, p) => ackAlert(c.env, p[0]!, null, c)],
   ["DELETE", new RegExp(`^events/${ID}$`), replanning((r, c, p) => deleteEvent(p[0]!, c, r))],
+  ["GET", /^school-menus$/, (_r, c) => listMenus(c)],
+  ["POST", /^school-menus$/, (r, c) => createMenu(r, c)],
+  ["PATCH", new RegExp(`^school-menus/${ID}$`), (r, c, p) => updateMenu(p[0]!, r, c)],
+  ["DELETE", new RegExp(`^school-menus/${ID}$`), (_r, c, p) => deleteMenu(p[0]!, c)],
   ["GET", /^routines$/, (_r, c) => listRoutines(c)],
   ["POST", /^routines$/, (r, c) => createRoutine(r, c)],
   ["PATCH", new RegExp(`^routines/${ID}$`), (r, c, p) => updateRoutine(p[0]!, r, c)],

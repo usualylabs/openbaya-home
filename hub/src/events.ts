@@ -24,6 +24,8 @@ export const KINDS = [
   "renewal",
   "club",
   "vacation",
+  "lunch",
+  "packed",
   "other",
 ] as const;
 export type Kind = (typeof KINDS)[number];

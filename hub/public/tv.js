@@ -320,6 +320,10 @@
         '<div class="days">' +
         days
           .map(function (d, i) {
+            // The school menu stays on phones, under its own kind; packed lunches show.
+            d.events = d.events.filter(function (e) {
+              return e.kind !== "lunch";
+            });
             var dinner = d.meals.filter(function (m) {
               return m.slot === "dinner";
             })[0];

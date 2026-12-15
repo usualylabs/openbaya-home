@@ -1029,9 +1029,20 @@ async function renderWeekTimes(toggle) {
         h(`div.tt-head${d.date === today ? ".today" : ""}`, shortDate(d.date)),
       ),
       h("div.tt-corner.tt-allday-label", "All day"),
-      agenda.days.map((d) =>
+      agenda.days.map((d, i) =>
         h(
           "div.tt-allday",
+          {
+            "data-day": String(i),
+            "data-date": d.date,
+            title: "Drag across days to add an all-day event",
+            onpointerdown: (ev) => {
+              if (ev.target !== ev.currentTarget) return; // a pill: open it instead
+              ev.preventDefault();
+              allDayDrag = { from: i, to: i };
+              markAllDay();
+            },
+          },
           shown(d.events)
             .filter((e) => e.all_day)
             .map((e) =>
@@ -1056,6 +1067,37 @@ async function renderWeekTimes(toggle) {
     fab(() => openEventSheet(), "Add an event"),
   );
 }
+
+/** The days being dragged across in the Times all-day row. */
+let allDayDrag = null;
+function markAllDay() {
+  for (const cell of document.querySelectorAll(".tt-allday")) {
+    const n = Number(cell.dataset.day);
+    const on =
+      allDayDrag &&
+      n >= Math.min(allDayDrag.from, allDayDrag.to) &&
+      n <= Math.max(allDayDrag.from, allDayDrag.to);
+    cell.classList.toggle("picking", Boolean(on));
+  }
+}
+document.addEventListener("pointermove", (ev) => {
+  if (!allDayDrag) return;
+  const cell = document.elementFromPoint(ev.clientX, ev.clientY)?.closest?.(".tt-allday");
+  if (cell && cell.dataset.day !== undefined && Number(cell.dataset.day) !== allDayDrag.to) {
+    allDayDrag.to = Number(cell.dataset.day);
+    markAllDay();
+  }
+});
+document.addEventListener("pointerup", () => {
+  if (!allDayDrag) return;
+  const days = [...document.querySelectorAll(".tt-allday")].map((c) => c.dataset.date);
+  const a = Math.min(allDayDrag.from, allDayDrag.to);
+  const b = Math.max(allDayDrag.from, allDayDrag.to);
+  allDayDrag = null;
+  markAllDay();
+  if (days[a])
+    openEventSheet(null, { date: days[a], end_date: days[b], all_day: true, slot: true });
+});
 
 let monthOffset = 0;
 let monthPicked = null;
@@ -1243,22 +1285,49 @@ const KIND_PLURALS = {
   renewal: "Renewals",
   club: "Kids clubs",
   vacation: "Vacations",
+  packed: "Packed lunch",
+  lunch: "School menu",
+  term: "Term dates",
   other: "Other",
 };
 const HIDDEN_KEY = "openbaya.hidden-kinds";
+/** Kept for looking up, not for seeing every day: hidden until switched on. */
+const HIDDEN_AT_FIRST = ["lunch", "term"];
+const DEFAULTED_KEY = "openbaya.kinds-defaulted";
 
 /** Kinds hidden on this phone only (#65). */
 function hiddenKinds() {
+  let hidden;
   try {
-    return new Set(JSON.parse(localStorage.getItem(HIDDEN_KEY) || "[]"));
+    hidden = new Set(JSON.parse(localStorage.getItem(HIDDEN_KEY) || "[]"));
   } catch {
-    return new Set();
+    hidden = new Set();
   }
+  // A kind that starts hidden is hidden once, the first time this phone sees it, and then
+  // stays however it's switched.
+  try {
+    const done = new Set(JSON.parse(localStorage.getItem(DEFAULTED_KEY) || "[]"));
+    const fresh = HIDDEN_AT_FIRST.filter((k) => !done.has(k));
+    if (fresh.length) {
+      fresh.forEach((k) => (hidden.add(k), done.add(k)));
+      localStorage.setItem(HIDDEN_KEY, JSON.stringify([...hidden]));
+      localStorage.setItem(DEFAULTED_KEY, JSON.stringify([...done]));
+    }
+  } catch {
+    // private mode: nothing to remember
+  }
+  return hidden;
+}
+
+/** Which "Show" chip an event belongs to: term closures have their own. */
+function filterKind(e) {
+  if (e.kind === "school" && e.meta?.term && e.meta?.closed) return "term";
+  return e.kind ?? "other";
 }
 
 function shown(events) {
   const hidden = hiddenKinds();
-  return events.filter((e) => !hidden.has(e.kind ?? "other"));
+  return events.filter((e) => !hidden.has(filterKind(e)));
 }
 
 /** "Show" chips: tap a kind to hide it on this phone. */
@@ -1291,7 +1360,7 @@ function kindFilter() {
 
 /** Coming up (#66): events within their lead time, with prep progress. */
 function comingUpSection(items) {
-  const list = items.filter((i) => !hiddenKinds().has(i.event.kind ?? "other"));
+  const list = items.filter((i) => !hiddenKinds().has(filterKind(i.event)));
   if (!list.length) return null;
   return [
     h("h2", "Coming up"),
@@ -2950,6 +3019,8 @@ async function renderFamily() {
         ),
     h("button.link", { onclick: openIcloudSheet }, "+ Add iCloud calendars"),
     h("button.link", { onclick: openSourceSheet }, "+ Add a calendar link"),
+    h("h2", "School lunches"),
+    menusSection(),
     h("h2", "Routines"),
     routines.length
       ? h(
@@ -2987,6 +3058,298 @@ async function renderFamily() {
     ),
     testingSection(hh),
     hh.devices?.find((d) => d.id === state.me.device_id)?.is_primary ? factoryResetBox(hh) : null,
+  );
+}
+
+const MENU_DAYS = [
+  ["mon", "Monday"],
+  ["tue", "Tuesday"],
+  ["wed", "Wednesday"],
+  ["thu", "Thursday"],
+  ["fri", "Friday"],
+];
+
+/** Family → School lunches: each menu, how many packed lunches it plans, edit or remove. */
+function menusSection() {
+  const box = h("div.menus");
+  const draw = (menus) =>
+    box.replaceChildren(
+      menus.length
+        ? h(
+            "ul.list",
+            menus.map((m) =>
+              h(
+                "li.item",
+                h(
+                  "div.main",
+                  h("div.title", m.name),
+                  h(
+                    "div.meta",
+                    `${m.weeks.length} week${m.weeks.length === 1 ? "" : "s"} · ${m.schedule.length} weeks planned · packed lunch on ${
+                      m.weeks.map((w) => w.packed.length).reduce((a, b) => a + b, 0) || "no"
+                    } day${m.weeks.map((w) => w.packed.length).reduce((a, b) => a + b, 0) === 1 ? "" : "s"} a cycle`,
+                  ),
+                ),
+                h("button", { type: "button", onclick: () => openMenuSheet(m) }, "Edit"),
+              ),
+            ),
+          )
+        : h(
+            "p.empty",
+            "Open the school's lunch menu PDF with + then Photo or PDF, then tick the days that need a packed lunch.",
+          ),
+      h(
+        "button.link",
+        {
+          onclick: () =>
+            openMenuSheet({
+              name: "School lunch",
+              weeks: [1, 2].map((n) => ({
+                label: `Week ${n}`,
+                days: Object.fromEntries(MENU_DAYS.map(([d]) => [d, []])),
+                packed: [],
+              })),
+              schedule: [],
+              specials: [],
+              for_ids: null,
+            }),
+        },
+        "+ Add a menu by hand",
+      ),
+    );
+  api("GET", "school-menus")
+    .then(draw)
+    .catch(() => box.replaceChildren(h("p.empty", "Couldn't load the menus.")));
+  return box;
+}
+
+/**
+ * A school lunch menu: each week's dishes by day with a Packed lunch tick, which week runs
+ * from which Monday (swap two weeks by changing them here), and special days that replace
+ * the usual menu. Saving puts the packed lunches on the calendar; the menu itself goes under
+ * its own kind, "School menu", which is hidden until switched on.
+ */
+function openMenuSheet(menu) {
+  const isEdit = Boolean(menu.id);
+  const kids = state.household.people.filter((p) => p.role === "child").map((p) => p.id);
+  const who = personChips(menu.for_ids ?? (kids.length ? kids : []), { multi: true });
+  const name = h("input", { value: menu.name, maxlength: 80, id: "mname" });
+  const err = h("p.error");
+
+  const weeks = menu.weeks.map((w) => ({
+    label: h("input.menu-week-label", { value: w.label, maxlength: 40, "aria-label": "Week name" }),
+    days: MENU_DAYS.map(([d, dayName]) => ({
+      d,
+      dishes: h(
+        "textarea.menu-dishes",
+        {
+          rows: 2,
+          "aria-label": `${w.label} ${dayName}`,
+          placeholder: "One dish a line",
+        },
+        (w.days[d] ?? []).join("\n"),
+      ),
+      packed: h("input", { type: "checkbox", checked: w.packed.includes(d) }),
+      dayName,
+    })),
+  }));
+  const weekOptions = (sel) =>
+    weeks.map((w, i) => h("option", { value: String(i), selected: i === sel }, w.label.value));
+
+  // Which week runs from which Monday.
+  const runs = h("ul.menu-runs");
+  const runRow = (start, week, warn) => {
+    const date = h("input", { type: "date", value: start, "aria-label": "Week starting" });
+    const pick = h("select", { "aria-label": "Which menu week" }, weekOptions(week));
+    const note = h("span.sub.warn", warn || "");
+    const check = () => {
+      const d = date.value && new Date(`${date.value}T12:00:00Z`).getUTCDay();
+      note.textContent = date.value && d !== 1 ? "Not a Monday: check this date" : warn || "";
+    };
+    date.onchange = check;
+    check();
+    const row = h(
+      "li.menu-run",
+      date,
+      pick,
+      h(
+        "button.icon",
+        { type: "button", "aria-label": "Remove this week", onclick: () => row.remove() },
+        "✕",
+      ),
+      note,
+    );
+    row.read = () => (date.value ? { start: date.value, week: Number(pick.value) } : null);
+    return row;
+  };
+  for (const r of menu.schedule)
+    runs.append(
+      runRow(
+        r.start,
+        r.week,
+        r.not_monday ? `Printed as ${r.printed}, not a Monday: check it` : "",
+      ),
+    );
+  const until = h("input", { type: "date", "aria-label": "Repeat until" });
+  const fill = () => {
+    const rows = [...runs.children].map((r) => r.read()).filter(Boolean);
+    const last = rows.sort((a, b) => a.start.localeCompare(b.start)).pop();
+    if (!last || !until.value) return toast("Add the first week and an end date");
+    let start = addDays(last.start, 7);
+    let week = (last.week + 1) % weeks.length;
+    for (let n = 0; start <= until.value && n < 52; n++) {
+      runs.append(runRow(start, week));
+      start = addDays(start, 7);
+      week = (week + 1) % weeks.length;
+    }
+  };
+
+  // Special days: their own dishes, and their own packed lunch tick.
+  const specials = h("ul.menu-specials");
+  const specialRow = (sp) => {
+    const date = h("input", { type: "date", value: sp.date ?? "", "aria-label": "Special day" });
+    const dishes = h(
+      "textarea.menu-dishes",
+      {
+        rows: 2,
+        placeholder: "The special menu, one dish a line",
+      },
+      (sp.dishes ?? []).join("\n"),
+    );
+    const packed = h("input", { type: "checkbox", checked: Boolean(sp.packed) });
+    const row = h(
+      "li.menu-special",
+      date,
+      dishes,
+      h("label.inline", packed, " Packed lunch"),
+      h(
+        "button.icon",
+        { type: "button", "aria-label": "Remove this day", onclick: () => row.remove() },
+        "✕",
+      ),
+    );
+    row.read = () =>
+      date.value ? { date: date.value, dishes: lines(dishes.value), packed: packed.checked } : null;
+    return row;
+  };
+  const lines = (v) =>
+    v
+      .split("\n")
+      .map((x) => x.trim())
+      .filter(Boolean);
+  for (const sp of menu.specials ?? []) specials.append(specialRow(sp));
+
+  const save = h("button.primary", { type: "submit" }, isEdit ? "Save" : "Save the menu");
+  openSheet(
+    h(
+      "form",
+      {
+        onsubmit: async (ev) => {
+          ev.preventDefault();
+          err.textContent = "";
+          const body = {
+            name: name.value,
+            for_ids: who.value(),
+            weeks: weeks.map((w) => ({
+              label: w.label.value || "Week",
+              days: Object.fromEntries(w.days.map((x) => [x.d, lines(x.dishes.value)])),
+              packed: w.days.filter((x) => x.packed.checked).map((x) => x.d),
+            })),
+            schedule: [...runs.children].map((r) => r.read()).filter(Boolean),
+            specials: [...specials.children].map((r) => r.read()).filter(Boolean),
+          };
+          save.disabled = true;
+          try {
+            const r = await api(
+              isEdit ? "PATCH" : "POST",
+              isEdit ? `school-menus/${menu.id}` : "school-menus",
+              body,
+            );
+            closeSheet();
+            toast(
+              r.planned.packed
+                ? `Saved: ${r.planned.packed} packed lunch${r.planned.packed === 1 ? "" : "es"} on the calendar`
+                : "Saved. No packed lunches ticked yet",
+            );
+            refresh();
+          } catch (e) {
+            err.textContent = e.message;
+            save.disabled = false;
+          }
+        },
+      },
+      h("h1", isEdit ? "School lunch menu" : "Check the lunch menu"),
+      h(
+        "p.sub",
+        "Tick the days that need a packed lunch. Those go on the calendar, with a reminder the evening before (Family → Reminders → Packed lunch tomorrow). The menu itself is kept under School menu, hidden until you switch it on in Show or hide kinds.",
+      ),
+      h("label", { for: "mname" }, "Name"),
+      name,
+      h("label", "Packed lunches are for"),
+      who,
+      weeks.map((w) =>
+        h(
+          "fieldset.menu-week",
+          h("legend", w.label),
+          w.days.map((x) =>
+            h(
+              "div.menu-day",
+              h(
+                "div.menu-day-head",
+                h("b", x.dayName),
+                h("label.inline", x.packed, " Packed lunch"),
+              ),
+              x.dishes,
+            ),
+          ),
+        ),
+      ),
+      h("h2", "Which week runs when"),
+      h(
+        "p.sub",
+        "Each Monday and the menu week it runs. If the school swaps two weeks, change them here. Term holidays from your term dates are skipped.",
+      ),
+      runs,
+      h(
+        "div.row",
+        h("button", { type: "button", onclick: () => runs.append(runRow("", 0)) }, "+ Add a week"),
+      ),
+      h("label", "Repeat the weeks in turn until"),
+      h("div.row", until, h("button", { type: "button", onclick: fill }, "Fill in")),
+      h("h2", "Special days"),
+      h(
+        "p.sub",
+        "A day the school changes the menu, such as Christmas lunch. It replaces that day's usual menu.",
+      ),
+      specials,
+      h(
+        "button.link",
+        { type: "button", onclick: () => specials.append(specialRow({})) },
+        "+ Add a special day",
+      ),
+      err,
+      h(
+        "div.row",
+        { style: { marginTop: "16px" } },
+        isEdit
+          ? h(
+              "button.danger",
+              {
+                type: "button",
+                onclick: async () => {
+                  if (!confirm(`Remove "${menu.name}" and its packed lunches from the calendar?`))
+                    return;
+                  await api("DELETE", `school-menus/${menu.id}`);
+                  closeSheet();
+                  refresh();
+                },
+              },
+              "Remove",
+            )
+          : h("button", { type: "button", onclick: closeSheet }, "Cancel"),
+        save,
+      ),
+    ),
   );
 }
 
@@ -3365,6 +3728,8 @@ function ruleRow(rule, save) {
     "event.before": "To whoever the event is for (adults for shared and children's events)",
     daily: `Today's plan for everyone, ${t.days && daysLabel(t.days)}`,
     "bins.evening": "The evening before a collection: which bins go out",
+    "packed.evening":
+      "The evening before a packed-lunch day from the school menu, to the adults (and the Echo)",
     renewal: `Renewals ${(t.days_before ?? []).join(", ")} days ahead, to the adults`,
     "prep.due": "Prep and car park items due that day, to whoever they're for",
     "calendar.ending": "When the bin or festival calendar is running out, to the adults",
@@ -3620,6 +3985,8 @@ const KIND_LABELS = {
   renewal: "Renewal",
   club: "Kids clubs / classes",
   vacation: "Vacation plan",
+  packed: "Packed lunch",
+  lunch: "School menu",
 };
 
 let parserModule = null;
@@ -3946,6 +4313,11 @@ async function readPdf(file, onStatus) {
     .trim();
   if (text.length > 20) {
     const cap = await loadParser();
+    // A school lunch menu: a Monday-to-Friday table a page, read with the words' positions.
+    if (cap.looksLikeSchoolMenu(text)) {
+      const menu = await readPdfMenu(doc, cap).catch(() => null);
+      if (menu) return { text, plan: null, menu };
+    }
     // School term dates as coloured month grids: which days are shut is only in the colours.
     if (
       /term|half term|inset|training day|school/i.test(text) &&
@@ -3985,6 +4357,29 @@ async function readPdfBinGrid(doc, cap) {
   const { words, px, width, height } = await drawPdfPage(doc);
   const map = cap.colourMap(px.data, width, height, 4);
   return cap.parseBinPdfGrid(words, map.at, 4);
+}
+
+/** Each page's words with where they sit, for the school menu's table. */
+async function readPdfMenu(doc, cap) {
+  const pages = [];
+  for (let i = 1; i <= Math.min(doc.numPages, 6); i++) {
+    const content = await (await doc.getPage(i)).getTextContent();
+    pages.push(
+      content.items
+        .filter((it) => it.str.trim())
+        .map((it) => ({ str: it.str, x: it.transform[4], y: it.transform[5], w: it.width })),
+    );
+  }
+  const menu = cap.parseSchoolMenu(pages);
+  if (!menu) return null;
+  // The phone's own record: which weeks, and which Mondays; packed days are picked next.
+  return {
+    name: "School lunch",
+    weeks: menu.weeks.map((w) => ({ ...w, packed: [] })),
+    schedule: menu.schedule,
+    specials: [],
+    for_ids: null,
+  };
 }
 
 /** School term dates drawn as coloured month grids: closures read from each day's colour. */
@@ -4165,6 +4560,11 @@ function openCaptureSheet(shared = {}, { mode } = {}) {
       if (!got) throw new Error("no words found");
       const { cleanScanned, parseBinCalendar } = await loadParser();
       // A week of meals from a diet sheet (#69).
+      if (read.menu) {
+        closeSheet();
+        openMenuSheet(read.menu);
+        return;
+      }
       if (read.plan) {
         closeSheet();
         openMealImport(read.plan, isPdf ? "pdf" : "photo");
@@ -5236,6 +5636,27 @@ function prepSection(event, eventDate) {
  * New or edit event. `draft` (from capture) pre-fills a new event; blanks the parser
  * couldn't fill are highlighted so they get checked.
  */
+/** A new event filled in from an existing one: same title, time, place, people and kind. */
+function copyDraft(e) {
+  const allDay = Boolean(e.all_day);
+  const first = allDay ? e.starts_at.slice(0, 10) : localDate(e.starts_at);
+  return {
+    title: e.title,
+    date: first,
+    all_day: allDay,
+    end_date: allDay && e.ends_at ? addDays(e.ends_at.slice(0, 10), -1) : undefined,
+    start_time: allDay ? undefined : clock24(e.starts_at),
+    end_time: !allDay && e.ends_at ? clock24(e.ends_at) : undefined,
+    location: e.location ?? "",
+    kind: e.kind,
+    owner_id: e.owner_id,
+    for_ids: e.for_ids,
+    notes: e.notes ?? "",
+    remind: e.remind,
+    copy: true,
+  };
+}
+
 function openEventSheet(existing, draft) {
   const isEdit = Boolean(existing);
   const startDate = existing
@@ -5259,6 +5680,20 @@ function openEventSheet(existing, draft) {
   const allDay = h("input", {
     type: "checkbox",
     checked: existing?.all_day || draft?.all_day || false,
+  });
+  // The last day of an all-day event (its end is the morning after, so one day back).
+  const lastDay =
+    existing?.all_day && existing.ends_at
+      ? addDays(existing.ends_at.slice(0, 10), -1)
+      : draft?.end_date || startDate;
+  const untilDay = h("input", {
+    type: "date",
+    value: lastDay > startDate ? lastDay : startDate,
+    id: "euntilday",
+  });
+  const untilRow = h("div", h("label", { for: "euntilday" }, "Until (the last day)"), untilDay);
+  date.addEventListener("change", () => {
+    if (untilDay.value < date.value) untilDay.value = date.value;
   });
   const start = h("input", {
     type: "time",
@@ -5304,7 +5739,9 @@ function openEventSheet(existing, draft) {
       ? existing.for_ids?.length
         ? existing.for_ids
         : [existing.owner_id].filter(Boolean)
-      : [named?.id ?? state.me.person_id].filter(Boolean),
+      : draft?.for_ids?.length
+        ? draft.for_ids
+        : [named?.id ?? state.me.person_id].filter(Boolean),
     { multi: true },
   );
   const kind = h(
@@ -5360,7 +5797,7 @@ function openEventSheet(existing, draft) {
   untilBox.hidden = repeat.value === "none";
   // Remind me: any of these, per event.
   const remindPicked = new Set(
-    existing?.remind ?? (draft?.kind === "birthday" ? ["eve", "morning"] : []),
+    existing?.remind ?? draft?.remind ?? (draft?.kind === "birthday" ? ["eve", "morning"] : []),
   );
   const remindBox = h(
     "div.chips.remind",
@@ -5439,7 +5876,10 @@ function openEventSheet(existing, draft) {
         ),
       )
     : null;
-  const syncTime = () => (timeRow.hidden = allDay.checked);
+  const syncTime = () => {
+    timeRow.hidden = allDay.checked;
+    untilRow.hidden = !allDay.checked;
+  };
   allDay.addEventListener("change", syncTime);
   syncTime();
   const err = h("p.error");
@@ -5473,7 +5913,7 @@ function openEventSheet(existing, draft) {
     }
     if (allDay.checked) {
       body.starts_at = date.value;
-      body.ends_at = null;
+      body.ends_at = untilDay.value > date.value ? addDays(untilDay.value, 1) : null;
     } else {
       body.starts_at = zonedInstant(date.value, start.value);
       const mins = Number(duration.value);
@@ -5542,6 +5982,7 @@ function openEventSheet(existing, draft) {
       h("label", { for: "edate" }, "When ", weekday),
       date,
       h("label.check", allDay, "All day"),
+      untilRow,
       timeRow,
       isEdit ? null : h("label", { for: "erepeat" }, "Repeats"),
       isEdit ? null : repeat,
@@ -5591,6 +6032,20 @@ function openEventSheet(existing, draft) {
           : h("button", { type: "button", onclick: closeSheet }, "Cancel"),
         h("button.primary", { type: "submit" }, isEdit ? "Save" : "Add"),
       ),
+      isEdit && existing.editable
+        ? h(
+            "button.link",
+            {
+              type: "button",
+              onclick: () => {
+                closeSheet();
+                openEventSheet(null, copyDraft(existing));
+                toast("Copy: pick the day and Add");
+              },
+            },
+            "⧉ Copy this event",
+          )
+        : null,
       isEdit ? historySection("event", existing) : null,
     ),
   );

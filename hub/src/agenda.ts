@@ -43,7 +43,10 @@ export async function getBrief(kind: string, ctx: Ctx): Promise<Response> {
   if (kind !== "morning" && kind !== "evening") bad("bad_kind");
   const now = today(ctx);
   const date = kind === "morning" ? now : addDays(now, 1);
-  const events = (await eventsBetween(ctx, date, 1)).filter((e) => onDay(e, date, ctx.tz));
+  // The day's school menu is for looking up, not for reading out; a packed lunch is.
+  const events = (await eventsBetween(ctx, date, 1)).filter(
+    (e) => onDay(e, date, ctx.tz) && e.kind !== "lunch",
+  );
   const chores = (await openChores(ctx, date)).filter((c) => !c.due_on || c.due_on <= date);
   const meals = await mealsBetween(ctx, date, 1);
   const dinner = await dinnerFor(ctx, meals);
