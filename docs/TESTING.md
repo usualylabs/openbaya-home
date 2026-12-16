@@ -109,6 +109,7 @@ In the demo hub (`npm run dev` in `hub`, port 8800, with a demo family and **inv
 - [ ] Library: open an HTML page full screen; tick something in it, close and reopen: it is still ticked (also on another phone).
 - [ ] Library: Show on TV for 15 min; the TV shows it within a few seconds; the phone remote turns pages, plays/pauses, presses Space; Stop showing returns the TV to the calendar. At the end time it goes back by itself.
 - [ ] TV: key 5 opens the Library; arrows and OK open a card and an item; Back closes.
+- [ ] Phone (small screen): open a Library card, scroll, tap Library: the cards show, at the top. Scroll down on each tab and tap another: it opens at the top. On the Library page, scroll to the bottom and wait a minute: no black band, and the page stays where it was.
 - [ ] TV: straight after the TV app opens (no arrow presses first), 1 to 5 switch views and 0 refreshes.
 - [ ] Library: Add → A YouTube playlist with 3 links (one per line). It shows "YouTube playlist" and the numbered titles. A link YouTube won't let out is refused naming which video; one link only is refused. Change: move a line and save: the order changes.
 - [ ] Library: Add → A playlist: each link has its own box; + Add another video adds one; ↑ ↓ reorder and ✕ removes; pasting 3 links into one box makes 3 boxes. + Add from the Library adds a picture and a saved YouTube link (not another playlist). A blocked video is named ("Video 3 can't be played…") with the offer to add the rest.
