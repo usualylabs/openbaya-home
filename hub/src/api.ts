@@ -22,6 +22,24 @@ import {
   updateChore,
 } from "./chores";
 import { getComingUp } from "./comingup";
+import {
+  createCard,
+  createItem,
+  createPlan,
+  deleteCard,
+  deleteItem,
+  getCast,
+  listDaily,
+  listLibrary,
+  putPart,
+  putState,
+  setDone,
+  startCast,
+  stopCast,
+  updateCard,
+  updateCast,
+  updateItem,
+} from "./library";
 import type { Env } from "./env";
 import { createEvent, deleteEvent, updateEvent } from "./events";
 import { ackAlert, getSource, listAlerts, putSource, testCritical } from "./critical";
@@ -227,6 +245,26 @@ export const routes: [string, RegExp, Handler][] = [
   ["POST", /^share-link$/, (r, c) => makeShareLink(r, c)],
   ["DELETE", /^share-link$/, (_r, c) => deleteShareLink(c)],
   ["POST", /^inbox\/take$/, (_r, c) => takeShare(c)],
+  ["GET", /^library$/, (_r, c) => listLibrary(c)],
+  ["POST", /^library\/cards$/, (r, c) => createCard(r, c)],
+  ["PATCH", new RegExp(`^library/cards/${ID}$`), (r, c, p) => updateCard(p[0]!, r, c)],
+  ["DELETE", new RegExp(`^library/cards/${ID}$`), (_r, c, p) => deleteCard(p[0]!, c)],
+  ["POST", /^library\/items$/, (r, c) => createItem(r, c)],
+  ["POST", /^library\/plans$/, (r, c) => createPlan(r, c)],
+  ["PATCH", new RegExp(`^library/items/${ID}$`), (r, c, p) => updateItem(p[0]!, r, c)],
+  ["DELETE", new RegExp(`^library/items/${ID}$`), (_r, c, p) => deleteItem(p[0]!, c)],
+  [
+    "PUT",
+    new RegExp(`^library/items/${ID}/parts/(\\d{1,3})/(\\d{1,2})$`),
+    (r, c, p) => putPart(p[0]!, Number(p[1]), Number(p[2]), r, c),
+  ],
+  ["PUT", new RegExp(`^library/items/${ID}/state$`), (r, c, p) => putState(p[0]!, r, c)],
+  ["POST", new RegExp(`^library/items/${ID}/done$`), (r, c, p) => setDone(p[0]!, r, c)],
+  ["GET", /^library\/daily$/, (_r, c) => listDaily(c)],
+  ["GET", /^library\/cast$/, (_r, c) => getCast(c)],
+  ["PUT", /^library\/cast$/, (r, c) => startCast(r, c)],
+  ["PATCH", /^library\/cast$/, (r, c) => updateCast(r, c)],
+  ["DELETE", /^library\/cast$/, (_r, c) => stopCast(c)],
 ];
 
 export async function handleApi(request: Request, env: Env): Promise<Response> {

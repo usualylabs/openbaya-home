@@ -11,6 +11,7 @@
     { id: "tomorrow", label: "Tomorrow" },
     { id: "week", label: "Week" },
     { id: "coming", label: "Coming up" },
+    { id: "library", label: "Library" },
   ];
   var tz = undefined;
   var twelve = true;
@@ -393,7 +394,9 @@
           ? briefView("evening")
           : view === "week"
             ? weekView()
-            : comingView();
+            : view === "library"
+              ? libraryView()
+              : comingView();
     return work.then(
       function (html) {
         $("main").innerHTML = html;
@@ -446,7 +449,244 @@
         document.documentElement.setAttribute("data-theme", r.data.tv_theme);
       tick();
       go(view);
+      pollCast();
     });
+  }
+
+  // ---- Library (M10): cards to browse on the TV, and what a phone shows on it ----
+  var libData = null;
+  var libCard = null;
+  var overlay = null;
+  var overlayItem = null;
+  var overlayFromPhone = false;
+  var overlayFrame = null;
+  var castSeq = -1;
+
+  function libraryView() {
+    return api("GET", "library").then(function (r) {
+      if (!r.ok || !r.data) throw new Error("offline");
+      libData = r.data;
+      var card = null;
+      libData.cards.forEach(function (c) {
+        if (c.id === libCard) card = c;
+      });
+      if (!card)
+        return (
+          '<h2 class="lib-title">Library</h2><div class="lib-grid">' +
+          libData.cards
+            .map(function (c) {
+              return (
+                '<button class="lib-card" data-lib-card="' +
+                esc(c.id) +
+                '"><span class="lib-emoji">' +
+                esc(c.emoji || "📁") +
+                "</span><b>" +
+                esc(c.name) +
+                "</b><small>" +
+                c.items.length +
+                (c.items.length === 1 ? " item" : " items") +
+                "</small></button>"
+              );
+            })
+            .join("") +
+          "</div>"
+        );
+      return (
+        '<h2 class="lib-title"><button class="lib-back" data-lib-back="1">‹ Library</button> ' +
+        esc((card.emoji || "📁") + " " + card.name) +
+        "</h2>" +
+        (card.items.length
+          ? '<div class="lib-grid">' +
+            card.items
+              .map(function (it, i) {
+                return (
+                  '<button class="lib-card lib-tile" data-lib-item="' +
+                  i +
+                  '">' +
+                  (it.thumb
+                    ? '<img src="' + esc(it.thumb) + '" alt="">'
+                    : '<span class="lib-emoji">' + typeIcon(it.type) + "</span>") +
+                  "<b>" +
+                  esc(it.title) +
+                  "</b></button>"
+                );
+              })
+              .join("") +
+            "</div>"
+          : '<p class="empty">Nothing here yet.</p>')
+      );
+    });
+  }
+  function typeIcon(t) {
+    return { image: "🖼️", pdf: "📄", video: "🎬", html: "🧩", youtube: "▶️" }[t] || "📁";
+  }
+
+  function youtubeSrc(id) {
+    return (
+      "https://www.youtube-nocookie.com/embed/" +
+      encodeURIComponent(id) +
+      "?rel=0&modestbranding=1&playsinline=1&enablejsapi=1&autoplay=1&origin=" +
+      encodeURIComponent(location.origin)
+    );
+  }
+
+  function closeOverlay(tellHub) {
+    if (overlay && overlay.parentNode) overlay.parentNode.removeChild(overlay);
+    if (tellHub && overlayFromPhone) api("DELETE", "library/cast");
+    overlay = null;
+    overlayItem = null;
+    overlayFrame = null;
+    overlayFromPhone = false;
+  }
+
+  function openOverlay(it, page, playing, fromPhone) {
+    closeOverlay(false);
+    overlayItem = it;
+    overlayFromPhone = fromPhone;
+    overlay = document.createElement("div");
+    overlay.className = "cast";
+    overlay.innerHTML =
+      '<div class="cast-bar"><b>' +
+      esc(it.title) +
+      '</b><span class="cast-page" id="cast-page"></span>' +
+      '<button data-cast-close="1">✕ Close</button></div><div class="cast-body" id="cast-body"></div>';
+    document.body.appendChild(overlay);
+    var body = $("cast-body");
+    if (it.type === "image") body.innerHTML = '<img src="' + esc(it.url) + '" alt="">';
+    else if (it.type === "pdf") showPage(page || 1);
+    else if (it.type === "video") {
+      body.innerHTML = '<video src="' + esc(it.url) + '" autoplay playsinline controls></video>';
+      var v = body.querySelector("video");
+      v.addEventListener("ended", function () {
+        closeOverlay(true);
+      });
+      if (playing === false) v.pause();
+    } else if (it.type === "html") {
+      body.innerHTML =
+        // Locked down by the hub's own policy for the page (CSP sandbox).
+        '<iframe src="' + esc(it.url) + '" title="' + esc(it.title) + '"></iframe>';
+      overlayFrame = body.querySelector("iframe");
+    } else if (it.type === "youtube") {
+      body.innerHTML =
+        '<iframe allow="autoplay; encrypted-media; fullscreen" allowfullscreen referrerpolicy="strict-origin-when-cross-origin" src="' +
+        esc(youtubeSrc(it.youtube_id)) +
+        '" title="' +
+        esc(it.title) +
+        '"></iframe>';
+      overlayFrame = body.querySelector("iframe");
+      overlayFrame.addEventListener("load", function () {
+        if (overlayFrame)
+          overlayFrame.contentWindow.postMessage(
+            JSON.stringify({ event: "listening", id: 1 }),
+            "*",
+          );
+      });
+    }
+  }
+
+  function showPage(n) {
+    var it = overlayItem;
+    if (!it || it.type !== "pdf") return;
+    var urls = it.page_urls || [];
+    n = Math.max(1, Math.min(n, urls.length || 1));
+    $("cast-body").innerHTML = urls.length
+      ? '<img src="' + esc(urls[n - 1]) + '" alt="Page ' + n + '">'
+      : '<p class="empty">This PDF has no pages to show.</p>';
+    $("cast-page").textContent = urls.length > 1 ? "Page " + n + " of " + urls.length : "";
+    overlay.setAttribute("data-page", String(n));
+  }
+
+  function youtubeCommand(func, args) {
+    if (overlayFrame)
+      overlayFrame.contentWindow.postMessage(
+        JSON.stringify({ event: "command", func: func, args: args || [] }),
+        "*",
+      );
+  }
+
+  /** What the phone's remote asked for: a page, play or pause, start again, scroll, Space. */
+  function applyCast(c) {
+    var it = overlayItem;
+    if (it.type === "pdf") showPage(c.page);
+    var v = overlay.querySelector("video");
+    if (v) {
+      if (c.command === "restart") v.currentTime = 0;
+      if (c.playing && v.paused) v.play();
+      else if (!c.playing && !v.paused) v.pause();
+    }
+    if (it.type === "youtube") {
+      if (c.command === "restart") youtubeCommand("seekTo", [0, true]);
+      youtubeCommand(c.playing ? "playVideo" : "pauseVideo");
+    }
+    if (it.type === "html" && c.command && overlayFrame)
+      overlayFrame.contentWindow.postMessage({ openbaya_cmd: c.command }, "*");
+  }
+
+  function pollCast() {
+    if (!token()) return;
+    api("GET", "library/cast").then(function (r) {
+      if (!r.ok || !r.data) return;
+      var c = r.data;
+      if (!c.showing) {
+        if (overlay && overlayFromPhone) closeOverlay(false);
+        castSeq = -1;
+        return;
+      }
+      if (c.seq === castSeq) return;
+      var same = overlay && overlayFromPhone && overlayItem && overlayItem.id === c.showing.id;
+      castSeq = c.seq;
+      if (!same) openOverlay(c.showing, c.page, c.playing, true);
+      else applyCast(c);
+    });
+  }
+
+  window.addEventListener("message", function (ev) {
+    if (!overlayFrame || ev.source !== overlayFrame.contentWindow) return;
+    var d = ev.data;
+    if (overlayItem && overlayItem.type === "html") {
+      if (d && d.openbaya === "state" && typeof d.state === "string")
+        api("PUT", "library/items/" + overlayItem.id + "/state", { state: d.state });
+      return;
+    }
+    try {
+      if (typeof d === "string") d = JSON.parse(d);
+    } catch (e) {
+      return;
+    }
+    if (d && d.event === "infoDelivery" && d.info && d.info.playerState === 0) closeOverlay(true);
+  });
+
+  document.addEventListener("click", function (ev) {
+    var t = ev.target && ev.target.closest ? ev.target : null;
+    if (!t) return;
+    if (t.closest("[data-cast-close]")) return closeOverlay(true);
+    var cardBtn = t.closest("[data-lib-card]");
+    var itemBtn = t.closest("[data-lib-item]");
+    if (t.closest("[data-lib-back]")) {
+      libCard = null;
+      load();
+    } else if (itemBtn && libData) {
+      libData.cards.forEach(function (c) {
+        if (c.id === libCard)
+          openOverlay(c.items[Number(itemBtn.getAttribute("data-lib-item"))], 1, true, false);
+      });
+    } else if (cardBtn) {
+      libCard = cardBtn.getAttribute("data-lib-card");
+      load();
+    }
+  });
+
+  /** Keys while something from the Library is on screen: Back closes, arrows or Page keys turn PDF pages. */
+  function overlayKey(ev) {
+    if (!overlay) return false;
+    var page = Number(overlay.getAttribute("data-page") || "1");
+    if (ev.keyCode === KEY.back || ev.keyCode === KEY.esc || ev.keyCode === KEY.bksp)
+      closeOverlay(true);
+    else if (ev.keyCode === KEY.right || ev.keyCode === 34) showPage(page + 1);
+    else if (ev.keyCode === KEY.left || ev.keyCode === 33) showPage(page - 1);
+    else return true; // other keys do nothing while it's showing
+    ev.preventDefault();
+    return true;
   }
 
   // ---- Remote ----
@@ -458,11 +698,12 @@
       k.textContent = "key " + ev.keyCode + (ev.key ? " (" + ev.key + ")" : "");
     }
     if (!token()) return;
+    if (overlayKey(ev)) return;
     var i = VIEWS.map(function (v) {
       return v.id;
     }).indexOf(view);
     // Number buttons: the LG browser keeps the arrows, OK and Back for itself, but passes
-    // numbers through, so 1 to 4 pick a view (#82). Top row and number pad both work.
+    // numbers through, so 1 to 5 pick a view (#82). Top row and number pad both work.
     var n =
       ev.keyCode >= 49 && ev.keyCode <= 57
         ? ev.keyCode - 48
@@ -499,6 +740,8 @@
 
   // Auto-refresh: data every 5 minutes, clock every 20 seconds, and after the TV wakes.
   setInterval(tick, 20000);
+  // A phone can put something from the Library on the TV: look every 4 seconds.
+  setInterval(pollCast, 4000);
   setInterval(function () {
     if (!token()) return;
     load();

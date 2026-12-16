@@ -102,7 +102,26 @@ async function api(method, path, body) {
   }
   const data = res.status === 204 ? null : await res.json().catch(() => null);
   if (!res.ok) throw new Error(friendlyError(data));
+  if (method === "POST" && ["events", "meal-plans", "school-menus"].includes(path))
+    keepPendingPlan();
   return data;
+}
+
+/**
+ * "Keep the original in Plans" (M10): the file read on the Photo or PDF screen goes to the
+ * Library once what it became is saved; going Back or Cancel drops it, and so does time.
+ */
+var pendingPlan = null;
+function keepPendingPlan() {
+  const p = pendingPlan;
+  pendingPlan = null;
+  if (!p || Date.now() - p.at > 30 * 60_000) return;
+  libSaveFile(
+    { plan: true, title: p.title, note: `Kept from Photo or PDF on ${localDate()}` },
+    p.file,
+  )
+    .then(() => toast("The original is kept in Library → Plans"))
+    .catch((e) => toast(`Couldn't keep the original: ${e.message}`));
 }
 
 function friendlyError(data) {
@@ -112,6 +131,13 @@ function friendlyError(data) {
     already_set_up: "This hub is already set up. Join with a code instead.",
     setup_disabled: "Setup is switched off on the hub (SETUP_KEY isn't set).",
     config_key_missing: "Calendars need the CONFIG_KEY secret set on the hub.",
+    adults_only: "Only an adult's phone can change the Library.",
+    file_too_large: "Files can be up to 10 MB.",
+    library_full: "The Library is full (150 MB). Remove something first.",
+    youtube_not_embeddable: "YouTube doesn't allow this video to be shown outside YouTube.",
+    youtube_not_found: "That YouTube video wasn't found.",
+    bad_youtube: "That isn't a YouTube video link.",
+    not_showing: "Nothing is on the TV now.",
   };
   if (!data) return "Couldn't reach the hub. Check your connection.";
   return messages[data.error] || data.message || data.error || "Something went wrong.";
@@ -631,7 +657,7 @@ function showWhoAreYou() {
 function showApp() {
   tabs.hidden = false;
   const saved = location.hash.slice(1);
-  if (["today", "week", "chores", "family"].includes(saved)) state.tab = saved;
+  if (["today", "week", "chores", "library", "family"].includes(saved)) state.tab = saved;
   refresh();
   clearInterval(state.refreshTimer);
   state.refreshTimer = setInterval(
@@ -665,6 +691,7 @@ async function refresh() {
     today: renderToday,
     week: renderWeek,
     chores: renderChores,
+    library: renderLibrary,
     family: renderFamily,
   }[state.tab];
   try {
@@ -731,10 +758,11 @@ function fab(onclick, label) {
 }
 
 async function renderToday() {
-  const [agenda, coming, running] = await Promise.all([
+  const [agenda, coming, running, daily] = await Promise.all([
     api("GET", `agenda?from=${localDate()}&days=1`),
     api("GET", "coming-up").catch(() => ({ items: [] })),
     api("GET", "alerts").catch(() => ({ alerts: [] })),
+    api("GET", "library/daily").catch(() => ({ items: [] })),
   ]);
   const day = agenda.days[0];
   const now = Date.now();
@@ -798,6 +826,7 @@ async function renderToday() {
             )
           : h("p.empty", "Nothing in the calendar today."),
       ),
+      card(practiceSection(daily)),
       card(mealsSection(day.meals)),
       card(comingUpSection(coming.items)),
       card(
@@ -3857,7 +3886,11 @@ function notificationControls(status) {
 // Tapping a notification opens a link like /#today; switch to that tab if the app is already open.
 window.addEventListener("hashchange", () => {
   const tab = location.hash.slice(1);
-  if (!tabs.hidden && ["today", "week", "chores", "family"].includes(tab) && tab !== state.tab) {
+  if (
+    !tabs.hidden &&
+    ["today", "week", "chores", "library", "family"].includes(tab) &&
+    tab !== state.tab
+  ) {
     state.tab = tab;
     refresh();
   }
@@ -3875,7 +3908,11 @@ function openSheet(...all) {
   const nodes = all.flat(Infinity).filter((n) => n !== null && n !== undefined && n !== false);
   const back = h(
     "button.sheet-back",
-    { type: "button", onclick: () => closeSheet(), "aria-label": "Back, without saving" },
+    {
+      type: "button",
+      onclick: () => closeSheet({ cancel: true }),
+      "aria-label": "Back, without saving",
+    },
     "‹ Back",
   );
   sheetBody.replaceChildren(back, ...nodes);
@@ -3890,8 +3927,9 @@ function openSheet(...all) {
   // No automatic focus: on phones it pops the keyboard and can zoom the page.
 }
 
-function closeSheet({ fromHistory = false } = {}) {
+function closeSheet({ fromHistory = false, cancel = false } = {}) {
   if (sheet.hidden) return;
+  if (fromHistory || cancel) pendingPlan = null;
   sheet.hidden = true;
   document.body.classList.remove("sheet-open");
   sheetBody.replaceChildren();
@@ -3907,8 +3945,11 @@ window.addEventListener("popstate", () => {
   if (sheetOpen() && !history.state?.sheet) closeSheet({ fromHistory: true });
 });
 
-sheet.addEventListener("click", (ev) => ev.target === sheet && closeSheet());
-document.addEventListener("keydown", (ev) => ev.key === "Escape" && sheetOpen() && closeSheet());
+sheet.addEventListener("click", (ev) => ev.target === sheet && closeSheet({ cancel: true }));
+document.addEventListener(
+  "keydown",
+  (ev) => ev.key === "Escape" && sheetOpen() && closeSheet({ cancel: true }),
+);
 
 function personChips(selected, { allowNone = false, multi = false } = {}) {
   if (multi) return peopleMulti(selected);
@@ -4589,10 +4630,24 @@ function openCaptureSheet(shared = {}, { mode } = {}) {
     onchange: () => readFile(file.files[0]),
   });
   let sourceImage = null;
+  const isAdult = peopleById().get(state.me?.person_id)?.role === "adult";
+  const keep = h("input", {
+    type: "checkbox",
+    checked: localStorage.getItem("openbaya.keep-plans") !== "0",
+    onchange: () => localStorage.setItem("openbaya.keep-plans", keep.checked ? "1" : "0"),
+  });
   async function readFile(f) {
     if (!f) return;
     err.textContent = "";
     sourceImage = null;
+    pendingPlan =
+      isAdult && keep.checked
+        ? {
+            file: f,
+            title: f.name.replace(/\.[^.]+$/, "").replace(/[_-]+/g, " ") || "Original",
+            at: Date.now(),
+          }
+        : null;
     sourceSnapshot(f)
       .then((img) => (sourceImage = img))
       .catch(() => {});
@@ -4701,6 +4756,13 @@ function openCaptureSheet(shared = {}, { mode } = {}) {
       { type: "button", onclick: () => file.click() },
       "Photo or PDF of a letter",
     ),
+    isAdult
+      ? h(
+          "label.check",
+          keep,
+          " Keep the original in Library → Plans (a menu, diet plan or term calendar to open in full later)",
+        )
+      : null,
     status,
     h(
       "div.label-row",
@@ -4729,7 +4791,7 @@ function openCaptureSheet(shared = {}, { mode } = {}) {
     h(
       "div.row",
       { style: { marginTop: "16px" } },
-      h("button", { type: "button", onclick: closeSheet }, "Cancel"),
+      h("button", { type: "button", onclick: () => closeSheet({ cancel: true }) }, "Cancel"),
       h("button.primary", { type: "submit" }, "Read it"),
     ),
   );
@@ -6753,3 +6815,894 @@ function pickIcloudCalendars(login, calendars) {
 }
 
 boot();
+
+// ---------- Library ----------
+// Cards of learning, practice and plans to open on the phone or show on the TV (M10).
+// Files are sent in pieces of up to 1.5 MB; a PDF's pages are also sent as pictures, which
+// any TV can show. HTML pages run sandboxed and keep their storage on the hub.
+
+var LIB_CARD_KEY = "openbaya.library-card";
+var LIB_MINUTES_KEY = "openbaya.tv-minutes";
+var LIB_PIECE = 1_500_000;
+var LIB_DAYS = [
+  ["mon", "Mon"],
+  ["tue", "Tue"],
+  ["wed", "Wed"],
+  ["thu", "Thu"],
+  ["fri", "Fri"],
+  ["sat", "Sat"],
+  ["sun", "Sun"],
+];
+var LIB_TYPES = {
+  image: ["🖼️", "Picture"],
+  pdf: ["📄", "PDF"],
+  video: ["🎬", "Video"],
+  html: ["🧩", "HTML page"],
+  youtube: ["▶️", "YouTube"],
+};
+var LIB_AUDIENCE = {
+  children: "Children",
+  adults: "Adults",
+  everyone: "Everyone",
+  person: "One person",
+};
+
+function libSize(bytes) {
+  return bytes >= 1024 * 1024
+    ? `${(bytes / 1024 / 1024).toFixed(1)} MB`
+    : bytes > 0
+      ? `${Math.max(1, Math.round(bytes / 1024))} KB`
+      : "0 KB";
+}
+
+function libAudience(c) {
+  if (c.audience === "person") return peopleById().get(c.person_id)?.display_name ?? "One person";
+  return LIB_AUDIENCE[c.audience] ?? "Everyone";
+}
+
+function libDaysLabel(days) {
+  if (!days?.length) return "";
+  if (days.length === 7) return "Every day";
+  if (days.join() === "mon,tue,wed,thu,fri") return "Weekdays";
+  return LIB_DAYS.filter(([d]) => days.includes(d))
+    .map(([, l]) => l)
+    .join(", ");
+}
+
+async function renderLibrary() {
+  const [lib, cast] = await Promise.all([
+    api("GET", "library"),
+    api("GET", "library/cast").catch(() => ({ showing: null })),
+  ]);
+  const open = lib.cards.find((c) => c.id === sessionStorage.getItem(LIB_CARD_KEY));
+  if (open) return renderLibraryCard(lib, open, cast);
+  render(
+    h("h1", "Library"),
+    h("p.sub", "Learning, practice and plans: open them here, or show them on the TV."),
+    cast.showing ? nowOnTv(cast) : null,
+    h(
+      "div.lib-grid",
+      lib.cards.map((c) =>
+        h(
+          "button.lib-card",
+          {
+            type: "button",
+            onclick: () => {
+              sessionStorage.setItem(LIB_CARD_KEY, c.id);
+              refresh();
+            },
+          },
+          h("span.lib-emoji", { "aria-hidden": "true" }, c.emoji || "📁"),
+          h("b", c.name),
+          h(
+            "small",
+            `${c.items.length} ${c.items.length === 1 ? "item" : "items"} · ${libAudience(c)}`,
+          ),
+        ),
+      ),
+    ),
+    lib.can_edit
+      ? h(
+          "div.row.lib-foot",
+          h(
+            "button",
+            { type: "button", onclick: () => openLibraryCardSheet(null) },
+            "+ Add a card",
+          ),
+          h(
+            "small.muted",
+            `${libSize(lib.used_bytes)} of ${libSize(lib.limit_bytes)} used · files up to ${libSize(lib.file_limit_bytes)}`,
+          ),
+        )
+      : null,
+    lib.can_edit ? fab(() => openLibraryAdd(lib, null), "Add to the Library") : null,
+  );
+}
+
+function renderLibraryCard(lib, c, cast) {
+  const back = () => {
+    sessionStorage.removeItem(LIB_CARD_KEY);
+    refresh();
+  };
+  render(
+    h("button.link.lib-back", { type: "button", onclick: back }, "‹ Library"),
+    h("h1", `${c.emoji || "📁"} ${c.name}`),
+    h(
+      "p.sub",
+      `For ${libAudience(c).toLowerCase()}`,
+      c.system === "plans" ? " · originals of menus, diet plans and term calendars" : "",
+    ),
+    cast.showing ? nowOnTv(cast) : null,
+    c.items.length
+      ? h(
+          "ul.list.lib-items",
+          c.items.map((it) =>
+            h(
+              "li.lib-item",
+              tappable(() => openLibraryItem(lib, it), it.title),
+              it.thumb
+                ? h("img.lib-thumb", { src: it.thumb, alt: "", loading: "lazy" })
+                : h("span.lib-thumb.lib-icon", { "aria-hidden": "true" }, LIB_TYPES[it.type][0]),
+              h(
+                "div.lib-text",
+                h("b", it.title),
+                h(
+                  "small",
+                  [
+                    LIB_TYPES[it.type][1],
+                    it.pages ? `${it.pages} ${it.pages === 1 ? "page" : "pages"}` : "",
+                    it.size ? libSize(it.size) : "",
+                    libDaysLabel(it.days),
+                  ]
+                    .filter(Boolean)
+                    .join(" · "),
+                ),
+              ),
+            ),
+          ),
+        )
+      : h(
+          "p.empty",
+          lib.can_edit
+            ? "Nothing here yet. Tap + to add a picture, GIF, PDF, short video, HTML page or YouTube link."
+            : "Nothing here yet.",
+        ),
+    lib.can_edit
+      ? h(
+          "div.row",
+          h(
+            "button",
+            { type: "button", onclick: () => openLibraryCardSheet(c) },
+            "Change this card",
+          ),
+        )
+      : null,
+    lib.can_edit ? fab(() => openLibraryAdd(lib, c.id), "Add to the Library") : null,
+  );
+}
+
+/** "On the TV: …" with the remote and Stop. */
+function nowOnTv(cast) {
+  return h(
+    "div.lib-now",
+    h("span", "📺 On the TV: ", h("b", cast.showing.title)),
+    h("button", { type: "button", onclick: () => openRemote(cast) }, "Remote"),
+    h(
+      "button",
+      {
+        type: "button",
+        onclick: async () => {
+          await api("DELETE", "library/cast").catch((e) => toast(e.message));
+          refresh();
+        },
+      },
+      "Stop",
+    ),
+  );
+}
+
+function openLibraryItem(lib, it) {
+  const minutes = localStorage.getItem(LIB_MINUTES_KEY) ?? "30";
+  const minuteChips = h(
+    "div.chips",
+    [
+      ["15", "15 min"],
+      ["30", "30 min"],
+      ["60", "1 hour"],
+      ["0", "No limit"],
+    ].map(([v, label]) =>
+      h(
+        "button.chip",
+        {
+          type: "button",
+          "aria-pressed": v === minutes ? "true" : "false",
+          onclick: (ev) => {
+            localStorage.setItem(LIB_MINUTES_KEY, v);
+            for (const b of minuteChips.children) b.setAttribute("aria-pressed", "false");
+            ev.currentTarget.setAttribute("aria-pressed", "true");
+          },
+        },
+        label,
+      ),
+    ),
+  );
+  openSheet(
+    h("h2", it.title),
+    it.thumb ? h("img.lib-preview", { src: it.thumb, alt: "" }) : null,
+    h(
+      "p.muted",
+      [LIB_TYPES[it.type][1], it.pages ? `${it.pages} pages` : "", it.size ? libSize(it.size) : ""]
+        .filter(Boolean)
+        .join(" · "),
+    ),
+    it.note ? h("p.lib-note", it.note) : null,
+    it.days ? h("p.muted", `On Today: ${libDaysLabel(it.days)}`) : null,
+    h(
+      "div.row",
+      h(
+        "button.primary",
+        { type: "button", onclick: () => viewLibraryItem(it) },
+        "⛶ Open full screen",
+      ),
+    ),
+    h("label", "On the TV for"),
+    minuteChips,
+    h(
+      "div.row",
+      h(
+        "button.primary",
+        {
+          type: "button",
+          onclick: async () => {
+            try {
+              const m = Number(localStorage.getItem(LIB_MINUTES_KEY) ?? "30");
+              const cast = await api("PUT", "library/cast", { item_id: it.id, minutes: m || null });
+              toast("Showing on the TV");
+              openRemote(cast);
+            } catch (e) {
+              toast(e.message);
+            }
+          },
+        },
+        "📺 Show on TV",
+      ),
+    ),
+    it.url && it.type !== "html"
+      ? h("p", h("a", { href: `${it.url}?download=1`, download: "" }, "⬇ Download the original"))
+      : null,
+    lib.can_edit
+      ? h(
+          "div.row",
+          h("button", { type: "button", onclick: () => openLibraryEdit(lib, it) }, "Change"),
+          h(
+            "button.danger",
+            {
+              type: "button",
+              onclick: async () => {
+                if (!confirm(`Remove "${it.title}" from the Library? This can't be undone.`))
+                  return;
+                await api("DELETE", `library/items/${it.id}`).catch((e) => toast(e.message));
+                closeSheet();
+                toast("Removed");
+                refresh();
+              },
+            },
+            "Remove",
+          ),
+        )
+      : null,
+  );
+}
+
+/** The phone as the TV's remote: pages, pause, scroll, Space, Stop. */
+function openRemote(cast) {
+  const it = cast.showing;
+  let now = cast;
+  const pageText = h("b.lib-page");
+  const playBtn = h("button", { type: "button" });
+  const show = () => {
+    pageText.textContent = it.pages ? `Page ${now.page} of ${it.pages}` : "";
+    playBtn.textContent = now.playing ? "⏸ Pause" : "▶ Play";
+  };
+  const send = async (body) => {
+    try {
+      now = await api("PATCH", "library/cast", body);
+      show();
+    } catch (e) {
+      toast(e.message);
+    }
+  };
+  playBtn.onclick = () => send({ playing: !now.playing });
+  show();
+  openSheet(
+    h("h2", "📺 On the TV"),
+    h("p", h("b", it.title)),
+    it.pages
+      ? h(
+          "div.row.lib-remote",
+          h("button", { type: "button", onclick: () => send({ page: now.page - 1 }) }, "‹ Back"),
+          pageText,
+          h(
+            "button.primary",
+            { type: "button", onclick: () => send({ page: now.page + 1 }) },
+            "Next ›",
+          ),
+        )
+      : null,
+    it.type === "video" || it.type === "youtube"
+      ? h(
+          "div.row.lib-remote",
+          playBtn,
+          h(
+            "button",
+            { type: "button", onclick: () => send({ command: "restart", playing: true }) },
+            "⏮ Start again",
+          ),
+        )
+      : null,
+    it.type === "html"
+      ? h(
+          "div.row.lib-remote",
+          h("button", { type: "button", onclick: () => send({ command: "scroll-up" }) }, "▲ Up"),
+          h(
+            "button",
+            { type: "button", onclick: () => send({ command: "scroll-down" }) },
+            "▼ Down",
+          ),
+          h(
+            "button",
+            { type: "button", onclick: () => send({ command: "space" }) },
+            "␣ Space (start or pause)",
+          ),
+        )
+      : null,
+    cast.until ? h("p.muted", `Back to the calendar at ${clockTime(cast.until)}`) : null,
+    h(
+      "div.row",
+      h(
+        "button.danger",
+        {
+          type: "button",
+          onclick: async () => {
+            await api("DELETE", "library/cast").catch((e) => toast(e.message));
+            closeSheet();
+            refresh();
+          },
+        },
+        "⏹ Stop showing",
+      ),
+    ),
+  );
+}
+
+function clockTime(iso) {
+  return new Intl.DateTimeFormat("en-GB", {
+    hour: "2-digit",
+    minute: "2-digit",
+    timeZone: tz(),
+  }).format(new Date(iso));
+}
+
+/** YouTube's privacy-enhanced player, with no related videos from other channels. */
+function youtubeEmbed(id, autoplay) {
+  const q = new URLSearchParams({
+    rel: "0",
+    modestbranding: "1",
+    playsinline: "1",
+    enablejsapi: "1",
+    autoplay: autoplay ? "1" : "0",
+    origin: location.origin,
+  });
+  return `https://www.youtube-nocookie.com/embed/${id}?${q}`;
+}
+
+/** Full screen on this phone: pictures, every PDF page, the video, the HTML page or the YouTube video. */
+function viewLibraryItem(it) {
+  const close = () => {
+    removeEventListener("message", onMessage);
+    removeEventListener("keydown", onKey);
+    viewer.remove();
+  };
+  const onKey = (ev) => ev.key === "Escape" && close();
+  let frame = null;
+  const onMessage = (ev) => {
+    if (!frame || ev.source !== frame.contentWindow) return;
+    const d = ev.data;
+    if (it.type === "html" && d && d.openbaya === "state" && typeof d.state === "string")
+      api("PUT", `library/items/${it.id}/state`, { state: d.state }).catch(() => {});
+    if (it.type === "youtube") {
+      let msg = d;
+      try {
+        msg = typeof d === "string" ? JSON.parse(d) : d;
+      } catch {
+        return;
+      }
+      if (msg?.event === "infoDelivery" && msg.info?.playerState === 0) close(); // ended
+    }
+  };
+  let body;
+  if (it.type === "image") body = h("img.lib-full", { src: it.url, alt: it.title });
+  else if (it.type === "pdf")
+    body = it.page_urls.length
+      ? h(
+          "div.lib-pages",
+          it.page_urls.map((u, i) => h("img", { src: u, alt: `Page ${i + 1}`, loading: "lazy" })),
+        )
+      : h("p", h("a", { href: `${it.url}?download=1`, download: "" }, "Download the PDF"));
+  else if (it.type === "video")
+    body = h("video.lib-full", { src: it.url, controls: true, autoplay: true, playsinline: true });
+  else if (it.type === "html")
+    body = frame = h("iframe.lib-frame", {
+      src: it.url,
+      title: it.title,
+      // Locked down by the page's own policy (CSP sandbox, sent by the hub): no origin, no
+      // network, no access to OpenBaya. A sandbox attribute as well stops its scripts in some browsers.
+    });
+  else {
+    body = frame = h("iframe.lib-frame", {
+      src: youtubeEmbed(it.youtube_id, true),
+      title: it.title,
+      allow: "autoplay; encrypted-media; fullscreen; picture-in-picture",
+      allowfullscreen: true,
+      referrerpolicy: "strict-origin-when-cross-origin",
+    });
+    frame.addEventListener("load", () =>
+      frame.contentWindow.postMessage(JSON.stringify({ event: "listening", id: 1 }), "*"),
+    );
+  }
+  const viewer = h(
+    "div.lib-viewer",
+    { role: "dialog", "aria-label": it.title },
+    h(
+      "div.lib-viewer-bar",
+      h("b", it.title),
+      h("button", { type: "button", onclick: close }, "✕ Close"),
+    ),
+    body,
+  );
+  addEventListener("message", onMessage);
+  addEventListener("keydown", onKey);
+  document.body.append(viewer);
+}
+
+// ----- Adding and changing -----
+
+function libMime(f) {
+  if (f.type) return f.type === "image/jpg" ? "image/jpeg" : f.type;
+  const ext = (f.name.split(".").pop() || "").toLowerCase();
+  return (
+    {
+      html: "text/html",
+      htm: "text/html",
+      pdf: "application/pdf",
+      png: "image/png",
+      jpg: "image/jpeg",
+      jpeg: "image/jpeg",
+      gif: "image/gif",
+      webp: "image/webp",
+      mp4: "video/mp4",
+      webm: "video/webm",
+    }[ext] ?? ""
+  );
+}
+
+async function libCanvasBlob(canvas, quality = 0.82) {
+  return new Promise((ok) => canvas.toBlob(ok, "image/jpeg", quality));
+}
+
+/** A small picture for the list: a photo or GIF's first frame, or a PDF's first page. */
+async function libThumb(source) {
+  const k = Math.min(1, 320 / Math.max(source.width, source.height));
+  const c = Object.assign(document.createElement("canvas"), {
+    width: Math.max(1, Math.round(source.width * k)),
+    height: Math.max(1, Math.round(source.height * k)),
+  });
+  c.getContext("2d").drawImage(source, 0, 0, c.width, c.height);
+  return c.toDataURL("image/jpeg", 0.75);
+}
+
+async function libUpload(id, part, blob, progress) {
+  for (let seq = 0, at = 0; at < blob.size; seq++, at += LIB_PIECE) {
+    const res = await fetch(`/api/v0/library/items/${id}/parts/${part}/${seq}`, {
+      method: "PUT",
+      headers: { authorization: `Bearer ${token()}`, "content-type": "application/octet-stream" },
+      body: blob.slice(at, at + LIB_PIECE),
+    });
+    if (!res.ok) throw new Error(friendlyError(await res.json().catch(() => null)));
+    progress?.();
+  }
+}
+
+/**
+ * Sends a file to the Library: makes the item, sends its pieces, and for a PDF draws each
+ * page as a picture (about 1600 px across) for the TV. Returns the new item.
+ */
+async function libSaveFile(fields, file, progress = () => {}) {
+  const mime = libMime(file);
+  let thumb = null;
+  let pdf = null;
+  if (mime.startsWith("image/")) {
+    try {
+      thumb = await libThumb(await createImageBitmap(file));
+    } catch {
+      thumb = null;
+    }
+  } else if (mime === "application/pdf") {
+    const pdfjs = await import("/vendor/pdf/pdf.min.mjs");
+    pdfjs.GlobalWorkerOptions.workerSrc = "/vendor/pdf/pdf.worker.min.mjs";
+    pdf = await pdfjs.getDocument({ data: await file.arrayBuffer() }).promise;
+  }
+  const pages = pdf ? Math.min(pdf.numPages, 60) : 0;
+  const drawPage = async (n, width) => {
+    const page = await pdf.getPage(n);
+    const viewport = page.getViewport({ scale: width / page.getViewport({ scale: 1 }).width });
+    const canvas = Object.assign(document.createElement("canvas"), {
+      width: Math.round(viewport.width),
+      height: Math.round(viewport.height),
+    });
+    await page.render({ canvasContext: canvas.getContext("2d"), viewport }).promise;
+    return canvas;
+  };
+  if (pdf) thumb = await libThumb(await drawPage(1, 320));
+  const item = await api("POST", fields.plan ? "library/plans" : "library/items", {
+    ...fields,
+    plan: undefined,
+    mime,
+    thumb,
+  });
+  try {
+    progress("Sending the file…");
+    await libUpload(item.id, 0, file);
+    for (let n = 1; n <= pages; n++) {
+      progress(`Page ${n} of ${pages}…`);
+      await libUpload(item.id, n, await libCanvasBlob(await drawPage(n, 1600)));
+    }
+  } catch (e) {
+    await api("DELETE", `library/items/${item.id}`).catch(() => {});
+    throw e;
+  }
+  return item;
+}
+
+function libDayChips(selected) {
+  let value = new Set(selected ?? LIB_DAYS.map(([d]) => d));
+  const box = h(
+    "div.chips",
+    LIB_DAYS.map(([d, label]) =>
+      h(
+        "button.chip",
+        {
+          type: "button",
+          "aria-pressed": value.has(d) ? "true" : "false",
+          onclick: (ev) => {
+            if (value.has(d)) value.delete(d);
+            else value.add(d);
+            ev.currentTarget.setAttribute("aria-pressed", value.has(d) ? "true" : "false");
+          },
+        },
+        label,
+      ),
+    ),
+  );
+  box.value = () => LIB_DAYS.map(([d]) => d).filter((d) => value.has(d));
+  return box;
+}
+
+/** "On Today" box, its days and who does it. */
+function libDailyFields(item) {
+  const on = h("input", { type: "checkbox", checked: Boolean(item?.days) });
+  const days = libDayChips(item?.days);
+  const who = personChips(
+    item?.for_ids?.length ? item.for_ids : [state.me.person_id].filter(Boolean),
+    { multi: true },
+  );
+  const more = h(
+    "div.lib-daily",
+    { hidden: !item?.days },
+    h("label", "On these days"),
+    days,
+    h("label", "Who does it"),
+    who,
+  );
+  on.onchange = () => (more.hidden = !on.checked);
+  return {
+    node: h(
+      "div",
+      h("label.check", on, " Practise it: show on Today with a tick and a streak"),
+      more,
+    ),
+    value: () => ({
+      days: on.checked && days.value().length ? days.value() : null,
+      for_ids: on.checked ? who.value() : [],
+    }),
+  };
+}
+
+function libCardSelect(lib, selected) {
+  return h(
+    "select",
+    lib.cards.map((c) =>
+      h("option", { value: c.id, selected: c.id === selected }, `${c.emoji || "📁"} ${c.name}`),
+    ),
+  );
+}
+
+function openLibraryAdd(lib, cardId) {
+  const cards = libCardSelect(lib, cardId ?? lib.cards[0]?.id);
+  let mode = "file";
+  const fileInput = h("input", {
+    type: "file",
+    accept:
+      "image/*,application/pdf,video/mp4,video/webm,text/html,.html,.htm,.pdf,.gif,.mp4,.webm",
+  });
+  const link = h("input", { type: "url", placeholder: "https://www.youtube.com/watch?v=…" });
+  const title = h("input", { type: "text", placeholder: "Title", maxlength: 120 });
+  const note = h("textarea", { rows: 2, placeholder: "A note (optional)", maxlength: 2000 });
+  const daily = libDailyFields(null);
+  const fileBox = h("div", h("label", "File"), fileInput);
+  const linkBox = h(
+    "div",
+    { hidden: true },
+    h("label", "YouTube link"),
+    link,
+    h(
+      "small.muted",
+      "Only this video plays: no search and no next video. YouTube sees that it was played.",
+    ),
+  );
+  fileInput.onchange = () => {
+    const f = fileInput.files[0];
+    if (f && !title.value) title.value = f.name.replace(/\.[^.]+$/, "").replace(/[_-]+/g, " ");
+  };
+  const modeChips = h(
+    "div.chips",
+    [
+      ["file", "A file"],
+      ["youtube", "A YouTube link"],
+    ].map(([m, label]) =>
+      h(
+        "button.chip",
+        {
+          type: "button",
+          "aria-pressed": m === mode ? "true" : "false",
+          onclick: (ev) => {
+            mode = m;
+            for (const b of modeChips.children) b.setAttribute("aria-pressed", "false");
+            ev.currentTarget.setAttribute("aria-pressed", "true");
+            fileBox.hidden = m !== "file";
+            linkBox.hidden = m !== "youtube";
+          },
+        },
+        label,
+      ),
+    ),
+  );
+  const save = h("button.primary", { type: "button" }, "Add");
+  save.onclick = async () => {
+    const fields = {
+      card_id: cards.value,
+      title: title.value.trim() || undefined,
+      note: note.value.trim() || null,
+      ...daily.value(),
+    };
+    save.disabled = true;
+    try {
+      if (mode === "youtube") {
+        if (!link.value.trim()) throw new Error("Paste a YouTube link first");
+        await api("POST", "library/items", { ...fields, youtube: link.value.trim() });
+      } else {
+        const f = fileInput.files[0];
+        if (!f) throw new Error("Choose a file first");
+        if (
+          !libMime(f) ||
+          !/^(image\/|application\/pdf|video\/(mp4|webm)|text\/html)/.test(libMime(f))
+        )
+          throw new Error("Pictures, GIFs, PDFs, MP4 or WebM videos and HTML files");
+        if (f.size > lib.file_limit_bytes)
+          throw new Error(
+            `That file is ${libSize(f.size)}; files can be up to ${libSize(lib.file_limit_bytes)}`,
+          );
+        if (!fields.title) fields.title = f.name.replace(/\.[^.]+$/, "");
+        await libSaveFile(fields, f, (text) => (save.textContent = text));
+      }
+      closeSheet();
+      toast("Added to the Library");
+      sessionStorage.setItem(LIB_CARD_KEY, fields.card_id);
+      refresh();
+    } catch (e) {
+      toast(e.message);
+      save.disabled = false;
+      save.textContent = "Add";
+    }
+  };
+  openSheet(
+    h("h2", "Add to the Library"),
+    h("label", "Card"),
+    cards,
+    modeChips,
+    fileBox,
+    linkBox,
+    h("label", "Title"),
+    title,
+    note,
+    daily.node,
+    h("div.row", save),
+  );
+}
+
+function openLibraryEdit(lib, it) {
+  const cards = libCardSelect(lib, it.card_id);
+  const title = h("input", { type: "text", value: it.title, maxlength: 120 });
+  const note = h("textarea", { rows: 3, maxlength: 2000 }, it.note ?? "");
+  const daily = libDailyFields(it);
+  openSheet(
+    h("h2", "Change"),
+    h("label", "Title"),
+    title,
+    h("label", "Card"),
+    cards,
+    note,
+    daily.node,
+    h(
+      "div.row",
+      h(
+        "button.primary",
+        {
+          type: "button",
+          onclick: async () => {
+            try {
+              await api("PATCH", `library/items/${it.id}`, {
+                title: title.value,
+                card_id: cards.value,
+                note: note.value.trim() || null,
+                ...daily.value(),
+              });
+              closeSheet();
+              toast("Saved");
+              refresh();
+            } catch (e) {
+              toast(e.message);
+            }
+          },
+        },
+        "Save",
+      ),
+    ),
+  );
+}
+
+function openLibraryCardSheet(c) {
+  const name = h("input", {
+    type: "text",
+    value: c?.name ?? "",
+    placeholder: "Name, like Spelling",
+    maxlength: 40,
+  });
+  const emoji = h("input.lib-emoji-input", {
+    type: "text",
+    value: c?.emoji ?? "",
+    placeholder: "📁",
+    maxlength: 8,
+  });
+  let audience = c?.audience ?? "children";
+  const person = personChips(c?.person_id ?? state.household.people[0]?.id);
+  const personBox = h("div", { hidden: audience !== "person" }, person);
+  const chips = h(
+    "div.chips",
+    Object.entries(LIB_AUDIENCE).map(([a, label]) =>
+      h(
+        "button.chip",
+        {
+          type: "button",
+          "aria-pressed": a === audience ? "true" : "false",
+          onclick: (ev) => {
+            audience = a;
+            for (const b of chips.children) b.setAttribute("aria-pressed", "false");
+            ev.currentTarget.setAttribute("aria-pressed", "true");
+            personBox.hidden = a !== "person";
+          },
+        },
+        label,
+      ),
+    ),
+  );
+  openSheet(
+    h("h2", c ? "Change this card" : "Add a card"),
+    h("label", "Name"),
+    h("div.row", emoji, name),
+    h("label", "Who it's for"),
+    chips,
+    personBox,
+    h(
+      "small.muted",
+      "Children's phones and the TV show the children's and everyone's cards; adults see every card.",
+    ),
+    h(
+      "div.row",
+      h(
+        "button.primary",
+        {
+          type: "button",
+          onclick: async () => {
+            const body = {
+              name: name.value,
+              emoji: emoji.value || null,
+              audience,
+              person_id: audience === "person" ? person.value() : null,
+            };
+            try {
+              if (c) await api("PATCH", `library/cards/${c.id}`, body);
+              else {
+                const made = await api("POST", "library/cards", body);
+                sessionStorage.setItem(LIB_CARD_KEY, made.id);
+              }
+              closeSheet();
+              refresh();
+            } catch (e) {
+              toast(e.message);
+            }
+          },
+        },
+        "Save",
+      ),
+      c && !c.system
+        ? h(
+            "button.danger",
+            {
+              type: "button",
+              onclick: async () => {
+                if (
+                  !confirm(`Remove the ${c.name} card and everything in it? This can't be undone.`)
+                )
+                  return;
+                await api("DELETE", `library/cards/${c.id}`).catch((e) => toast(e.message));
+                sessionStorage.removeItem(LIB_CARD_KEY);
+                closeSheet();
+                refresh();
+              },
+            },
+            "Remove card",
+          )
+        : null,
+    ),
+  );
+}
+
+/** Today's practice from the Library: tick it, see the streak, tap to open it. */
+function practiceSection(daily) {
+  if (!daily?.items?.length) return null;
+  return [
+    h("h2", "Practice today"),
+    h(
+      "ul.list",
+      daily.items.map((it) => {
+        const box = h("input", {
+          type: "checkbox",
+          checked: it.done,
+          "aria-label": `Done: ${it.title}`,
+        });
+        const streakEl = h("small.muted", it.streak ? `🔥 ${it.streak} in a row` : "");
+        box.onchange = async () => {
+          try {
+            const r = await api("POST", `library/items/${it.id}/done`, { done: box.checked });
+            streakEl.textContent = r.streak ? `🔥 ${r.streak} in a row` : "";
+            if (r.done) toast("Done. Well done!");
+          } catch (e) {
+            box.checked = !box.checked;
+            toast(e.message);
+          }
+        };
+        return h(
+          "li.lib-practice",
+          box,
+          h(
+            "button.link",
+            { type: "button", onclick: () => viewLibraryItem(it) },
+            `${LIB_TYPES[it.type][0]} ${it.title}`,
+          ),
+          streakEl,
+        );
+      }),
+    ),
+  ];
+}

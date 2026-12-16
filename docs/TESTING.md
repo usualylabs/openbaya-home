@@ -104,6 +104,13 @@ In the demo hub (`npm run dev` in `hub`, port 8800, with a demo family and **inv
 - [ ] Week opens in each mode (Week, Times, Month); Lists and Family open.
 - [ ] `/tv` opens and shows Today, with Tomorrow and Coming up under it; at 1280 x 720 and 3840 x 2160 nothing is cut off or oversized.
 - [ ] Family → the Alexa device: Do not disturb sits under Echo announcements a day. Set it to include now: a normal reminder doesn't reach the Echos (phones still ring); a critical alert is announced. Switch it off: the times hide.
+- [ ] Library: add a picture, a GIF, a PDF (pages show), an HTML page and a YouTube link to different cards. A YouTube link that does not exist or cannot be embedded is refused.
+- [ ] Library: open an HTML page full screen; tick something in it, close and reopen: it is still ticked (also on another phone).
+- [ ] Library: Show on TV for 15 min; the TV shows it within a few seconds; the phone remote turns pages, plays/pauses, presses Space; Stop showing returns the TV to the calendar. At the end time it goes back by itself.
+- [ ] TV: key 5 opens the Library; arrows and OK open a card and an item; Back closes.
+- [ ] Library: an item set Every day shows on Today under Practice today; tick it: the streak counts.
+- [ ] Capture a PDF with Keep the original in Library → Plans ticked: after Add it is in Plans. Untick it: nothing is kept. Cancel: nothing is kept.
+- [ ] A child's phone: sees children's cards, their own and Plans, not Practice; no add or change buttons.
 - [ ] Photo or PDF with a school lunch menu: the review shows each week's dishes per day and the Mondays (a non-Monday flagged); tick a packed day, save: only Packed lunch shows, School menu and Term dates start hidden in Show or hide kinds.
 - [ ] Family → School lunches: edit the menu, swap a week, add a special day: the calendar follows. Reminders lists Packed lunch tomorrow.
 - [ ] Times: drag along the all-day row over 3 days, add: one event over those days. Re-save it: still 3 days. Copy it: a filled-in new event.
