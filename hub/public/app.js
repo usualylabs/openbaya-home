@@ -4181,46 +4181,118 @@ function criticalNote(box, whoIds) {
 
 /** Family → Reminders: how critical alerts repeat. */
 /** Do not disturb for the Echos: only critical alerts reach Alexa between these times. */
+// Do not disturb for the Echos: one time every day, weekdays and weekend, or each day.
+const QUIET_DAYS = ["Mon", "Tue", "Wed", "Thu", "Fri", "Sat", "Sun"];
 function quietSettings() {
   const hh = state.household;
-  const on = h("input", { type: "checkbox", checked: Boolean(hh.quiet_from) });
+  const sched = hh.quiet_days;
+  let mode = sched ? sched.mode : "same";
+  const on = h("input", { type: "checkbox", checked: Boolean(hh.quiet_from || sched) });
   const from = h("input", { type: "time", value: hh.quiet_from || "21:00", "aria-label": "From" });
   const to = h("input", { type: "time", value: hh.quiet_to || "07:00", "aria-label": "Until" });
-  const times = h(
-    "div.row",
-    { hidden: !on.checked },
-    h("label", "From ", from),
-    h("label", " until ", to),
+  // One row per group of days: a tick to have a quiet time that night, and its times.
+  const row = (label, day) => {
+    const d = day === undefined ? [from.value, to.value] : day;
+    const tick = h("input", { type: "checkbox", checked: d !== null, "aria-label": label });
+    const f = h("input", {
+      type: "time",
+      value: (d || [from.value])[0],
+      "aria-label": label + " from",
+    });
+    const t = h("input", {
+      type: "time",
+      value: (d || [, to.value])[1],
+      "aria-label": label + " until",
+    });
+    const times = h("span.quiet-times", { hidden: d === null }, f, " until ", t);
+    tick.onchange = () => {
+      times.hidden = !tick.checked;
+      save();
+    };
+    f.onchange = save;
+    t.onchange = save;
+    return {
+      el: h("div.quiet-day", h("label.check", tick, " " + label), times),
+      value: () =>
+        tick.checked && f.value && t.value && f.value !== t.value ? [f.value, t.value] : null,
+    };
+  };
+  const days = sched ? sched.days : null;
+  const weekRows = [
+    row("Mon to Fri nights", days ? days[0] : undefined),
+    row("Sat and Sun nights", days ? days[5] : undefined),
+  ];
+  const eachRows = QUIET_DAYS.map((d, i) => row(d + " night", days ? days[i] : undefined));
+  const sameBox = h("div.row", h("label", "From ", from), h("label", " until ", to));
+  const weekBox = h(
+    "div.quiet-days",
+    weekRows.map((r) => r.el),
   );
-  const save = async () => {
-    times.hidden = !on.checked;
+  const eachBox = h(
+    "div.quiet-days",
+    eachRows.map((r) => r.el),
+  );
+  const modes = { same: "Every day", weekend: "Weekdays and weekend", each: "Each day" };
+  const chips = h(
+    "div.chips",
+    Object.entries(modes).map(([m, label]) =>
+      h(
+        "button.chip",
+        {
+          type: "button",
+          "aria-pressed": m === mode ? "true" : "false",
+          onclick: (ev) => {
+            mode = m;
+            for (const b of chips.children) b.setAttribute("aria-pressed", "false");
+            ev.currentTarget.setAttribute("aria-pressed", "true");
+            save();
+          },
+        },
+        label,
+      ),
+    ),
+  );
+  const box = h("div", chips, sameBox, weekBox, eachBox);
+  const show = () => {
+    box.hidden = !on.checked;
+    sameBox.hidden = mode !== "same";
+    weekBox.hidden = mode !== "weekend";
+    eachBox.hidden = mode !== "each";
+  };
+  async function save() {
+    show();
+    let body;
+    if (!on.checked) body = { quiet_from: null, quiet_to: null, quiet_days: null };
+    else if (mode === "same")
+      body = { quiet_from: from.value, quiet_to: to.value, quiet_days: null };
+    else {
+      const list =
+        mode === "weekend"
+          ? [0, 0, 0, 0, 0, 1, 1].map((i) => weekRows[i].value())
+          : eachRows.map((r) => r.value());
+      body = { quiet_days: { mode, days: list } };
+      // Keep a daily time too, so switching back to Every day has something to show.
+      if (!hh.quiet_from) Object.assign(body, { quiet_from: from.value, quiet_to: to.value });
+    }
     try {
-      Object.assign(
-        state.household,
-        await api(
-          "PATCH",
-          "household",
-          on.checked
-            ? { quiet_from: from.value, quiet_to: to.value }
-            : { quiet_from: null, quiet_to: null },
-        ),
-      );
+      Object.assign(state.household, await api("PATCH", "household", body));
       toast("Saved");
     } catch (e) {
       toast(e.message);
     }
-  };
+  }
   on.onchange = save;
   from.onchange = save;
   to.onchange = save;
+  show();
   return h(
     "div.critical-settings",
     h("h3", "🌙 Do not disturb (Alexa)"),
     h("label.check", on, " Keep the Echos quiet"),
-    times,
+    box,
     h(
       "p.sub",
-      "Between these times nothing is announced on the Echos and they don't light up, except critical alerts. Phones still get everything, and Alexa can still tell you what you missed.",
+      "In these times nothing is announced on the Echos and they don't light up, except critical alerts. A night's time runs on into the next morning (Fri night 22:30 until 08:00 is Saturday morning). Phones still get everything, and Alexa can still tell you what you missed.",
     ),
   );
 }

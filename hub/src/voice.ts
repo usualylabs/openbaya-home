@@ -6,7 +6,7 @@
 //  - Voice Monkey: an Echo says it out loud, twice. Needs VOICEMONKEY_TOKEN and VOICEMONKEY_DEVICE.
 //    At most household.voice_daily_limit a day (Family screen); the rest are still kept and
 //    light up yellow.
-//  - Do not disturb (household.quiet_from to quiet_to, Family → Reminders): nothing goes to
+//  - Do not disturb (household.quiet_from to quiet_to, or quiet_days by day): nothing goes to
 //    Alexa, neither the announcement nor the yellow light, except critical alerts, which are
 //    also not held back by the daily limit. Everything is still kept for "what did I miss".
 import type { Env } from "./env";
@@ -63,17 +63,72 @@ export function isQuiet(from: string | null, to: string | null, minutesNow: numb
   return a < b ? minutesNow >= a && minutesNow < b : minutesNow >= a || minutesNow < b;
 }
 
+export type QuietDays = { mode: "weekend" | "each"; days: ([string, string] | null)[] };
+
+/** The household's quiet_days column, or null when it isn't set or can't be read. */
+export function parseQuietDays(raw: string | null | undefined): QuietDays | null {
+  if (!raw) return null;
+  try {
+    const q = JSON.parse(raw) as QuietDays;
+    return Array.isArray(q?.days) && q.days.length === 7 ? q : null;
+  } catch {
+    return null;
+  }
+}
+
+/**
+ * Inside the do-not-disturb time by day? dow is 0 for Monday. A day's time that runs past
+ * midnight (Fri 22:00 to 08:00) belongs to the day it starts, so it carries on into the next
+ * morning.
+ */
+export function isQuietOn(days: QuietDays["days"], dow: number, minutesNow: number): boolean {
+  const mins = (t: string) => Number(t.slice(0, 2)) * 60 + Number(t.slice(3, 5));
+  const today = days[dow];
+  if (today && today[0] !== today[1]) {
+    const a = mins(today[0]);
+    const b = mins(today[1]);
+    if (a < b ? minutesNow >= a && minutesNow < b : minutesNow >= a) return true;
+  }
+  const before = days[(dow + 6) % 7];
+  if (before && mins(before[0]) > mins(before[1]) && minutesNow < mins(before[1])) return true;
+  return false;
+}
+
+/** Monday = 0, in the household's time zone. */
+function localDow(at: Date, tz: string): number {
+  const d = new Date(`${localDate(at, tz)}T12:00:00Z`);
+  return (d.getUTCDay() + 6) % 7;
+}
+
+/** Quiet now for this household, by day when a schedule is set, else the one daily time. */
+export function quietFor(
+  hh: {
+    timezone?: string | null;
+    quiet_from: string | null;
+    quiet_to: string | null;
+    quiet_days?: string | null;
+  } | null,
+  at: Date,
+): boolean {
+  const tz = hh?.timezone ?? "Europe/London";
+  const minutesNow = localMinutes(at, tz);
+  const byDay = parseQuietDays(hh?.quiet_days);
+  if (byDay) return isQuietOn(byDay.days, localDow(at, tz), minutesNow);
+  return isQuiet(hh?.quiet_from ?? null, hh?.quiet_to ?? null, minutesNow);
+}
+
 async function quietNow(env: Env, householdId: string): Promise<boolean> {
   const hh = await env.DB.prepare(
-    "SELECT timezone, quiet_from, quiet_to FROM household WHERE id = ?",
+    "SELECT timezone, quiet_from, quiet_to, quiet_days FROM household WHERE id = ?",
   )
     .bind(householdId)
-    .first<{ timezone: string; quiet_from: string | null; quiet_to: string | null }>();
-  return isQuiet(
-    hh?.quiet_from ?? null,
-    hh?.quiet_to ?? null,
-    localMinutes(now(), hh?.timezone ?? "Europe/London"),
-  );
+    .first<{
+      timezone: string;
+      quiet_from: string | null;
+      quiet_to: string | null;
+      quiet_days: string | null;
+    }>();
+  return quietFor(hh, now());
 }
 
 /**
@@ -203,7 +258,7 @@ export async function announce(
 ): Promise<boolean> {
   if (!env.VOICEMONKEY_TOKEN || !env.VOICEMONKEY_DEVICE) return false;
   const hh = await env.DB.prepare(
-    "SELECT timezone, voice_daily_limit, quiet_from, quiet_to FROM household WHERE id = ?",
+    "SELECT timezone, voice_daily_limit, quiet_from, quiet_to, quiet_days FROM household WHERE id = ?",
   )
     .bind(householdId)
     .first<{
@@ -211,11 +266,11 @@ export async function announce(
       voice_daily_limit: number;
       quiet_from: string | null;
       quiet_to: string | null;
+      quiet_days: string | null;
     }>();
   const tz = hh?.timezone ?? "Europe/London";
   if (!always) {
-    if (isQuiet(hh?.quiet_from ?? null, hh?.quiet_to ?? null, localMinutes(now(), tz)))
-      return false;
+    if (quietFor(hh, now())) return false;
     if ((await spokenToday(env, householdId, tz)) >= (hh?.voice_daily_limit ?? 6)) return false;
   }
   const res = await doFetch(VOICEMONKEY_URL, {

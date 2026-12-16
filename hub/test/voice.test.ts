@@ -3,6 +3,8 @@ import { afterEach, describe, expect, it } from "vitest";
 import { notifyPerson } from "../src/notify";
 import {
   isQuiet,
+  isQuietOn,
+  quietFor,
   missed,
   setVoiceClock,
   setVoiceFetch,
@@ -143,6 +145,101 @@ describe("voice: do not disturb", () => {
       expect((await call("PATCH", "/api/v0/household", { token: home.token, body })).status).toBe(
         400,
       );
+  });
+});
+
+describe("voice: do not disturb by day", () => {
+  const at = (h: number, m = 0) => h * 60 + m;
+  // Weekdays 21:00 to 07:00, weekend 22:30 to 09:00 (Mon = 0 … Sun = 6).
+  const wk: [string, string] = ["21:00", "07:00"];
+  const we: [string, string] = ["22:30", "09:00"];
+  const days = [wk, wk, wk, wk, wk, we, we];
+
+  it("uses each day's own time, and a night carries on into the next morning", () => {
+    expect(isQuietOn(days, 0, at(21, 30))).toBe(true); // Monday night
+    expect(isQuietOn(days, 4, at(21, 30))).toBe(true); // Friday is a weekday
+    expect(isQuietOn(days, 5, at(21, 30))).toBe(false); // Saturday starts at 22:30
+    expect(isQuietOn(days, 5, at(23))).toBe(true);
+    expect(isQuietOn(days, 5, at(8))).toBe(false); // Saturday 8 am: Friday night ended at 07:00
+    expect(isQuietOn(days, 6, at(8))).toBe(true); // Sunday 8 am: Saturday night runs to 09:00
+    expect(isQuietOn(days, 0, at(8))).toBe(true); // Monday 8 am: Sunday night runs to 09:00
+    expect(isQuietOn(days, 0, at(9))).toBe(false);
+    expect(isQuietOn(days, 1, at(6, 59))).toBe(true);
+    expect(isQuietOn(days, 1, at(7))).toBe(false);
+  });
+
+  it("a day that's off starts no quiet time, but the night before still ends as set", () => {
+    const sundayOff = [wk, wk, wk, wk, wk, we, null];
+    expect(isQuietOn(sundayOff, 6, at(23))).toBe(false);
+    expect(isQuietOn(sundayOff, 6, at(8))).toBe(true); // Saturday night still runs to 09:00
+    expect(isQuietOn(sundayOff, 0, at(3))).toBe(false); // nothing from Sunday night
+    expect(isQuietOn([null, null, null, null, null, null, null], 2, at(23))).toBe(false);
+    expect(isQuietOn([["13:00", "15:00"], null, null, null, null, null, null], 0, at(14))).toBe(
+      true,
+    );
+  });
+
+  it("reads the schedule in the family's time zone, and falls back to the daily time", () => {
+    const hh = {
+      timezone: "Europe/London",
+      quiet_from: "21:00",
+      quiet_to: "07:00",
+      quiet_days: JSON.stringify({ mode: "weekend", days }),
+    };
+    // Saturday 16 Jan 2027, 21:30 in London: weekend starts at 22:30.
+    expect(quietFor(hh, new Date("2027-01-16T21:30:00Z"))).toBe(false);
+    // Sunday 17 Jan 2027, 08:30: Saturday night runs to 09:00.
+    expect(quietFor(hh, new Date("2027-01-17T08:30:00Z"))).toBe(true);
+    // Without a schedule the one daily time applies.
+    expect(quietFor({ ...hh, quiet_days: null }, new Date("2027-01-16T21:30:00Z"))).toBe(true);
+    expect(quietFor({ ...hh, quiet_days: "not json" }, new Date("2027-01-17T08:30:00Z"))).toBe(
+      false,
+    );
+  });
+
+  it("saves a schedule, shows it back, keeps the Echos quiet by it, and refuses bad ones", async () => {
+    const home = await setUpHome();
+    const hh = await household(home.token);
+    const sent: string[] = [];
+    setVoiceFetch(async (url) => {
+      sent.push(String(url));
+      return new Response(JSON.stringify({ access_token: "t", success: true }));
+    });
+    const cfg = Object.assign(Object.create(env), {
+      VOICEMONKEY_TOKEN: "vm",
+      VOICEMONKEY_DEVICE: "kitchen",
+    });
+    const set = await call("PATCH", "/api/v0/household", {
+      token: home.token,
+      body: { quiet_days: { mode: "weekend", days } },
+    });
+    expect(set.status).toBe(200);
+    expect(set.body.quiet_days).toEqual({ mode: "weekend", days });
+    // Sunday 08:30 in London: quiet by the weekend time, though the daily time (to 07:00) isn't.
+    setVoiceClock(() => new Date("2027-01-17T08:30:00Z"));
+    await voiceOut(cfg, hh, { title: "Bins out" });
+    expect(sent).toEqual([]);
+    // Monday 10:00: not quiet, so it's announced.
+    setVoiceClock(() => new Date("2027-01-18T10:00:00Z"));
+    await voiceOut(cfg, hh, { title: "Recycling out" });
+    expect(sent.some((u) => u.includes("voicemonkey"))).toBe(true);
+    // Back to the same time every day.
+    const same = await call("PATCH", "/api/v0/household", {
+      token: home.token,
+      body: { quiet_days: null },
+    });
+    expect(same.body.quiet_days).toBeNull();
+    for (const quiet_days of [
+      { mode: "weekend", days: days.slice(0, 6) },
+      { mode: "sometimes", days },
+      { mode: "each", days: [...days.slice(0, 6), ["25:00", "07:00"]] },
+      { mode: "each", days: [...days.slice(0, 6), ["07:00", "07:00"]] },
+      "weekends",
+    ])
+      expect(
+        (await call("PATCH", "/api/v0/household", { token: home.token, body: { quiet_days } }))
+          .status,
+      ).toBe(400);
   });
 });
 

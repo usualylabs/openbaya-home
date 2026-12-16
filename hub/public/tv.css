@@ -489,10 +489,16 @@ li.is-next .status {
   align-items: center;
   justify-content: center;
 }
+/* Pictures, GIFs, PDF pages and videos fill the screen (small ones are enlarged), keeping
+   their shape. */
+.cast-body {
+  position: relative;
+  overflow: hidden;
+}
 .cast-body img,
 .cast-body video {
-  max-width: 100%;
-  max-height: 100%;
+  width: 100%;
+  height: 100%;
   object-fit: contain;
 }
 .cast-body iframe {
@@ -500,4 +506,12 @@ li.is-next .status {
   height: 100%;
   border: 0;
   background: #fff;
+}
+/* HTML pages are laid out on a laptop-sized screen, then enlarged evenly to fill the TV, so a
+   page made at a fixed size isn't left small in the middle (see fitPage in tv.js). */
+.cast-body iframe.fit {
+  position: absolute;
+  top: 0;
+  left: 0;
+  transform-origin: 0 0;
 }

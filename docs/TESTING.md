@@ -208,6 +208,7 @@ In the demo hub (`npm run dev` in `hub`, port 8800, with a demo family and **inv
 - [ ] **Alexa notification (yellow light)**: it says "N unread messages from Family board" (Amazon's fixed wording, no message text). "Alexa, ask family board what did I miss" reads them and the next alert starts again at 1.
 - [ ] **Echo announcement trouble**: if an Echo says Voice Monkey is having trouble, Test the Echos still announces; Workers Logs (Cloudflare → openbaya-hub → Logs) show the hub's announcement and Voice Monkey's reply around that time.
 - [ ] Do not disturb refuses an impossible time (25:00) with bad_quiet_hours.
+- [ ] Do not disturb by day (Alexa device sheet): Every day / Weekdays and weekend / Each day. Weekdays 21:00 to 07:00 and weekend 22:30 to 09:00 save and reopen as set; Each day shows Mon to Sun nights and a day can be switched off; back to Every day restores one time; off and on again work. Sunday 08:30 is quiet by the weekend time, Monday 10:00 is not (voice.test.ts). A bad schedule gets bad_quiet_days.
 
 ### APP: the phone and web app
 
@@ -242,6 +243,7 @@ In the demo hub (`npm run dev` in `hub`, port 8800, with a demo family and **inv
 - [ ] Number keys switch screens: 1 Today, 2 Tomorrow, 3 Week, 4 Coming up, 5 Library (pressed as real keys, not script events).
 - [ ] Show on TV from the phone: the item appears within a few seconds, a page turn on the phone reaches the TV (Page 2 of 2), Stop showing returns the TV to the calendar.
 - [ ] At 1280 x 720 and 3840 x 2160 no screen scrolls or is cut off.
+- [ ] Shown on the TV at 1920 x 1080, a picture, GIF, PDF page or video fills the screen keeping its shape (a small one is enlarged); an HTML page is laid out 1024 wide and enlarged to fill the screen (no black space round a fixed-size page), and the phone remote still scrolls and presses Space in it.
 - [ ] Offline: keeps the last screen with "Offline: showing the last update".
 - [ ] **(I)** Matches the phone's Today.
 
