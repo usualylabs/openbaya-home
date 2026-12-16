@@ -11,6 +11,8 @@ author never sees, receives or stores your data, and has no way to.
   your household's names and colours, events, lists, meals, gifts, routines, reminders and
   device records. Cloudflare's own privacy policy applies to your account.
 - **Calendar links and iCloud passwords** are encrypted on the hub with your `CONFIG_KEY`.
+- **Library files** (pictures, PDFs, videos, HTML pages) are stored on your own hub, behind
+  links only your devices know; HTML pages run sealed off and can't reach the internet.
 - **Device tokens** are stored only as hashes. Devices join with one-time codes and can be
   removed at any time; the primary phone can factory-reset everything.
 
