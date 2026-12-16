@@ -1861,8 +1861,11 @@ li.menu-special textarea {
   text-align: center;
 }
 .lib-foot {
-  align-items: center;
-  flex-wrap: wrap;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 6px;
+  /* clear of the + button */
+  padding-bottom: 72px;
 }
 .lib-back {
   margin: 4px 0 0;

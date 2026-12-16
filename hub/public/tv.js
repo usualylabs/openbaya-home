@@ -472,7 +472,7 @@
       });
       if (!card)
         return (
-          '<h2 class="lib-title">Library</h2><div class="lib-grid">' +
+          '<div class="lib"><h2 class="lib-title">Library</h2><div class="lib-grid">' +
           libData.cards
             .map(function (c) {
               return (
@@ -489,10 +489,10 @@
               );
             })
             .join("") +
-          "</div>"
+          "</div></div>"
         );
       return (
-        '<h2 class="lib-title"><button class="lib-back" data-lib-back="1">‹ Library</button> ' +
+        '<div class="lib"><h2 class="lib-title"><button class="lib-back" data-lib-back="1">‹ Library</button> ' +
         esc((card.emoji || "📁") + " " + card.name) +
         "</h2>" +
         (card.items.length
@@ -513,7 +513,8 @@
               })
               .join("") +
             "</div>"
-          : '<p class="empty">Nothing here yet.</p>')
+          : '<p class="empty">Nothing here yet.</p>') +
+        "</div>"
       );
     });
   }

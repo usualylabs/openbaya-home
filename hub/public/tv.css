@@ -399,6 +399,12 @@ li.is-next .status {
 }
 
 /* ---------- Library (M10) ---------- */
+/* One block in main (which lays the day columns side by side), scrolling if long. */
+.lib {
+  flex: 1;
+  min-width: 0;
+  overflow-y: auto;
+}
 .lib-title {
   display: flex;
   align-items: center;
@@ -411,6 +417,7 @@ li.is-next .status {
 }
 .lib-grid {
   display: grid;
+  align-items: start;
   grid-template-columns: repeat(auto-fill, minmax(16rem, 1fr));
   gap: 1.5rem;
 }
@@ -422,7 +429,7 @@ li.is-next .status {
   min-height: 10rem;
   padding: 1.5rem;
   font: inherit;
-  font-size: 1.7rem;
+  font-size: 2rem;
   text-align: left;
   color: inherit;
   background: rgba(255, 255, 255, 0.06);
@@ -437,7 +444,7 @@ li.is-next .status {
 }
 .lib-card small {
   opacity: 0.7;
-  font-size: 1.3rem;
+  font-size: 1.5rem;
 }
 .lib-emoji {
   font-size: 3.5rem;
@@ -445,7 +452,7 @@ li.is-next .status {
 }
 .lib-tile img {
   width: 100%;
-  height: 9rem;
+  height: 11rem;
   object-fit: cover;
   border-radius: 1rem;
 }
