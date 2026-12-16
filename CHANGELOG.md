@@ -4,6 +4,7 @@ Every change to OpenBaya, newest first. Each line is one merged change; the numb
 
 ## 2026-12-15 (latest)
 
+- Fix: moving a repeating event to another day with This and later ones moved only that one date; every later date now moves too, and dates added later follow the new day
 - Entries made from a school lunch menu have their History ("Added from the school lunch menu", by whom and on which device) instead of "Added before OpenBaya kept a history"
 - School lunch menus: open the menu PDF with Photo or PDF; each week's dishes by day are read from the table, with which Monday runs which week (dates that aren't Mondays flagged). Tick the packed-lunch days and who they're for; only those show on the calendar, the full menu is kept under a School menu kind. Swap weeks, add special days, or add a menu by hand in Family → School lunches. Term holidays are skipped
 - Packed lunch tomorrow: a new reminder the evening before (its own time in Reminders), to the adults and the Echo

@@ -84,6 +84,60 @@ describe("repeating events", () => {
     expect(after[6]!.location).toBe("School gym");
   });
 
+  it("moving this and later ones to another day moves every later date, and new ones follow", async () => {
+    const home = await setUpHome();
+    await weeklyClass(home.token); // Saturdays
+    const all = await seriesEvents(home.token, "Art Class");
+    const second = all[1]!; // Sat 9 Jan
+    const res = await call("PATCH", `/api/v0/events/${second.id}`, {
+      token: home.token,
+      body: {
+        starts_at: "2027-01-07T16:45:00Z",
+        ends_at: "2027-01-07T17:45:00Z",
+        scope: "following",
+      },
+    });
+    expect(res.status).toBe(200);
+    const weekday = (iso: string) => new Date(iso).getUTCDay(); // 4 Thursday, 6 Saturday
+    let after = await seriesEvents(home.token, "Art Class");
+    expect(weekday(after[0]!.starts_at)).toBe(6); // the first stays on Saturday
+    expect(after.slice(1).every((e) => weekday(e.starts_at) === 4)).toBe(true);
+    // Later dates the hub adds as time goes on are Thursdays too, a week apart, no repeats.
+    await env.DB.prepare(
+      "DELETE FROM event WHERE title = 'Art Class' AND starts_at > '2027-02-01'",
+    ).run();
+    await env.DB.prepare("UPDATE event_series SET generated_to = '2027-01-28' WHERE id = ?")
+      .bind(second.series_id)
+      .run();
+    await topUpSeries(env);
+    after = await seriesEvents(home.token, "Art Class");
+    const later = after.filter((e) => e.starts_at > "2027-01-07");
+    expect(later.length).toBeGreaterThan(6);
+    expect(later.every((e) => weekday(e.starts_at) === 4)).toBe(true);
+    const days = later.map((e) => Date.parse(e.starts_at.slice(0, 10)) / 86_400_000);
+    expect(days.slice(1).every((d, i) => d - days[i]! === 7)).toBe(true);
+  });
+
+  it("moving to a later day doesn't add a second copy when the series tops up", async () => {
+    const home = await setUpHome();
+    await weeklyClass(home.token);
+    const all = await seriesEvents(home.token, "Art Class");
+    await call("PATCH", `/api/v0/events/${all[1]!.id}`, {
+      token: home.token,
+      body: {
+        starts_at: "2027-01-11T16:45:00Z",
+        ends_at: "2027-01-11T17:45:00Z",
+        scope: "following",
+      }, // Monday
+    });
+    await topUpSeries(env);
+    const dates = (await seriesEvents(home.token, "Art Class")).map((e) =>
+      e.starts_at.slice(0, 10),
+    );
+    expect(new Set(dates).size).toBe(dates.length);
+    expect(dates.slice(1).every((d) => new Date(d).getUTCDay() === 1)).toBe(true);
+  });
+
   it("ends the series from a date", async () => {
     const home = await setUpHome();
     await weeklyClass(home.token);
