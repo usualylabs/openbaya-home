@@ -27,7 +27,7 @@ Apple or Google.
 | ----------------------- | ------------------------ | ---------------------------------------------------------------------------------------------------------------------------------------- |
 | Apple / Google push     | Notifications on phones  | The notification's title and text, encrypted end to end to the phone (Web Push).                                                         |
 | Your calendar providers | Calendar links you add   | Requests for your feeds from your hub.                                                                                                   |
-| Amazon                  | Only if you set up Alexa | What you say to the skill and the hub's answers; Alexa notifications ("you have a message from Family board") carry no text.             |
+| Amazon                  | Only if you set up Alexa | What you say to the skill and the hub's answers; the yellow-light Alexa notifications carry no text, only a count ("N unread messages from Family board"); the words are read out only when you ask "what did I miss".             |
 | Voice Monkey            | Only if you set it up    | The text of each notification spoken aloud (at most your daily limit). A small third-party service: read its terms before turning it on. |
 
 Nothing else: no analytics, no ads, no tracking, no AI services. The website
