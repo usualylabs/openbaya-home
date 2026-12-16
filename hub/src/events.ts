@@ -455,13 +455,14 @@ export async function updateEvent(id: string, request: Request, ctx: Ctx): Promi
     .run();
   // "This and later ones": the same change to the rest of the series, each on its own date.
   if (body.scope === "following" && base.series_id)
-    await updateFollowing(ctx, base.series_id, base, input);
+    await updateFollowing(ctx, base.series_id, id, base, input);
   return json(await eventView(ctx, id));
 }
 
 async function updateFollowing(
   ctx: Ctx,
   seriesId: string,
+  editedId: string,
   before: EventInput,
   after: EventInput,
 ): Promise<void> {
@@ -469,18 +470,29 @@ async function updateFollowing(
   const t = templateOf(after as SeriesEventInput, ctx.tz);
   const { results } = await db
     .prepare(
-      "SELECT id, starts_at, all_day FROM event WHERE series_id = ? AND household_id = ? AND starts_at > ?",
+      "SELECT id, starts_at, all_day FROM event WHERE series_id = ? AND household_id = ? AND starts_at > ? AND id != ?",
     )
-    .bind(seriesId, ctx.householdId, before.starts_at)
+    .bind(seriesId, ctx.householdId, before.starts_at, editedId)
     .all<{ id: string; starts_at: string; all_day: number }>();
   const series = await db
-    .prepare("SELECT template FROM event_series WHERE id = ?")
+    .prepare("SELECT template, generated_to FROM event_series WHERE id = ?")
     .bind(seriesId)
-    .first<{ template: string }>();
-  const anchor = series ? (JSON.parse(series.template) as { anchor: string }).anchor : null;
+    .first<{ template: string; generated_to: string }>();
+  // Moved to another day (Saturday to Thursday): every later date moves by the same days,
+  // and so does the series' anchor, so dates added later fall on the new day too.
+  const shift = Math.round(
+    (Date.parse(`${startDate(after, ctx.tz)}T00:00:00Z`) -
+      Date.parse(`${startDate(before, ctx.tz)}T00:00:00Z`)) /
+      86_400_000,
+  );
+  const oldAnchor = series ? (JSON.parse(series.template) as { anchor: string }).anchor : null;
+  const anchor = oldAnchor && shift ? addDays(oldAnchor, shift) : oldAnchor;
   await db.batch([
     ...results.map((r) => {
-      const day = startDate({ all_day: r.all_day === 1, starts_at: r.starts_at }, ctx.tz);
+      const day = addDays(
+        startDate({ all_day: r.all_day === 1, starts_at: r.starts_at }, ctx.tz),
+        shift,
+      );
       const times = timesOn(t, day, ctx.tz);
       return db
         .prepare(
@@ -506,8 +518,14 @@ async function updateFollowing(
         );
     }),
     db
-      .prepare("UPDATE event_series SET template = ? WHERE id = ?")
-      .bind(JSON.stringify({ ...t, anchor }), seriesId),
+      .prepare("UPDATE event_series SET template = ?, generated_to = ? WHERE id = ?")
+      .bind(
+        JSON.stringify({ ...t, anchor }),
+        series && shift
+          ? addDays(series.generated_to.slice(0, 10), shift)
+          : (series?.generated_to ?? null),
+        seriesId,
+      ),
   ]);
 }
 
