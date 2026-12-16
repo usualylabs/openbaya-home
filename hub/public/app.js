@@ -662,26 +662,36 @@ function showApp() {
   refresh();
   clearInterval(state.refreshTimer);
   state.refreshTimer = setInterval(
-    () => document.visibilityState === "visible" && !sheetOpen() && refresh(),
+    () => document.visibilityState === "visible" && !sheetOpen() && quietRefresh(),
     60_000,
   );
 }
 
-tabs.addEventListener("click", (ev) => {
+tabs.addEventListener("click", async (ev) => {
   const button = ev.target.closest("button[data-tab]");
   if (!button) return;
   state.tab = button.dataset.tab;
+  // A tab always opens at its start: the Library's cards, not the card you were last in.
+  if (state.tab === "library") sessionStorage.removeItem(LIB_CARD_KEY);
   history.replaceState(null, "", `#${state.tab}`);
   window.scrollTo(0, 0);
-  refresh();
+  await refresh();
+  window.scrollTo(0, 0); // again once it's drawn, in case the old page was longer
 });
 
 document.addEventListener("visibilitychange", () => {
   if (document.visibilityState === "visible" && token() && !tabs.hidden && !sheetOpen()) {
-    refresh();
+    quietRefresh();
     checkInbox();
   }
 });
+
+/** A refresh you didn't ask for (every minute, back to the app): stay where you were on the page. */
+async function quietRefresh() {
+  const y = window.scrollY;
+  await refresh();
+  if (Math.abs(window.scrollY - y) > 1) window.scrollTo(0, y);
+}
 
 async function refresh() {
   for (const b of tabs.querySelectorAll("button")) {

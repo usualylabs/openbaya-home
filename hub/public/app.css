@@ -813,15 +813,26 @@ button.wide {
   --line: rgba(238, 241, 232, 0.12);
   --card: rgba(22, 38, 32, 0.62);
 }
-html,
-body {
-  background:
-    radial-gradient(120% 60% at 80% 0%, var(--glow) 0%, transparent 60%),
-    linear-gradient(var(--bg1), var(--bg2) 70%);
-  background-attachment: fixed;
+/* The sky is painted on a layer pinned to the screen. Phones don't keep
+   background-attachment: fixed, which left a black band below short pages. */
+html {
+  background: var(--bg2);
 }
 body {
   background: transparent;
+  min-height: 100vh;
+  min-height: 100dvh;
+  box-sizing: border-box;
+}
+body::before {
+  content: "";
+  position: fixed;
+  inset: 0;
+  background:
+    radial-gradient(120% 60% at 80% 0%, var(--glow) 0%, transparent 60%),
+    linear-gradient(var(--bg1), var(--bg2) 70%);
+  pointer-events: none;
+  z-index: -2;
 }
 body::after {
   content: "";
