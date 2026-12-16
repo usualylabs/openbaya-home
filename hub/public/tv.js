@@ -522,6 +522,22 @@
     return { image: "🖼️", pdf: "📄", video: "🎬", html: "🧩", youtube: "▶️" }[t] || "📁";
   }
 
+  // An HTML page is laid out PAGE_WIDTH wide (a laptop screen), then scaled to fill the TV.
+  var PAGE_WIDTH = 1024;
+  function fitPage() {
+    var body = $("cast-body");
+    var f = body && body.querySelector("iframe.fit");
+    if (!f) return;
+    var w = body.clientWidth;
+    var hgt = body.clientHeight;
+    if (!w || !hgt) return;
+    var scale = w / PAGE_WIDTH;
+    f.style.width = PAGE_WIDTH + "px";
+    f.style.height = Math.round(hgt / scale) + "px";
+    f.style.transform = "scale(" + scale + ")";
+  }
+  window.addEventListener("resize", fitPage);
+
   function youtubeSrc(id) {
     return (
       "https://www.youtube-nocookie.com/embed/" +
@@ -565,8 +581,9 @@
     } else if (it.type === "html") {
       body.innerHTML =
         // Locked down by the hub's own policy for the page (CSP sandbox).
-        '<iframe src="' + esc(it.url) + '" title="' + esc(it.title) + '"></iframe>';
+        '<iframe class="fit" src="' + esc(it.url) + '" title="' + esc(it.title) + '"></iframe>';
       overlayFrame = body.querySelector("iframe");
+      fitPage();
     } else if (it.type === "youtube") {
       body.innerHTML =
         '<iframe allow="autoplay; encrypted-media; fullscreen" allowfullscreen referrerpolicy="strict-origin-when-cross-origin" src="' +

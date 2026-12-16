@@ -4,6 +4,8 @@ Every change to OpenBaya, newest first. Each line is one merged change; the numb
 
 ## 2026-12-16 (latest)
 
+- Do not disturb for the Echos by day: Every day (as before), Weekdays and weekend, or Each day, each with its own times or off. A night's time runs on into the next morning (Fri night 22:30 until 08:00 covers Saturday morning)
+- TV: pictures, GIFs, PDF pages and videos fill the screen (small ones enlarged, shape kept); HTML pages are laid out laptop-sized and enlarged to fill the TV, so pages made at a fixed size are no longer small in the middle
 - Privacy page: a Library section (files stay on your hub, HTML pages sealed off, what YouTube sees)
 - Privacy page: the yellow-light Alexa notifications carry no text, only a count; the words are read out only when you ask "what did I miss"
 - Library cards: pick an icon from 48 common ones (subjects, space, nature, music, sport, cooking, festivals and more) when adding or changing a card; any other emoji can still be typed

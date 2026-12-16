@@ -2006,3 +2006,27 @@ li.menu-special textarea {
   border-color: var(--sig);
   outline-offset: 1px;
 }
+
+.quiet-days {
+  display: grid;
+  gap: 10px;
+  margin-top: 8px;
+}
+.quiet-day {
+  display: grid;
+  gap: 4px;
+}
+.quiet-times {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding-left: 28px;
+}
+.quiet-times[hidden] {
+  display: none;
+}
+.quiet-times input[type="time"] {
+  width: auto;
+  flex: 1;
+  max-width: 9em;
+}

@@ -1,5 +1,6 @@
 // Household setup, people, devices and pairing (issue #19).
 import type { Env } from "./env";
+import { parseQuietDays } from "./voice";
 import { bad, HttpError, json, newId, nowIso, oneOf, optString, readJson, reqString } from "./http";
 import { randomCode, randomToken, safeEqual, sha256Hex } from "./secrets";
 import { isTimeZone } from "./time";
@@ -222,7 +223,7 @@ function parsePerson(value: unknown, index: number) {
 
 export async function householdView(env: Env, householdId: string) {
   const household = await env.DB.prepare(
-    "SELECT id, name, timezone, clock, tv_theme, voice_daily_limit, alert_repeats, alert_gap, quiet_from, quiet_to FROM household WHERE id = ?",
+    "SELECT id, name, timezone, clock, tv_theme, voice_daily_limit, alert_repeats, alert_gap, quiet_from, quiet_to, quiet_days FROM household WHERE id = ?",
   )
     .bind(householdId)
     .first<{
@@ -236,6 +237,7 @@ export async function householdView(env: Env, householdId: string) {
       alert_gap: number;
       quiet_from: string | null;
       quiet_to: string | null;
+      quiet_days: string | null;
     }>();
   const people = await env.DB.prepare(
     "SELECT id, display_name, colour, role FROM person WHERE household_id = ? ORDER BY rowid",
@@ -251,6 +253,7 @@ export async function householdView(env: Env, householdId: string) {
     .all<Record<string, unknown> & { notifications: number }>();
   return {
     ...household,
+    quiet_days: parseQuietDays(household?.quiet_days),
     people: people.results,
     devices: devices.results.map((d) => ({
       ...d,
@@ -369,6 +372,27 @@ export async function updateHousehold(request: Request, ctx: Ctx): Promise<Respo
       bad("bad_quiet_hours", "Two different times, like 21:00 and 07:00");
     sets.push("quiet_from = ?", "quiet_to = ?");
     values.push(off ? null : from!, off ? null : to!);
+  }
+  // Do not disturb by day: null for the same time every day, or { mode, days: 7 x [from, to] | null }.
+  if (body.quiet_days !== undefined) {
+    const q = body.quiet_days as { mode?: unknown; days?: unknown } | null;
+    const time = (v: unknown) => typeof v === "string" && /^([01]\d|2[0-3]):[0-5]\d$/.test(v);
+    if (q !== null) {
+      const ok =
+        typeof q === "object" &&
+        (q.mode === "weekend" || q.mode === "each") &&
+        Array.isArray(q.days) &&
+        q.days.length === 7 &&
+        q.days.every(
+          (d) =>
+            d === null ||
+            (Array.isArray(d) && d.length === 2 && time(d[0]) && time(d[1]) && d[0] !== d[1]),
+        );
+      if (!ok)
+        bad("bad_quiet_days", "Seven days, each off or two different times like 21:00 and 07:00");
+    }
+    sets.push("quiet_days = ?");
+    values.push(q === null ? null : JSON.stringify({ mode: q.mode, days: q.days }));
   }
   if (body.alert_repeats !== undefined) {
     const n = body.alert_repeats;
