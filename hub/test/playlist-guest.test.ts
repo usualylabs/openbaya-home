@@ -57,7 +57,17 @@ describe("Library: YouTube playlists", () => {
       body: { card_id: card, youtube_list: [...links, `https://youtu.be/${IDS[2]}`] },
     });
     expect(blocked.status).toBe(400);
-    expect(blocked.body.message).toContain("Video 3");
+    expect(blocked.body.error).toBe("playlist_blocked");
+    expect(blocked.body.message).toContain("Video 3 can't be played");
+    const kept = await call("POST", "/api/v0/library/items", {
+      token: home.token,
+      body: {
+        card_id: card,
+        youtube_list: [...links, `https://youtu.be/${IDS[2]}`],
+        skip_blocked: true,
+      },
+    });
+    expect(kept.body.playlist.map((v: { id: string }) => v.id)).toEqual(IDS.slice(0, 2));
     const one = await call("POST", "/api/v0/library/items", {
       token: home.token,
       body: { card_id: card, youtube_list: [links[0]] },
@@ -186,5 +196,56 @@ describe("Guest TVs", () => {
     expect(past.code).toBe("bad_guest_until");
     const far = await pairTv(home, new Date(Date.now() + 40 * 864e5).toISOString());
     expect(far.code).toBe("bad_guest_until");
+  });
+});
+
+describe("Library: playlists of Library items", () => {
+  it("mixes YouTube links with Library items, shows each step on the TV, and loses removed items", async () => {
+    fakeYoutube();
+    const home = await setUpHome();
+    const card = await science(home);
+    const pic = await call("POST", "/api/v0/library/items", {
+      token: home.token,
+      body: { card_id: card, title: "Planets", mime: "image/png" },
+    });
+    const saved = await call("POST", "/api/v0/library/items", {
+      token: home.token,
+      body: { card_id: card, youtube: `https://youtu.be/${IDS[1]}` },
+    });
+    const made = await call("POST", "/api/v0/library/items", {
+      token: home.token,
+      body: {
+        card_id: card,
+        title: "Morning",
+        youtube_list: [
+          { item: pic.body.id },
+          `https://youtu.be/${IDS[0]}`,
+          { item: saved.body.id },
+        ],
+      },
+    });
+    expect(made.status).toBe(201);
+    expect(made.body.playlist).toEqual([
+      { item: pic.body.id, type: "image", title: "Planets" },
+      { id: IDS[0], title: "Title a" },
+      { item: saved.body.id, type: "youtube", title: "Title b" },
+    ]);
+    const nested = await call("POST", "/api/v0/library/items", {
+      token: home.token,
+      body: { card_id: card, youtube_list: [{ item: made.body.id }, IDS[0]] },
+    });
+    expect(nested.status).toBe(400);
+    const cast = await call("PUT", "/api/v0/library/cast", {
+      token: home.token,
+      body: { item_id: made.body.id },
+    });
+    expect(cast.body.showing.playlist[0].show.url).toContain("/library/file/");
+    expect(cast.body.showing.playlist[2].show.youtube_id).toBe(IDS[1]);
+    await call("DELETE", `/api/v0/library/items/${pic.body.id}`, { token: home.token });
+    const left = await call("GET", "/api/v0/library", { token: home.token });
+    const p = left.body.cards
+      .flatMap((c: { items: { id: string }[] }) => c.items)
+      .find((i: { id: string }) => i.id === made.body.id);
+    expect(p.playlist).toHaveLength(2);
   });
 });

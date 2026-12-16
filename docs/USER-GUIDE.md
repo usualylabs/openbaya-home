@@ -100,8 +100,11 @@ or any emoji you type, and who it's for: children, adults, everyone or one perso
 this card**.
 
 - **Adding**: the + button → **Add to the Library**: a picture or GIF, a PDF, a video, an HTML
-  page, a **YouTube link** (checked and titled for you) or a **YouTube playlist** (2 to 50
-  links, one per line, played in that order; **Change** reorders them). YouTube videos play in YouTube's own
+  page, a **YouTube link** (checked and titled for you) or a **playlist**: 2 to 50 steps,
+  each a YouTube link in its own box (**+ Add another video**) or something already in the Library
+  (**+ Add from the Library**), with ↑ ↓ to reorder and ✕ to remove. On the TV videos play one
+  after another; pictures, PDFs and pages stay until **Next**. If YouTube won't let a video out,
+  the app names it and offers to add the rest. YouTube videos play in YouTube's own
   player in privacy mode, with no YouTube app needed on the TV and nothing else suggested around
   them: no autoplay rabbit hole and no recommended videos beside the one you chose. Files up to
   10 MB each and 150 MB in all, stored on your hub. Tick **On Today** to make it daily practice.

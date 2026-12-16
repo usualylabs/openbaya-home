@@ -515,6 +515,7 @@
   var castSeq = -1;
   var castTv = ""; // which cast this TV is following: '' (every home TV) or its own id
   var overlayTrack = 0;
+  var current = null; // what is on screen: the item, or the playlist step being shown
   function castPath() {
     return "library/cast?tv=" + encodeURIComponent(castTv);
   }
@@ -628,15 +629,23 @@
       '</b><span class="cast-page" id="cast-page"></span>' +
       '<button data-cast-close="1">✕ Close</button></div><div class="cast-body" id="cast-body"></div>';
     document.body.appendChild(overlay);
+    if (it.type === "playlist") showTrack(overlayTrack, page);
+    else showItem(it, page, playing);
+  }
+
+  /** Puts one thing on screen: the item itself, or one step of a playlist. */
+  function showItem(it, page, playing) {
+    current = it;
+    overlayFrame = null;
+    $("cast-page").textContent = "";
     var body = $("cast-body");
+    body.innerHTML = "";
     if (it.type === "image") body.innerHTML = '<img src="' + esc(it.url) + '" alt="">';
     else if (it.type === "pdf") showPage(page || 1);
     else if (it.type === "video") {
       body.innerHTML = '<video src="' + esc(it.url) + '" autoplay playsinline controls></video>';
       var v = body.querySelector("video");
-      v.addEventListener("ended", function () {
-        closeOverlay(true);
-      });
+      v.addEventListener("ended", trackEnded);
       if (playing === false) v.pause();
     } else if (it.type === "html") {
       body.innerHTML =
@@ -646,8 +655,6 @@
       fitPage();
     } else if (it.type === "youtube") {
       showYoutube(it.youtube_id, it.title);
-    } else if (it.type === "playlist") {
-      showTrack(overlayTrack);
     }
   }
 
@@ -667,15 +674,34 @@
     });
   }
 
-  /** One video of a playlist, with "Video 2 of 5" in the bar. */
-  function showTrack(n) {
+  /** A Library item the TV already has (opened from the TV's own Library). */
+  function libItem(id) {
+    var found = null;
+    if (id && libData)
+      libData.cards.forEach(function (c) {
+        c.items.forEach(function (i) {
+          if (i.id === id) found = i;
+        });
+      });
+    return found;
+  }
+
+  /** One step of a playlist, with "2 of 5" in the bar. Pictures, PDFs and pages wait for Next. */
+  function showTrack(n, page) {
     var list = (overlayItem && overlayItem.playlist) || [];
     if (!list.length) return;
     overlayTrack = Math.max(0, Math.min(n, list.length - 1));
     var v = list[overlayTrack];
+    var label = function () {
+      return overlayTrack + 1 + " of " + list.length + (v.title ? " · " + v.title : "");
+    };
+    var shown = v.show || libItem(v.item);
+    if (shown) showItem(shown, page || 1, true);
+    else if (v.id) showItem({ type: "youtube", youtube_id: v.id, title: v.title });
+    else return trackEnded(); // removed from the Library since
+    var pageNote = $("cast-page").textContent;
     $("cast-page").textContent =
-      "Video " + (overlayTrack + 1) + " of " + list.length + (v.title ? " · " + v.title : "");
-    showYoutube(v.id, v.title);
+      label() + (current.type === "pdf" && pageNote ? " · " + pageNote : "");
   }
 
   /** Right and left on the TV remote: next or previous video (and tell the phone's remote). */
@@ -693,7 +719,8 @@
   /** A video ended: the next one in the playlist, or back to the calendar after the last. */
   function trackEnded() {
     var list = (overlayItem && overlayItem.playlist) || [];
-    if (overlayItem && overlayItem.type === "playlist" && overlayTrack + 1 < list.length) {
+    if (!overlayItem || overlayItem.type !== "playlist") return closeOverlay(true);
+    if (overlayTrack + 1 < list.length) {
       var next = overlayTrack + 1;
       showTrack(next);
       if (overlayFromPhone)
@@ -704,7 +731,7 @@
   }
 
   function showPage(n) {
-    var it = overlayItem;
+    var it = current;
     if (!it || it.type !== "pdf") return;
     var urls = it.page_urls || [];
     n = Math.max(1, Math.min(n, urls.length || 1));
@@ -725,16 +752,20 @@
 
   /** What the phone's remote asked for: a page, play or pause, start again, scroll, Space. */
   function applyCast(c) {
-    var it = overlayItem;
-    if (it.type === "pdf") showPage(c.page);
+    if (overlayItem.type === "playlist" && c.track !== overlayTrack)
+      return showTrack(c.track, c.page);
+    var it = current;
+    if (it.type === "pdf") {
+      if (overlayItem.type === "playlist") showTrack(overlayTrack, c.page);
+      else showPage(c.page);
+    }
     var v = overlay.querySelector("video");
     if (v) {
       if (c.command === "restart") v.currentTime = 0;
       if (c.playing && v.paused) v.play();
       else if (!c.playing && !v.paused) v.pause();
     }
-    if (it.type === "playlist" && c.track !== overlayTrack) return showTrack(c.track);
-    if (it.type === "youtube" || it.type === "playlist") {
+    if (it.type === "youtube") {
       if (c.command === "restart") youtubeCommand("seekTo", [0, true]);
       youtubeCommand(c.playing ? "playVideo" : "pauseVideo");
     }
@@ -764,9 +795,9 @@
   window.addEventListener("message", function (ev) {
     if (!overlayFrame || ev.source !== overlayFrame.contentWindow) return;
     var d = ev.data;
-    if (overlayItem && overlayItem.type === "html") {
+    if (current && current.type === "html") {
       if (d && d.openbaya === "state" && typeof d.state === "string")
-        api("PUT", "library/items/" + overlayItem.id + "/state", { state: d.state });
+        api("PUT", "library/items/" + current.id + "/state", { state: d.state });
       return;
     }
     try {

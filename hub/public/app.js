@@ -101,7 +101,7 @@ async function api(method, path, body) {
     throw new Error("Signed out");
   }
   const data = res.status === 204 ? null : await res.json().catch(() => null);
-  if (!res.ok) throw new Error(friendlyError(data));
+  if (!res.ok) throw Object.assign(new Error(friendlyError(data)), { code: data?.error });
   if (method === "POST" && ["events", "meal-plans", "school-menus"].includes(path))
     keepPendingPlan();
   return data;
@@ -134,6 +134,7 @@ function friendlyError(data) {
     adults_only: "Only an adult's phone can change the Library.",
     file_too_large: "Files can be up to 10 MB.",
     library_full: "The Library is full (150 MB). Remove something first.",
+    playlist_blocked: data.message,
     youtube_not_embeddable: "YouTube doesn't allow this video to be shown outside YouTube.",
     youtube_not_found: "That YouTube video wasn't found.",
     bad_youtube: "That isn't a YouTube video link.",
@@ -6964,7 +6965,7 @@ var LIB_TYPES = {
   video: ["🎬", "Video"],
   html: ["🧩", "HTML page"],
   youtube: ["▶️", "YouTube"],
-  playlist: ["🎞️", "YouTube playlist"],
+  playlist: ["🎞️", "Playlist"],
 };
 var LIB_AUDIENCE = {
   children: "Children",
@@ -7223,19 +7224,35 @@ function openLibraryItem(lib, it) {
     it.playlist
       ? h(
           "ol.lib-tracks",
-          it.playlist.map((v) => h("li", v.title)),
+          it.playlist.map((v) => {
+            const found = v.item
+              ? lib.cards.flatMap((c) => c.items).find((x) => x.id === v.item)
+              : { type: "youtube", youtube_id: v.id, title: v.title };
+            return h(
+              "li",
+              found
+                ? h(
+                    "button.link",
+                    { type: "button", onclick: () => viewLibraryItem(found) },
+                    `${LIB_TYPES[found.type]?.[0] || ""} ${v.title}`,
+                  )
+                : v.title,
+            );
+          }),
         )
       : null,
     it.note ? h("p.lib-note", it.note) : null,
     it.days ? h("p.muted", `On Today: ${libDaysLabel(it.days)}`) : null,
-    h(
-      "div.row",
-      h(
-        "button.primary",
-        { type: "button", onclick: () => viewLibraryItem(it) },
-        "⛶ Open full screen",
-      ),
-    ),
+    it.playlist
+      ? h("small.muted", "Tap a step to open it on this phone.")
+      : h(
+          "div.row",
+          h(
+            "button.primary",
+            { type: "button", onclick: () => viewLibraryItem(it) },
+            "⛶ Open full screen",
+          ),
+        ),
     tvPicker.node,
     h("label", "On the TV for"),
     minuteChips,
@@ -7290,22 +7307,11 @@ function openLibraryItem(lib, it) {
   );
 }
 
-/** The phone as the TV's remote: pages, pause, scroll, Space, Stop. */
+/** The phone as the TV's remote: pages, pause, scroll, Space, next and back in a playlist, Stop. */
 function openRemote(cast) {
   const it = cast.showing;
   let now = cast;
   const path = `library/cast?tv=${encodeURIComponent(cast.tv || "")}`;
-  const pageText = h("b.lib-page");
-  const trackText = h("span");
-  const playBtn = h("button", { type: "button" });
-  const show = () => {
-    pageText.textContent = it.pages ? `Page ${now.page} of ${it.pages}` : "";
-    if (it.playlist) {
-      const v = it.playlist[now.track] || it.playlist[0];
-      trackText.textContent = `Video ${(now.track || 0) + 1} of ${it.playlist.length}: ${v.title}`;
-    }
-    playBtn.textContent = now.playing ? "⏸ Pause" : "▶ Play";
-  };
   const send = async (body) => {
     try {
       now = await api("PATCH", path, body);
@@ -7314,66 +7320,70 @@ function openRemote(cast) {
       toast(e.message);
     }
   };
-  playBtn.onclick = () => send({ playing: !now.playing });
+  const pageText = h("b.lib-page");
+  const trackText = h("span");
+  const playBtn = h("button", { type: "button", onclick: () => send({ playing: !now.playing }) });
+  const trackBox = h(
+    "div.row.lib-remote",
+    h("button", { type: "button", onclick: () => send({ track: (now.track || 0) - 1 }) }, "⏮ Back"),
+    h(
+      "button.primary",
+      { type: "button", onclick: () => send({ track: (now.track || 0) + 1 }) },
+      "Next ⏭",
+    ),
+  );
+  const pageBox = h(
+    "div.row.lib-remote",
+    h("button", { type: "button", onclick: () => send({ page: now.page - 1 }) }, "‹ Page"),
+    pageText,
+    h("button", { type: "button", onclick: () => send({ page: now.page + 1 }) }, "Page ›"),
+  );
+  const playBox = h(
+    "div.row.lib-remote",
+    playBtn,
+    h(
+      "button",
+      { type: "button", onclick: () => send({ command: "restart", playing: true }) },
+      "⏮ Start again",
+    ),
+  );
+  const htmlBox = h(
+    "div.row.lib-remote",
+    h("button", { type: "button", onclick: () => send({ command: "scroll-up" }) }, "▲ Up"),
+    h("button", { type: "button", onclick: () => send({ command: "scroll-down" }) }, "▼ Down"),
+    h(
+      "button",
+      { type: "button", onclick: () => send({ command: "space" }) },
+      "␣ Space (start or pause)",
+    ),
+  );
+  // What is on screen now: the item itself, or the playlist step the TV is on.
+  const step = () => {
+    if (!it.playlist) return { type: it.type, pages: it.pages };
+    const s = it.playlist[now.track || 0] || it.playlist[0];
+    return { type: s.show?.type || s.type || "youtube", pages: s.show?.pages || 0, title: s.title };
+  };
+  function show() {
+    const s = step();
+    trackBox.hidden = !it.playlist;
+    if (it.playlist)
+      trackText.textContent = `${(now.track || 0) + 1} of ${it.playlist.length}: ${s.title}`;
+    pageBox.hidden = !s.pages;
+    pageText.textContent = s.pages ? `Page ${now.page} of ${s.pages}` : "";
+    playBox.hidden = s.type !== "video" && s.type !== "youtube";
+    playBtn.textContent = now.playing ? "⏸ Pause" : "▶ Play";
+    htmlBox.hidden = s.type !== "html";
+  }
   show();
   openSheet(
     h("h2", cast.tv ? `📺 On ${tvName(cast.tv)}` : "📺 On the TV"),
     h("p", h("b", it.title)),
     it.playlist ? h("p", trackText) : null,
-    it.playlist
-      ? h(
-          "div.row.lib-remote",
-          h(
-            "button",
-            { type: "button", onclick: () => send({ track: (now.track || 0) - 1 }) },
-            "⏮ Back",
-          ),
-          h(
-            "button.primary",
-            { type: "button", onclick: () => send({ track: (now.track || 0) + 1 }) },
-            "Next ⏭",
-          ),
-        )
-      : null,
-    it.pages
-      ? h(
-          "div.row.lib-remote",
-          h("button", { type: "button", onclick: () => send({ page: now.page - 1 }) }, "‹ Back"),
-          pageText,
-          h(
-            "button.primary",
-            { type: "button", onclick: () => send({ page: now.page + 1 }) },
-            "Next ›",
-          ),
-        )
-      : null,
-    it.type === "video" || it.type === "youtube" || it.type === "playlist"
-      ? h(
-          "div.row.lib-remote",
-          playBtn,
-          h(
-            "button",
-            { type: "button", onclick: () => send({ command: "restart", playing: true }) },
-            "⏮ Start again",
-          ),
-        )
-      : null,
-    it.type === "html"
-      ? h(
-          "div.row.lib-remote",
-          h("button", { type: "button", onclick: () => send({ command: "scroll-up" }) }, "▲ Up"),
-          h(
-            "button",
-            { type: "button", onclick: () => send({ command: "scroll-down" }) },
-            "▼ Down",
-          ),
-          h(
-            "button",
-            { type: "button", onclick: () => send({ command: "space" }) },
-            "␣ Space (start or pause)",
-          ),
-        )
-      : null,
+    trackBox,
+    pageBox,
+    playBox,
+    htmlBox,
+    it.playlist ? h("small.muted", "Pictures, PDFs and pages stay until you tap Next.") : null,
     cast.until ? h("p.muted", `Back to the calendar at ${clockTime(cast.until)}`) : null,
     h(
       "div.row",
@@ -7661,10 +7671,7 @@ function openLibraryAdd(lib, cardId) {
       "image/*,application/pdf,video/mp4,video/webm,text/html,.html,.htm,.pdf,.gif,.mp4,.webm",
   });
   const link = h("input", { type: "url", placeholder: "https://www.youtube.com/watch?v=…" });
-  const links = h("textarea", {
-    rows: 5,
-    placeholder: "https://youtu.be/…\nhttps://www.youtube.com/watch?v=…",
-  });
+  const links = libLinkFields([], lib);
   const title = h("input", { type: "text", placeholder: "Title", maxlength: 120 });
   const note = h("textarea", { rows: 2, placeholder: "A note (optional)", maxlength: 2000 });
   const daily = libDailyFields(null);
@@ -7682,11 +7689,11 @@ function openLibraryAdd(lib, cardId) {
   const listBox = h(
     "div",
     { hidden: true },
-    h("label", "YouTube links, one per line, in the order to play them"),
-    links,
+    h("label", "In the order to play them"),
+    links.node,
     h(
       "small.muted",
-      "2 to 50 videos. On the TV they play one after another, then it goes back to the calendar; Next and Back on the phone skip.",
+      "2 to 50 YouTube links or things already in the Library. On the TV videos play one after another; pictures, PDFs and pages stay until you tap Next. After the last it goes back to the calendar.",
     ),
   );
   fileInput.onchange = () => {
@@ -7698,7 +7705,7 @@ function openLibraryAdd(lib, cardId) {
     [
       ["file", "A file"],
       ["youtube", "A YouTube link"],
-      ["playlist", "A YouTube playlist"],
+      ["playlist", "A playlist"],
     ].map(([m, label]) =>
       h(
         "button.chip",
@@ -7729,10 +7736,12 @@ function openLibraryAdd(lib, cardId) {
     save.disabled = true;
     try {
       if (mode === "playlist") {
-        const list = libLinks(links.value);
-        if (list.length < 2) throw new Error("Paste at least two YouTube links, one per line");
+        const list = links.values();
+        if (list.length < 2) throw new Error("Add at least two videos or items");
         save.textContent = "Checking the videos…";
-        await api("POST", "library/items", { ...fields, youtube_list: list });
+        await libPlaylistSave((extra) =>
+          api("POST", "library/items", { ...fields, youtube_list: list, ...extra }),
+        );
       } else if (mode === "youtube") {
         if (!link.value.trim()) throw new Error("Paste a YouTube link first");
         await api("POST", "library/items", { ...fields, youtube: link.value.trim() });
@@ -7777,12 +7786,146 @@ function openLibraryAdd(lib, cardId) {
   );
 }
 
-/** The links pasted in a playlist box: one per line (or separated by spaces). */
-function libLinks(text) {
-  return text
-    .split(/\s+/)
-    .map((l) => l.trim())
-    .filter(Boolean);
+/**
+ * A playlist's steps: one YouTube link per box, or something already in the Library.
+ * ↑ ↓ reorder, ✕ removes, + Add another video adds a box. Pasting several links splits them.
+ */
+function libLinkFields(initial, lib) {
+  const list = h("ol.lib-links");
+  const renumber = () => {
+    [...list.children].forEach((li, i, all) => {
+      li.querySelector(".up").disabled = i === 0;
+      li.querySelector(".down").disabled = i === all.length - 1;
+      li.querySelector(".rm").disabled = all.length <= 1;
+    });
+  };
+  const move = (li, by) => {
+    const sib = by < 0 ? li.previousElementSibling : li.nextElementSibling;
+    if (!sib) return;
+    if (by < 0) list.insertBefore(li, sib);
+    else list.insertBefore(sib, li);
+    renumber();
+  };
+  const controls = (li) => [
+    h("button.up", { type: "button", "aria-label": "Move up", onclick: () => move(li, -1) }, "↑"),
+    h(
+      "button.down",
+      { type: "button", "aria-label": "Move down", onclick: () => move(li, 1) },
+      "↓",
+    ),
+    h(
+      "button.rm",
+      {
+        type: "button",
+        "aria-label": "Remove",
+        onclick: () => {
+          li.remove();
+          renumber();
+        },
+      },
+      "✕",
+    ),
+  ];
+  const place = (li, after) => {
+    if (after) after.after(li);
+    else list.append(li);
+    return li;
+  };
+  const addItemRow = (id, title, after = null) => {
+    const li = h("li", { "data-item": id });
+    li.append(h("div.lib-link-row", h("span.lib-link-item", title), ...controls(li)));
+    return place(li, after);
+  };
+  const addRow = (url = "", title = "", after = null) => {
+    const li = h("li");
+    const input = h("input", {
+      type: "url",
+      value: url,
+      placeholder: "https://youtu.be/…",
+      "aria-label": "YouTube link",
+    });
+    input.addEventListener("paste", (ev) => {
+      const many = (ev.clipboardData?.getData("text") || "").split(/\s+/).filter(Boolean);
+      if (many.length < 2) return;
+      ev.preventDefault();
+      input.value = many[0];
+      let at = li;
+      for (const u of many.slice(1)) at = addRow(u, "", at);
+      renumber();
+    });
+    li.append(h("div.lib-link-row", input, ...controls(li)));
+    if (title) li.append(h("small.muted", title));
+    return place(li, after);
+  };
+  if (initial.length)
+    initial.forEach((e) => (e.item ? addItemRow(e.item, e.title) : addRow(e.url, e.title)));
+  else [0, 1].forEach(() => addRow());
+  renumber();
+  const more = h(
+    "button.link",
+    {
+      type: "button",
+      onclick: () => {
+        const li = addRow();
+        renumber();
+        li.querySelector("input").focus();
+      },
+    },
+    "+ Add another video",
+  );
+  // Anything already in the Library (but another playlist), by card.
+  const pick = h(
+    "select.lib-pick",
+    {
+      "aria-label": "Add from the Library",
+      onchange: () => {
+        const opt = pick.selectedOptions[0];
+        if (!opt?.value) return;
+        // Take the place of empty link boxes rather than leave blanks above it.
+        for (const li of [...list.children])
+          if (!li.dataset.item && !li.querySelector("input").value.trim()) li.remove();
+        addItemRow(opt.value, opt.dataset.title);
+        renumber();
+        pick.value = "";
+      },
+    },
+    h("option", { value: "" }, "+ Add from the Library…"),
+    (lib?.cards || []).map((c) =>
+      h(
+        "optgroup",
+        { label: `${c.emoji || ""} ${c.name}` },
+        c.items
+          .filter((i) => i.type !== "playlist")
+          .map((i) =>
+            h(
+              "option",
+              { value: i.id, "data-title": i.title },
+              `${LIB_TYPES[i.type]?.[0] || ""} ${i.title}`,
+            ),
+          ),
+      ),
+    ),
+  );
+  return {
+    node: h("div", list, h("div.row.lib-link-add", more, pick)),
+    values: () =>
+      [...list.children]
+        .map((li) =>
+          li.dataset.item ? { item: li.dataset.item } : li.querySelector("input").value.trim(),
+        )
+        .filter(Boolean),
+  };
+}
+
+/** Saves a playlist; if YouTube blocks some videos, offers to keep it without them. */
+async function libPlaylistSave(send) {
+  try {
+    return await send({});
+  } catch (e) {
+    if (e.code !== "playlist_blocked") throw e;
+    if (!confirm(`${e.message}\n\nAdd the playlist without them?`)) throw new Error("Not added");
+    return send({ skip_blocked: true });
+  }
 }
 
 function openLibraryEdit(lib, it) {
@@ -7792,10 +7935,13 @@ function openLibraryEdit(lib, it) {
   const daily = libDailyFields(it);
   const links =
     it.type === "playlist"
-      ? h(
-          "textarea",
-          { rows: Math.min(10, it.playlist.length + 1) },
-          it.playlist.map((v) => `https://youtu.be/${v.id}`).join("\n"),
+      ? libLinkFields(
+          it.playlist.map((v) =>
+            v.item
+              ? { item: v.item, title: v.title }
+              : { url: `https://youtu.be/${v.id}`, title: v.title },
+          ),
+          lib,
         )
       : null;
   openSheet(
@@ -7804,8 +7950,8 @@ function openLibraryEdit(lib, it) {
     title,
     h("label", "Card"),
     cards,
-    links ? h("label", "Videos, in the order they play (move lines to reorder)") : null,
-    links,
+    links ? h("label", "Videos, in the order they play") : null,
+    links?.node,
     note,
     daily.node,
     h(
@@ -7821,8 +7967,16 @@ function openLibraryEdit(lib, it) {
                 card_id: cards.value,
                 note: note.value.trim() || null,
                 ...daily.value(),
-                ...(links ? { youtube_list: libLinks(links.value) } : {}),
-              });
+              }).then(() =>
+                links
+                  ? libPlaylistSave((extra) =>
+                      api("PATCH", `library/items/${it.id}`, {
+                        youtube_list: links.values(),
+                        ...extra,
+                      }),
+                    )
+                  : null,
+              );
               closeSheet();
               toast("Saved");
               refresh();
