@@ -4,6 +4,7 @@ Every change to OpenBaya, newest first. Each line is one merged change; the numb
 
 ## 2026-12-16 (latest)
 
+- Website: a new home page section, Line it up once. Take it on holiday., on playlists and guest TVs, with a FAQ answer on using OpenBaya on holiday. The privacy, threat model and changelog links moved from the middle of the home page to the footer of every page
 - Phones: tapping a tab always opens it at the top, and the Library tab goes back to its cards from inside a card. The background sky is pinned to the screen, so short pages no longer show a black band at the bottom, and the every-minute refresh keeps your place on the page
 - Library playlists can mix things: one YouTube link per box (+ Add another video, ↑ ↓ to reorder, ✕ to remove; pasting several links splits them into boxes) and + Add from the Library for anything already saved (YouTube links, pictures, PDFs, videos, pages). On the TV videos play one after another; pictures, PDFs and pages stay until Next. The phone remote shows the right buttons for each step (pages, play/pause, scroll). Removing an item takes it out of playlists
 - A playlist with a video YouTube won't let out now names every such video, and offers to add the playlist without them
