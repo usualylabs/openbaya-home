@@ -105,6 +105,7 @@ In the demo hub (`npm run dev` in `hub`, port 8800, with a demo family and **inv
 - [ ] `/tv` opens and shows Today, with Tomorrow and Coming up under it; at 1280 x 720 and 3840 x 2160 nothing is cut off or oversized.
 - [ ] Family → the Alexa device: Do not disturb sits under Echo announcements a day. Set it to include now: a normal reminder doesn't reach the Echos (phones still ring); a critical alert is announced. Switch it off: the times hide.
 - [ ] Library: add a picture, a GIF, a PDF (pages show), an HTML page and a YouTube link to different cards. A YouTube link that does not exist or cannot be embedded is refused.
+- [ ] Library: Add a card shows the icon grid; tapping an icon marks it and fills the icon box; saving shows that icon on the card. Typing another emoji still works.
 - [ ] Library: open an HTML page full screen; tick something in it, close and reopen: it is still ticked (also on another phone).
 - [ ] Library: Show on TV for 15 min; the TV shows it within a few seconds; the phone remote turns pages, plays/pauses, presses Space; Stop showing returns the TV to the calendar. At the end time it goes back by itself.
 - [ ] TV: key 5 opens the Library; arrows and OK open a card and an item; Back closes.

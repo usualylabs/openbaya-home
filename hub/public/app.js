@@ -7571,6 +7571,58 @@ function openLibraryEdit(lib, it) {
   );
 }
 
+// Icons offered for Library cards; any other emoji can still be typed.
+const LIB_ICONS = [
+  "📁",
+  "➗",
+  "🔢",
+  "🔬",
+  "🧪",
+  "🧬",
+  "🌍",
+  "🗺️",
+  "🚀",
+  "🪐",
+  "🌙",
+  "⭐",
+  "🦕",
+  "🐾",
+  "🌱",
+  "🌦️",
+  "💡",
+  "❓",
+  "🧩",
+  "📖",
+  "✏️",
+  "🔤",
+  "🗣️",
+  "🎨",
+  "🎵",
+  "🎹",
+  "💃",
+  "⚽",
+  "🏊",
+  "🏋️",
+  "🧘",
+  "🏃",
+  "🍳",
+  "🥗",
+  "🧁",
+  "💻",
+  "🤖",
+  "🧠",
+  "🕰️",
+  "🏛️",
+  "🙏",
+  "🪔",
+  "🎉",
+  "✈️",
+  "🏠",
+  "🧹",
+  "💰",
+  "❤️",
+];
+
 function openLibraryCardSheet(c) {
   const name = h("input", {
     type: "text",
@@ -7584,6 +7636,25 @@ function openLibraryCardSheet(c) {
     placeholder: "📁",
     maxlength: 8,
   });
+  const icons = h(
+    "div.lib-icons",
+    { role: "group", "aria-label": "Pick an icon" },
+    LIB_ICONS.map((e) =>
+      h(
+        "button.lib-icon",
+        {
+          type: "button",
+          "aria-pressed": e === emoji.value ? "true" : "false",
+          onclick: (ev) => {
+            emoji.value = e;
+            for (const b of icons.children) b.setAttribute("aria-pressed", "false");
+            ev.currentTarget.setAttribute("aria-pressed", "true");
+          },
+        },
+        e,
+      ),
+    ),
+  );
   let audience = c?.audience ?? "children";
   const person = personChips(c?.person_id ?? state.household.people[0]?.id);
   const personBox = h("div", { hidden: audience !== "person" }, person);
@@ -7610,6 +7681,8 @@ function openLibraryCardSheet(c) {
     h("h2", c ? "Change this card" : "Add a card"),
     h("label", "Name"),
     h("div.row", emoji, name),
+    h("label", "Icon (pick one, or type any emoji)"),
+    icons,
     h("label", "Who it's for"),
     chips,
     personBox,
