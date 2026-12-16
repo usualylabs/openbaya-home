@@ -4,6 +4,8 @@ Every change to OpenBaya, newest first. Each line is one merged change; the numb
 
 ## 2026-12-16 (latest)
 
+- Library playlists can mix things: one YouTube link per box (+ Add another video, ↑ ↓ to reorder, ✕ to remove; pasting several links splits them into boxes) and + Add from the Library for anything already saved (YouTube links, pictures, PDFs, videos, pages). On the TV videos play one after another; pictures, PDFs and pages stay until Next. The phone remote shows the right buttons for each step (pages, play/pause, scroll). Removing an item takes it out of playlists
+- A playlist with a video YouTube won't let out now names every such video, and offers to add the playlist without them
 - Library: YouTube playlists. Add → A YouTube playlist: paste 2 to 50 links, one per line, in the order to play; each is checked and titled. On the TV they play one after another, then it goes back to the calendar; Next and Back on the phone remote (or right and left on the TV remote) skip. Change reorders them
 - Guest TVs: when adding a TV, tick Guest TV and pick an end date and time (up to a month). It sees nothing of the family (no calendar, names, lists or Library) and only shows what a phone sends it; at the end time its key stops working and it's removed. Show on TV asks which TV when there's more than one: All home TVs, one TV, or a guest TV
 - TV: the number keys work from the first press (the page takes the remote's focus when it opens and when it comes back)

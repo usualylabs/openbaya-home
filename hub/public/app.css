@@ -2054,3 +2054,39 @@ li.menu-special textarea {
   flex: 1;
   max-width: none;
 }
+
+.lib-links {
+  margin: 4px 0;
+  padding-left: 1.6em;
+  display: grid;
+  gap: 6px;
+}
+.lib-link-row {
+  display: flex;
+  gap: 4px;
+  align-items: center;
+}
+.lib-link-row input {
+  flex: 1;
+  min-width: 0;
+}
+.lib-link-row button {
+  min-width: 2.2em;
+  padding: 6px 0;
+}
+
+.lib-link-item {
+  flex: 1;
+  min-width: 0;
+  padding: 8px 10px;
+  border-radius: 8px;
+  background: rgba(127, 127, 127, 0.14);
+}
+.lib-link-add {
+  align-items: center;
+  flex-wrap: wrap;
+}
+.lib-pick {
+  flex: 1;
+  min-width: 12em;
+}

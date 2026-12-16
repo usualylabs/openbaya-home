@@ -328,29 +328,60 @@ async function checkYoutube(id: string): Promise<string | null> {
   }
 }
 
+/** One step of a playlist: a YouTube video, or something else in the Library. */
+type Entry = { id?: string; item?: string; type?: string; title: string };
+
 /**
- * A playlist: 2 to 50 YouTube links (or ids), in the order to play them. Each is checked with
- * YouTube; one that can't be shown outside YouTube is refused, naming which one it is.
+ * A playlist: 2 to 50 steps in the order to play them. A step is a YouTube link (checked with
+ * YouTube) or {item} for something already in the Library. Videos YouTube won't let out (or
+ * that don't exist) are named, all at once; with skip_blocked the playlist is kept without them.
  */
-async function playlistField(v: unknown): Promise<{ id: string; title: string }[]> {
+async function playlistField(ctx: Ctx, v: unknown, skipBlocked = false): Promise<Entry[]> {
   if (!Array.isArray(v) || v.length < 2 || v.length > MAX_PLAYLIST)
-    bad("bad_playlist", `A playlist has 2 to ${MAX_PLAYLIST} YouTube links`);
-  const ids = v.map((x, n) => {
-    const id = youtubeId(String(x ?? "").trim());
-    if (!id) bad("bad_youtube", `Link ${n + 1} isn't a YouTube video link`);
-    return id;
-  });
-  return Promise.all(
-    ids.map(async (id, n) => {
+    bad("bad_playlist", `A playlist has 2 to ${MAX_PLAYLIST} videos or items`);
+  const checked = await Promise.all(
+    v.map(async (x, n): Promise<Entry | null> => {
+      if (x && typeof x === "object" && typeof (x as { item?: unknown }).item === "string") {
+        const it = await loadItem(ctx, (x as { item: string }).item);
+        if (it.type === "playlist") bad("bad_playlist", "A playlist can't hold another playlist");
+        return { item: it.id, type: it.type, title: it.title };
+      }
+      const id = youtubeId(String(x ?? "").trim());
+      if (!id) bad("bad_youtube", `Line ${n + 1} isn't a YouTube video link`);
       try {
         return { id, title: (await checkYoutube(id)) ?? `Video ${n + 1}` };
       } catch (e) {
-        if (e instanceof HttpError)
-          throw new HttpError(e.status, e.code, `Video ${n + 1}: ${e.message}`);
+        if (e instanceof HttpError) return null;
         throw e;
       }
     }),
   );
+  const blocked = checked.flatMap((c, n) => (c ? [] : [n + 1]));
+  const ok = checked.filter((c): c is Entry => c !== null);
+  if (blocked.length && !skipBlocked) {
+    const which =
+      blocked.length === 1
+        ? `Video ${blocked[0]}`
+        : `Videos ${blocked.slice(0, -1).join(", ")} and ${blocked.at(-1)}`;
+    throw new HttpError(
+      400,
+      "playlist_blocked",
+      `${which} can't be played outside YouTube: the uploader doesn't allow it, or it's gone.`,
+    );
+  }
+  if (!ok.length) bad("bad_playlist", "None of these videos can be played outside YouTube");
+  return ok;
+}
+
+/** The YouTube video or picture a playlist's tile shows: its first step's. */
+async function playlistCover(
+  ctx: Ctx,
+  list: Entry[],
+): Promise<{ yt: string | null; thumb: string | null }> {
+  const first = list[0]!;
+  if (first.id) return { yt: first.id, thumb: null };
+  const it = await loadItem(ctx, first.item!);
+  return { yt: it.youtube_id, thumb: it.thumb };
 }
 
 function daysField(v: unknown): string | null {
@@ -420,9 +451,11 @@ export async function createItem(request: Request, ctx: Ctx): Promise<Response> 
   let title = optText(body.title, 120);
   let playlist: string | null = null;
   if (body.youtube_list !== undefined) {
-    const list = await playlistField(body.youtube_list);
+    const list = await playlistField(ctx, body.youtube_list, body.skip_blocked === true);
     playlist = JSON.stringify(list);
-    ytId = list[0]!.id;
+    const cover = await playlistCover(ctx, list);
+    ytId = cover.yt;
+    if (body.thumb === undefined && cover.thumb) body.thumb = cover.thumb;
     title = title ?? "Playlist";
     type = "playlist";
   } else if (body.youtube !== undefined) {
@@ -477,9 +510,11 @@ export async function updateItem(id: string, request: Request, ctx: Ctx): Promis
   let ytId = base.youtube_id;
   if (body.youtube_list !== undefined) {
     if (base.type !== "playlist") bad("not_a_playlist");
-    const list = await playlistField(body.youtube_list);
+    const list = await playlistField(ctx, body.youtube_list, body.skip_blocked === true);
     playlist = JSON.stringify(list);
-    ytId = list[0]!.id;
+    const cover = await playlistCover(ctx, list);
+    ytId = cover.yt;
+    if (body.thumb === undefined) body.thumb = cover.thumb;
   }
   await ctx.env.DB.prepare(
     `UPDATE library_item SET card_id = ?, title = ?, note = ?, days = ?, for_ids = ?, thumb = ?,
@@ -506,6 +541,18 @@ export async function deleteItem(id: string, ctx: Ctx): Promise<Response> {
   await adultOnly(ctx);
   await loadItem(ctx, id);
   await ctx.env.DB.prepare("DELETE FROM library_item WHERE id = ?").bind(id).run();
+  // Take it out of any playlist it was in.
+  const { results } = await ctx.env.DB.prepare(
+    "SELECT id, playlist FROM library_item WHERE household_id = ? AND playlist LIKE ?",
+  )
+    .bind(ctx.householdId, `%"item":"${id}"%`)
+    .all<{ id: string; playlist: string }>();
+  for (const p of results) {
+    const left = (JSON.parse(p.playlist) as Entry[]).filter((e) => e.item !== id);
+    await ctx.env.DB.prepare("UPDATE library_item SET playlist = ? WHERE id = ?")
+      .bind(JSON.stringify(left), p.id)
+      .run();
+  }
   return new Response(null, { status: 204 });
 }
 
@@ -854,7 +901,7 @@ async function castView(ctx: Ctx, target: string): Promise<Response> {
     .first<ItemRow>();
   if (!item) return json({ showing: null, tv: target, elsewhere });
   return json({
-    showing: itemView(item),
+    showing: await withSteps(ctx, item),
     tv: target,
     page: c.page,
     track: c.track,
@@ -864,6 +911,32 @@ async function castView(ctx: Ctx, target: string): Promise<Response> {
     until: c.until,
     elsewhere,
   });
+}
+
+/** A playlist as the TV needs it: each Library step with what it takes to show it. */
+async function withSteps(ctx: Ctx, item: ItemRow) {
+  const view = itemView(item);
+  if (!item.playlist) return view;
+  const steps = JSON.parse(item.playlist) as Entry[];
+  const ids = steps.flatMap((e) => (e.item ? [e.item] : []));
+  const rows = new Map<string, ItemRow>();
+  if (ids.length) {
+    const { results } = await ctx.env.DB.prepare(
+      `SELECT id, card_id, title, type, mime, size, pages, youtube_id, playlist, note, days, for_ids, view_key,
+              thumb, position, created_at, updated_at FROM library_item
+        WHERE household_id = ? AND id IN (${ids.map(() => "?").join(",")})`,
+    )
+      .bind(ctx.householdId, ...ids)
+      .all<ItemRow>();
+    for (const r of results) rows.set(r.id, r);
+  }
+  return {
+    ...view,
+    playlist: steps.map((e) => {
+      const r = e.item ? rows.get(e.item) : undefined;
+      return r ? { ...e, title: r.title, show: itemView(r) } : e;
+    }),
+  };
 }
 
 /** For a phone: what single TVs are showing, so it can find their remotes. */
@@ -927,7 +1000,12 @@ export async function updateCast(request: Request, ctx: Ctx, url: URL): Promise<
   if (body.page !== undefined) {
     page = Math.round(Number(body.page));
     if (!Number.isFinite(page)) bad("bad_page");
-    page = Math.min(Math.max(1, page), Math.max(1, item.pages));
+    let pages = item.pages;
+    if (item.playlist) {
+      const step = (JSON.parse(item.playlist) as Entry[])[c.track];
+      pages = step?.item ? ((await loadItem(ctx, step.item).catch(() => null))?.pages ?? 0) : 0;
+    }
+    page = Math.min(Math.max(1, page), Math.max(1, pages));
   }
   let track = c.track;
   if (body.track !== undefined) {
@@ -946,7 +1024,7 @@ export async function updateCast(request: Request, ctx: Ctx, url: URL): Promise<
     "UPDATE library_cast SET page = ?, track = ?, playing = ?, command = ?, seq = seq + 1, updated_at = ? WHERE household_id = ? AND target = ?",
   )
     .bind(
-      page,
+      track !== c.track ? 1 : page,
       track,
       body.track !== undefined && track !== c.track
         ? 1
