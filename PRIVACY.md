@@ -23,15 +23,17 @@ Apple or Google.
 
 ## What passes through other companies
 
-| Service                 | When                     | What it sees                                                                                                                             |
-| ----------------------- | ------------------------ | ---------------------------------------------------------------------------------------------------------------------------------------- |
-| Apple / Google push     | Notifications on phones  | The notification's title and text, encrypted end to end to the phone (Web Push).                                                         |
-| Your calendar providers | Calendar links you add   | Requests for your feeds from your hub.                                                                                                   |
-| Amazon                  | Only if you set up Alexa | What you say to the skill and the hub's answers; the yellow-light Alexa notifications carry no text, only a count ("N unread messages from Family board"); the words are read out only when you ask "what did I miss".             |
-| Voice Monkey            | Only if you set it up    | The text of each notification spoken aloud (at most your daily limit). A small third-party service: read its terms before turning it on. |
+| Service                 | When                                                     | What it sees                                                                                                                                                                                                           |
+| ----------------------- | -------------------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Apple / Google push     | Notifications on phones                                  | The notification's title and text, encrypted end to end to the phone (Web Push).                                                                                                                                       |
+| Your calendar providers | Calendar links you add                                   | Requests for your feeds from your hub.                                                                                                                                                                                 |
+| Amazon                  | Only if you set up Alexa                                 | What you say to the skill and the hub's answers; the yellow-light Alexa notifications carry no text, only a count ("N unread messages from Family board"); the words are read out only when you ask "what did I miss". |
+| Voice Monkey            | Only if you set it up                                    | The text of each notification spoken aloud (at most your daily limit). A small third-party service: read its terms before turning it on.                                                                               |
+| YouTube (Google)        | Only when you save or play a YouTube link in the Library | The video's address when you add it (to check and title it), and the plays, through YouTube's privacy-enhanced player. Thumbnails load from YouTube.                                                                   |
 
 Nothing else: no analytics, no ads, no tracking, no AI services. The website
-(usualylabs.github.io) is hosted by GitHub Pages and sets no cookies.
+(usualylabs.github.io) is hosted by GitHub Pages and sets no cookies. It counts visits anonymously with Cloudflare Web Analytics: no cookies, nothing stored on
+your device, no IP address kept; the app itself has no analytics.
 
 ## Children
 
