@@ -14,6 +14,10 @@ export interface Ctx {
   tz: string;
   /** The primary device: the only one that can remove other devices. */
   primary?: boolean;
+  /** A guest TV: it only shows what a phone sends to it, until expiresAt. */
+  guest?: boolean;
+  kind?: string;
+  expiresAt?: string | null;
 }
 
 const KINDS = ["phone", "tv", "speaker"] as const;
@@ -31,7 +35,8 @@ export async function authenticate(request: Request, env: Env): Promise<Ctx | nu
   const match = /^Bearer ([A-Za-z0-9_-]{20,200})$/.exec(header);
   if (!match) return null;
   const row = await env.DB.prepare(
-    `SELECT d.id, d.household_id, d.person_id, d.last_seen_at, d.is_primary, h.timezone
+    `SELECT d.id, d.household_id, d.person_id, d.last_seen_at, d.is_primary, d.kind, d.guest,
+            d.expires_at, h.timezone
        FROM device d JOIN household h ON h.id = d.household_id
       WHERE d.token_hash = ?`,
   )
@@ -42,9 +47,17 @@ export async function authenticate(request: Request, env: Env): Promise<Ctx | nu
       person_id: string | null;
       last_seen_at: string | null;
       is_primary: number;
+      kind: string;
+      guest: number;
+      expires_at: string | null;
       timezone: string;
     }>();
   if (!row) return null;
+  if (row.expires_at && row.expires_at <= nowIso()) {
+    // A guest TV's time is up: its key goes for good.
+    await env.DB.prepare("DELETE FROM device WHERE id = ?").bind(row.id).run();
+    return null;
+  }
   // Touch at most once a minute to keep writes low.
   if (!row.last_seen_at || Date.now() - Date.parse(row.last_seen_at) > 60_000) {
     await env.DB.prepare("UPDATE device SET last_seen_at = ? WHERE id = ?")
@@ -58,6 +71,9 @@ export async function authenticate(request: Request, env: Env): Promise<Ctx | nu
     personId: row.person_id,
     tz: row.timezone,
     primary: row.is_primary === 1,
+    guest: row.guest === 1,
+    kind: row.kind,
+    expiresAt: row.expires_at,
   };
 }
 
@@ -67,6 +83,7 @@ interface DeviceInput {
   name: string;
   room?: string;
   person_id?: string;
+  guest_until?: string;
 }
 
 function parseDevice(value: unknown): DeviceInput {
@@ -98,7 +115,7 @@ async function insertDevice(env: Env, householdId: string, device: DeviceInput, 
   const id = newId();
   const lastSeen = nowIso();
   await env.DB.prepare(
-    "INSERT INTO device (id, household_id, person_id, kind, platform, name, room, token_hash, last_seen_at, is_primary) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
+    "INSERT INTO device (id, household_id, person_id, kind, platform, name, room, token_hash, last_seen_at, is_primary, guest, expires_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
   )
     .bind(
       id,
@@ -111,6 +128,8 @@ async function insertDevice(env: Env, householdId: string, device: DeviceInput, 
       await sha256Hex(token),
       lastSeen,
       primary ? 1 : 0,
+      device.guest_until ? 1 : 0,
+      device.guest_until ?? null,
     )
     .run();
   return { token, device: { id, ...device, last_seen_at: lastSeen, is_primary: primary } };
@@ -244,12 +263,16 @@ export async function householdView(env: Env, householdId: string) {
   )
     .bind(householdId)
     .all();
+  // Guest TVs whose time is up go now, even if they were switched off and never asked again.
+  await env.DB.prepare("DELETE FROM device WHERE household_id = ? AND expires_at <= ?")
+    .bind(householdId, nowIso())
+    .run();
   const devices = await env.DB.prepare(
-    `SELECT id, kind, platform, name, room, person_id, last_seen_at, is_primary, critical_alerts,
+    `SELECT id, kind, platform, name, room, person_id, last_seen_at, is_primary, critical_alerts, guest, expires_at,
             EXISTS (SELECT 1 FROM push_subscription s WHERE s.device_id = device.id) AS notifications
-       FROM device WHERE household_id = ? ORDER BY rowid`,
+       FROM device WHERE household_id = ? AND (expires_at IS NULL OR expires_at > ?) ORDER BY rowid`,
   )
-    .bind(householdId)
+    .bind(householdId, nowIso())
     .all<Record<string, unknown> & { notifications: number }>();
   return {
     ...household,
@@ -260,11 +283,21 @@ export async function householdView(env: Env, householdId: string) {
       notifications: Boolean(d.notifications),
       is_primary: Boolean(d.is_primary),
       critical_alerts: Boolean(d.critical_alerts),
+      guest: Boolean(d.guest),
     })),
   };
 }
 
 export async function getHousehold(ctx: Ctx): Promise<Response> {
+  if (ctx.guest) {
+    // A guest TV learns only how to show the time: no names, no people, no devices.
+    const h = await ctx.env.DB.prepare(
+      "SELECT timezone, clock, tv_theme FROM household WHERE id = ?",
+    )
+      .bind(ctx.householdId)
+      .first();
+    return json({ ...h, guest: true, expires_at: ctx.expiresAt, people: [], devices: [] });
+  }
   return json({
     ...(await householdView(ctx.env, ctx.householdId)),
     me: { device_id: ctx.deviceId, person_id: ctx.personId },
@@ -513,6 +546,7 @@ export { assertPerson };
 
 const TV_PAIR_MINUTES = 3;
 const TV_PAIR_LIVE_MAX = 20;
+const GUEST_MAX_DAYS = 31;
 
 /** POST /api/v0/pair/tv (no token): the TV starts a request and shows the code. */
 export async function startTvPair(env: Env): Promise<Response> {
@@ -541,11 +575,18 @@ export async function confirmTvPair(request: Request, ctx: Ctx): Promise<Respons
   const name = optString(body, "name", 60) ?? "TV";
   const room = optString(body, "room", 60) ?? null;
   const now = nowIso();
+  let guestUntil: string | null = null;
+  if (body.guest_until !== undefined && body.guest_until !== null) {
+    const t = Date.parse(String(body.guest_until));
+    if (!Number.isFinite(t) || t <= Date.now() + 60_000 || t > Date.now() + GUEST_MAX_DAYS * 864e5)
+      bad("bad_guest_until", `A guest TV can stay from a few minutes up to ${GUEST_MAX_DAYS} days`);
+    guestUntil = new Date(t).toISOString();
+  }
   const res = await ctx.env.DB.prepare(
-    `UPDATE tv_pair SET household_id = ?, name = ?, room = ?
+    `UPDATE tv_pair SET household_id = ?, name = ?, room = ?, guest_until = ?
       WHERE code_hash = ? AND expires_at > ? AND attempts < ? AND household_id IS NULL`,
   )
-    .bind(ctx.householdId, name, room, await sha256Hex(code), now, PAIR_MAX_ATTEMPTS)
+    .bind(ctx.householdId, name, room, guestUntil, await sha256Hex(code), now, PAIR_MAX_ATTEMPTS)
     .run();
   if (!res.meta.changes) {
     // A miss uses up a try on every live request, as with phone codes.
@@ -562,7 +603,7 @@ export async function pollTvPair(request: Request, env: Env): Promise<Response> 
   const body = await readJson(request);
   if (typeof body.id !== "string" || typeof body.secret !== "string") bad("bad_request");
   const row = await env.DB.prepare(
-    "SELECT id, secret_hash, expires_at, household_id, name, room FROM tv_pair WHERE id = ?",
+    "SELECT id, secret_hash, expires_at, household_id, name, room, guest_until FROM tv_pair WHERE id = ?",
   )
     .bind(body.id)
     .first<{
@@ -572,6 +613,7 @@ export async function pollTvPair(request: Request, env: Env): Promise<Response> 
       household_id: string | null;
       name: string | null;
       room: string | null;
+      guest_until: string | null;
     }>();
   if (!row || !(await safeEqual(row.secret_hash, await sha256Hex(body.secret))))
     throw new HttpError(404, "not_found");
@@ -586,6 +628,7 @@ export async function pollTvPair(request: Request, env: Env): Promise<Response> 
       platform: "webos",
       name: row.name ?? "TV",
       room: row.room ?? undefined,
+      guest_until: row.guest_until ?? undefined,
     }),
   );
 }

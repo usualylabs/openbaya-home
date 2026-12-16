@@ -2030,3 +2030,27 @@ li.menu-special textarea {
   flex: 1;
   max-width: 9em;
 }
+
+.lib-tracks {
+  margin: 6px 0 10px;
+  padding-left: 1.6em;
+  max-height: 30vh;
+  overflow: auto;
+}
+.lib-tracks li {
+  margin: 2px 0;
+}
+.guest-tv {
+  display: grid;
+  gap: 6px;
+  margin: 6px 0;
+}
+.guest-tv .quiet-times {
+  padding-left: 0;
+}
+.guest-tv .quiet-times input {
+  width: auto;
+  min-width: 0;
+  flex: 1;
+  max-width: none;
+}

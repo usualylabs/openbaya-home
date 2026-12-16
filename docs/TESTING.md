@@ -109,6 +109,12 @@ In the demo hub (`npm run dev` in `hub`, port 8800, with a demo family and **inv
 - [ ] Library: open an HTML page full screen; tick something in it, close and reopen: it is still ticked (also on another phone).
 - [ ] Library: Show on TV for 15 min; the TV shows it within a few seconds; the phone remote turns pages, plays/pauses, presses Space; Stop showing returns the TV to the calendar. At the end time it goes back by itself.
 - [ ] TV: key 5 opens the Library; arrows and OK open a card and an item; Back closes.
+- [ ] TV: straight after the TV app opens (no arrow presses first), 1 to 5 switch views and 0 refreshes.
+- [ ] Library: Add → A YouTube playlist with 3 links (one per line). It shows "YouTube playlist" and the numbered titles. A link YouTube won't let out is refused naming which video; one link only is refused. Change: move a line and save: the order changes.
+- [ ] Library: Show the playlist on the TV: the bar says "Video 1 of 3"; Next and Back on the phone move it; right and left on the TV remote move it; at the end of a video the next one plays; after the last the TV goes back to the calendar.
+- [ ] Guest TV: Add a TV, tick Guest TV, pick an end. The TV shows only "Ready to show" with its end time: no clock date, views, names or calendar, and 1 to 5 do nothing. Family → Devices shows "guest until …".
+- [ ] Guest TV: with a home TV and a guest TV, Show on TV offers All home TVs, each TV and the guest TV (🧳). Sent to the guest TV, the home TV doesn't show it; sent to All home TVs, the guest TV doesn't. The Library page shows a banner for each with its own Remote and Stop.
+- [ ] Guest TV: set its end a few minutes ahead: after it the TV goes back to the pairing code and it's gone from Devices. Its key can't read the agenda, Library list, gifts or chores (403), or work as an Alexa link.
 - [ ] Library: an item set Every day shows on Today under Practice today; tick it: the streak counts.
 - [ ] Capture a PDF with Keep the original in Library → Plans ticked: after Add it is in Plans. Untick it: nothing is kept. Cancel: nothing is kept.
 - [ ] A child's phone: sees children's cards, their own and Plans, not Practice; no add or change buttons.
