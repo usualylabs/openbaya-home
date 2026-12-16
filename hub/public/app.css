@@ -1983,3 +1983,26 @@ li.menu-special textarea {
   border: 0;
   background: #fff;
 }
+
+.lib-icons {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(44px, 1fr));
+  gap: 6px;
+  max-height: 200px;
+  overflow-y: auto;
+  padding: 2px;
+}
+.lib-icon {
+  font-size: 1.4rem;
+  min-height: 44px;
+  border-radius: 12px;
+  border: 1px solid var(--line);
+  background: var(--card);
+  color: inherit;
+  cursor: pointer;
+}
+.lib-icon[aria-pressed="true"] {
+  outline: 2px solid var(--sig);
+  border-color: var(--sig);
+  outline-offset: 1px;
+}
