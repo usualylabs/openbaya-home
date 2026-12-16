@@ -609,6 +609,10 @@ export async function factoryReset(request: Request, ctx: Ctx): Promise<Response
  * home equipment and share links.
  */
 export const FAMILY_DATA_TABLES = [
+  "library_cast",
+  "library_done",
+  "library_chunk",
+  "library_item",
   "critical_alert",
   "event_source",
   "notification_log",

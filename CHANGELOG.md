@@ -4,6 +4,7 @@ Every change to OpenBaya, newest first. Each line is one merged change; the numb
 
 ## 2026-12-15 (latest)
 
+- Library tab (between Lists and Family): cards (Maths, Science, Geography, General knowledge, Quizzes, Stories for children; Practice for adults; Plans) holding pictures, GIFs, PDFs (shown page by page), videos, HTML pages (run sandboxed; their saved progress is kept on the hub) and saved YouTube links (youtube-nocookie, only the links you add). Show on TV for 15/30/60 minutes with the phone as a remote (pages, play/pause, Space); the TV can browse the Library too (key 5). Daily items show on Today with a tick and a streak. Capture: Keep the original in Library → Plans. Files are stored on your hub (10 MB each, 150 MB in all). Children see children's cards and their own; only adults change things
 - Do not disturb for the Echos (Family → the Alexa device, below Echo announcements a day): between the times set nothing is announced or lit up on the Echos except critical alerts, which also skip the daily limit. Phones are unaffected; Alexa still says what you missed. Replaces the fixed 9 pm to 7 am quiet time (the default)
 - Fix: moving a repeating event to another day with This and later ones moved only that one date; every later date now moves too, and dates added later follow the new day
 - Entries made from a school lunch menu have their History ("Added from the school lunch menu", by whom and on which device) instead of "Added before OpenBaya kept a history"
