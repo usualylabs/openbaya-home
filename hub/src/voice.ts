@@ -4,8 +4,11 @@
 //  - Alexa notifications (Proactive Events): the Echos light up yellow. Needs ALEXA_CLIENT_ID and
 //    ALEXA_CLIENT_SECRET, and the skill's notification permission granted in the Alexa app.
 //  - Voice Monkey: an Echo says it out loud, twice. Needs VOICEMONKEY_TOKEN and VOICEMONKEY_DEVICE.
-//    Quiet from 9 pm to 7 am, and at most household.voice_daily_limit a day (Family screen);
-//    the rest are still kept and light up yellow.
+//    At most household.voice_daily_limit a day (Family screen); the rest are still kept and
+//    light up yellow.
+//  - Do not disturb (household.quiet_from to quiet_to, Family → Reminders): nothing goes to
+//    Alexa, neither the announcement nor the yellow light, except critical alerts, which are
+//    also not held back by the daily limit. Everything is still kept for "what did I miss".
 import type { Env } from "./env";
 import { newId } from "./http";
 import { localDate, startOfDay } from "./time";
@@ -23,8 +26,6 @@ export function setVoiceClock(f: () => Date): void {
   now = f;
 }
 
-const QUIET_FROM = 21;
-const QUIET_TO = 7;
 const DEFAULT_EVENTS_URL = "https://api.eu.amazonalexa.com/v1/proactiveEvents/stages/development";
 const VOICEMONKEY_URL = "https://api-v3.voicemonkey.io/announce";
 
@@ -40,11 +41,38 @@ export function spoken(n: Pick<Notice, "title" | "body">): string {
   return body ? `${title}. ${body.replace(/ · /g, ", ")}` : title;
 }
 
-function localHour(now: Date, tz: string): number {
-  return Number(
-    new Intl.DateTimeFormat("en-GB", { hour: "numeric", hourCycle: "h23", timeZone: tz }).format(
-      now,
-    ),
+function localMinutes(now: Date, tz: string): number {
+  const [h, m] = new Intl.DateTimeFormat("en-GB", {
+    hour: "2-digit",
+    minute: "2-digit",
+    hourCycle: "h23",
+    timeZone: tz,
+  })
+    .format(now)
+    .split(":")
+    .map(Number);
+  return h! * 60 + m!;
+}
+
+/** Inside the do-not-disturb time? It may run past midnight (21:00 to 07:00). */
+export function isQuiet(from: string | null, to: string | null, minutesNow: number): boolean {
+  if (!from || !to || from === to) return false;
+  const mins = (t: string) => Number(t.slice(0, 2)) * 60 + Number(t.slice(3, 5));
+  const a = mins(from);
+  const b = mins(to);
+  return a < b ? minutesNow >= a && minutesNow < b : minutesNow >= a || minutesNow < b;
+}
+
+async function quietNow(env: Env, householdId: string): Promise<boolean> {
+  const hh = await env.DB.prepare(
+    "SELECT timezone, quiet_from, quiet_to FROM household WHERE id = ?",
+  )
+    .bind(householdId)
+    .first<{ timezone: string; quiet_from: string | null; quiet_to: string | null }>();
+  return isQuiet(
+    hh?.quiet_from ?? null,
+    hh?.quiet_to ?? null,
+    localMinutes(now(), hh?.timezone ?? "Europe/London"),
   );
 }
 
@@ -52,7 +80,12 @@ function localHour(now: Date, tz: string): number {
  * Called for every notification sent to a person. The same notice to several people is one
  * voice notice (same tag, or same words, within the hour).
  */
-export async function voiceOut(env: Env, householdId: string, notice: Notice): Promise<void> {
+export async function voiceOut(
+  env: Env,
+  householdId: string,
+  notice: Notice,
+  { critical = false }: { critical?: boolean } = {},
+): Promise<void> {
   const key = notice.tag || `${notice.title}|${notice.body ?? ""}`;
   const id = newId();
   const r = await env.DB.prepare(
@@ -64,13 +97,15 @@ export async function voiceOut(env: Env, householdId: string, notice: Notice): P
     .bind(id, householdId, key, notice.title, notice.body ?? null, householdId, key)
     .run();
   if (r.meta.changes !== 1) return;
+  // Do not disturb: kept for "what did I miss", but nothing reaches the Echos unless critical.
+  if (!critical && (await quietNow(env, householdId))) return;
   try {
     await lightUp(env, householdId);
   } catch (err) {
     console.error("alexa notification failed", err);
   }
   try {
-    if (await announce(env, householdId, spoken(notice)))
+    if (await announce(env, householdId, spoken(notice), critical))
       await env.DB.prepare("UPDATE voice_notice SET spoken = 1 WHERE id = ?").bind(id).run();
   } catch (err) {
     console.error("voice monkey failed", err);
@@ -156,8 +191,9 @@ async function sendAlert(
 }
 
 /**
- * Voice Monkey: an Echo says it, then says it again. Quiet overnight, and up to the day's limit,
- * unless `always` (Test the Echos speaks whenever it's tapped, so a setup problem shows).
+ * Voice Monkey: an Echo says it, then says it again. Not in the do-not-disturb time, and up to
+ * the day's limit, unless `always`: a critical alert, or Test the Echos (which speaks whenever
+ * it's tapped, so a setup problem shows).
  */
 export async function announce(
   env: Env,
@@ -166,13 +202,20 @@ export async function announce(
   always = false,
 ): Promise<boolean> {
   if (!env.VOICEMONKEY_TOKEN || !env.VOICEMONKEY_DEVICE) return false;
-  const hh = await env.DB.prepare("SELECT timezone, voice_daily_limit FROM household WHERE id = ?")
+  const hh = await env.DB.prepare(
+    "SELECT timezone, voice_daily_limit, quiet_from, quiet_to FROM household WHERE id = ?",
+  )
     .bind(householdId)
-    .first<{ timezone: string; voice_daily_limit: number }>();
+    .first<{
+      timezone: string;
+      voice_daily_limit: number;
+      quiet_from: string | null;
+      quiet_to: string | null;
+    }>();
   const tz = hh?.timezone ?? "Europe/London";
   if (!always) {
-    const hour = localHour(now(), tz);
-    if (hour >= QUIET_FROM || hour < QUIET_TO) return false;
+    if (isQuiet(hh?.quiet_from ?? null, hh?.quiet_to ?? null, localMinutes(now(), tz)))
+      return false;
     if ((await spokenToday(env, householdId, tz)) >= (hh?.voice_daily_limit ?? 6)) return false;
   }
   const res = await doFetch(VOICEMONKEY_URL, {

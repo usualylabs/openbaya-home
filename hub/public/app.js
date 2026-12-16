@@ -4139,6 +4139,51 @@ function criticalNote(box, whoIds) {
 }
 
 /** Family → Reminders: how critical alerts repeat. */
+/** Do not disturb for the Echos: only critical alerts reach Alexa between these times. */
+function quietSettings() {
+  const hh = state.household;
+  const on = h("input", { type: "checkbox", checked: Boolean(hh.quiet_from) });
+  const from = h("input", { type: "time", value: hh.quiet_from || "21:00", "aria-label": "From" });
+  const to = h("input", { type: "time", value: hh.quiet_to || "07:00", "aria-label": "Until" });
+  const times = h(
+    "div.row",
+    { hidden: !on.checked },
+    h("label", "From ", from),
+    h("label", " until ", to),
+  );
+  const save = async () => {
+    times.hidden = !on.checked;
+    try {
+      Object.assign(
+        state.household,
+        await api(
+          "PATCH",
+          "household",
+          on.checked
+            ? { quiet_from: from.value, quiet_to: to.value }
+            : { quiet_from: null, quiet_to: null },
+        ),
+      );
+      toast("Saved");
+    } catch (e) {
+      toast(e.message);
+    }
+  };
+  on.onchange = save;
+  from.onchange = save;
+  to.onchange = save;
+  return h(
+    "div.critical-settings",
+    h("h3", "🌙 Do not disturb (Alexa)"),
+    h("label.check", on, " Keep the Echos quiet"),
+    times,
+    h(
+      "p.sub",
+      "Between these times nothing is announced on the Echos and they don't light up, except critical alerts. Phones still get everything, and Alexa can still tell you what you missed.",
+    ),
+  );
+}
+
 function criticalSettings() {
   const hh = state.household;
   const save = async (body) => {
@@ -6334,6 +6379,7 @@ function echoSettings(hh) {
       "p.sub",
       "Spoken out loud with Voice Monkey (its free plan: 200 a month). 0 = never. The rest still light up yellow; ask Alexa what did I miss. To check the Echos, use Family → Testing.",
     ),
+    quietSettings(),
   ];
 }
 

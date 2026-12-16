@@ -103,6 +103,7 @@ In the demo hub (`npm run dev` in `hub`, port 8800, with a demo family and **inv
 - [ ] An all-day event shows on its day only (not the day after).
 - [ ] Week opens in each mode (Week, Times, Month); Lists and Family open.
 - [ ] `/tv` opens and shows Today, with Tomorrow and Coming up under it; at 1280 x 720 and 3840 x 2160 nothing is cut off or oversized.
+- [ ] Family → the Alexa device: Do not disturb sits under Echo announcements a day. Set it to include now: a normal reminder doesn't reach the Echos (phones still ring); a critical alert is announced. Switch it off: the times hide.
 - [ ] Photo or PDF with a school lunch menu: the review shows each week's dishes per day and the Mondays (a non-Monday flagged); tick a packed day, save: only Packed lunch shows, School menu and Term dates start hidden in Show or hide kinds.
 - [ ] Family → School lunches: edit the menu, swap a week, add a special day: the calendar follows. Reminders lists Packed lunch tomorrow.
 - [ ] Times: drag along the all-day row over 3 days, add: one event over those days. Re-save it: still 3 days. Copy it: a filled-in new event.

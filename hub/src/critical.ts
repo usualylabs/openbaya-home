@@ -125,9 +125,12 @@ export async function sendDueCritical(env: Env, now: number): Promise<number> {
     sent += (await deliver(env, subs, notice)).sent;
     // The Echos say it once, not every repeat.
     if (a.sends === 0)
-      await voiceOut(env, a.household_id, { title: a.title, body: a.body ?? undefined }).catch(
-        (err) => console.error("voice failed", err),
-      );
+      await voiceOut(
+        env,
+        a.household_id,
+        { title: a.title, body: a.body ?? undefined },
+        { critical: true },
+      ).catch((err) => console.error("voice failed", err));
   }
   return sent;
 }

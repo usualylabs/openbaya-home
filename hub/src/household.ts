@@ -222,7 +222,7 @@ function parsePerson(value: unknown, index: number) {
 
 export async function householdView(env: Env, householdId: string) {
   const household = await env.DB.prepare(
-    "SELECT id, name, timezone, clock, tv_theme, voice_daily_limit, alert_repeats, alert_gap FROM household WHERE id = ?",
+    "SELECT id, name, timezone, clock, tv_theme, voice_daily_limit, alert_repeats, alert_gap, quiet_from, quiet_to FROM household WHERE id = ?",
   )
     .bind(householdId)
     .first<{
@@ -234,6 +234,8 @@ export async function householdView(env: Env, householdId: string) {
       voice_daily_limit: number;
       alert_repeats: number;
       alert_gap: number;
+      quiet_from: string | null;
+      quiet_to: string | null;
     }>();
   const people = await env.DB.prepare(
     "SELECT id, display_name, colour, role FROM person WHERE household_id = ? ORDER BY rowid",
@@ -355,6 +357,18 @@ export async function updateHousehold(request: Request, ctx: Ctx): Promise<Respo
       bad("bad_voice_daily_limit", "A whole number from 0 to 50");
     sets.push("voice_daily_limit = ?");
     values.push(n as number);
+  }
+  // Do not disturb for the Echos: both times, or both null for off.
+  if (body.quiet_from !== undefined || body.quiet_to !== undefined) {
+    const time = (v: unknown) =>
+      typeof v === "string" && /^([01]\d|2[0-3]):[0-5]\d$/.test(v) ? v : null;
+    const off = body.quiet_from === null && body.quiet_to === null;
+    const from = time(body.quiet_from);
+    const to = time(body.quiet_to);
+    if (!off && (!from || !to || from === to))
+      bad("bad_quiet_hours", "Two different times, like 21:00 and 07:00");
+    sets.push("quiet_from = ?", "quiet_to = ?");
+    values.push(off ? null : from!, off ? null : to!);
   }
   if (body.alert_repeats !== undefined) {
     const n = body.alert_repeats;
