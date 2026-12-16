@@ -205,12 +205,17 @@ In the demo hub (`npm run dev` in `hub`, port 8800, with a demo family and **inv
 - [ ] Alexa: "what's on today/tomorrow", add an event, add to shopping, chores (`alexa.test.ts`).
 - [ ] Account linking for a private skill; an unlinked account gets the linking prompt.
 - [ ] **(I)** What Alexa says matches Today.
+- [ ] **Alexa notification (yellow light)**: it says "N unread messages from Family board" (Amazon's fixed wording, no message text). "Alexa, ask family board what did I miss" reads them and the next alert starts again at 1.
+- [ ] **Echo announcement trouble**: if an Echo says Voice Monkey is having trouble, Test the Echos still announces; Workers Logs (Cloudflare → openbaya-hub → Logs) show the hub's announcement and Voice Monkey's reply around that time.
+- [ ] Do not disturb refuses an impossible time (25:00) with bad_quiet_hours.
 
 ### APP: the phone and web app
 
 - [ ] **Today**: greeting and date; person cards with "Now"; Calendar items coloured by status: done (faded), now (green), next (orange), everything else in the normal colour; people dots and place on events and in Coming up.
 - [ ] **Week**: list mode; **Times** mode (a timetable from Monday, hours down the side, all-day row, a "now" line, overlapping events side by side, ‹ › to move weeks, tapping an empty slot opens New event with that day and time); Month mode with tap-a-day.
 - [ ] Sheets: open, cancel, Back, save errors shown.
+- [ ] Every tab and list opens with no console errors: Today, Week (Week, Times, Month), Lists (Chores, Car park, Shopping, Fridge & cupboard, Thinking leaf, Gifts), Library, Family (People to the Echos, including School lunches and Critical alerts).
+- [ ] Paste capture: "Swimming gala on Saturday 9 January 2027 at 10am at the Leisure Centre" fills title Swimming gala, 9 Jan 2027, 10:00, place the Leisure Centre; Cancel saves nothing.
 - [ ] Family: people, devices, reminders and rules (including the ‼️ Critical alerts count and gap), linked calendars, Clear and Factory reset, Rename.
 - [ ] Today: the red banner lists running critical alerts with Got it, and goes when acknowledged. It says whose phone is being alerted.
 - [ ] The Critical tick box says whose phone will ring, and warns when someone it is for has no paired phone with notifications on (the adults get it instead).
@@ -234,6 +239,9 @@ In the demo hub (`npm run dev` in `hub`, port 8800, with a demo family and **inv
 - [ ] Pairing screen and code; after pairing, Today shows.
 - [ ] Today: status colours (done, now, next), people dots, place and "until".
 - [ ] Tomorrow, Week and Coming up screens; remote's arrow keys and Back.
+- [ ] Number keys switch screens: 1 Today, 2 Tomorrow, 3 Week, 4 Coming up, 5 Library (pressed as real keys, not script events).
+- [ ] Show on TV from the phone: the item appears within a few seconds, a page turn on the phone reaches the TV (Page 2 of 2), Stop showing returns the TV to the calendar.
+- [ ] At 1280 x 720 and 3840 x 2160 no screen scrolls or is cut off.
 - [ ] Offline: keeps the last screen with "Offline: showing the last update".
 - [ ] **(I)** Matches the phone's Today.
 
@@ -243,6 +251,11 @@ In the demo hub (`npm run dev` in `hub`, port 8800, with a demo family and **inv
 - [ ] Secrets set with `npx wrangler secret put NAME` from `hub`; never printed or committed.
 - [ ] Remote migrations are applied **before** deploying code that needs them.
 - [ ] After deploy, `/health` is ok and the app loads.
+- [ ] Live hub: `/sw.js` shows the new shell version; requests without a device key get 401; the app page carries Content-Security-Policy, HSTS and nosniff; `/privacy.html` redirects to `/privacy`.
+- [ ] Workers Logs stay on (`[observability]` in `hub/wrangler.toml`); the public copy keeps the placeholder database id, never the real one.
+- [ ] No leftover test projects on Cloudflare: `npx wrangler pages project list` is empty; only the openbaya-hub Worker runs.
+- [ ] Demo test keys added for a check are deleted afterwards (none left in the demo database).
+- [ ] Website (usualylabs.github.io): home, OpenBaya, Guide, Install, Privacy, How it works, the tour video, Interactive HTMLs and Android apps all load; screenshots keep their phone shape (not stretched) on every page; How it works is linked from every OpenBaya page; no real names or schools.
 - [ ] The changed files are copied to the public repository (`openbaya-home`), with its docs updated.
 
 ## 7. Backwards compatibility checks
