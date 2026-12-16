@@ -91,20 +91,39 @@ Family → Reminders lists them; tap one to change when it runs or who gets it:
 Each phone turns notifications on under Family → This device (on iPhone, open the app from the
 Home Screen first). **Send a test** checks it.
 
+## Library
+
+The **Library** tab (between Lists and Family) holds cards: Maths, Science, Geography, General
+knowledge, Quizzes and Stories for the children, Practice for adults, and Plans. Tap a card to
+open it; adults can **+ Add a card** (name, an icon picked from 48 common ones like 🚀 🔬 🎵 ⚽,
+or any emoji you type, and who it's for: children, adults, everyone or one person) or **Change
+this card**.
+
+- **Adding**: the + button → **Add to the Library**: a picture or GIF, a PDF, a video, an HTML
+  page or a **YouTube link** (checked and titled for you). YouTube videos play in YouTube's own
+  player in privacy mode, with no YouTube app needed on the TV and nothing else suggested around
+  them: no autoplay rabbit hole and no recommended videos beside the one you chose. Files up to
+  10 MB each and 150 MB in all, stored on your hub. Tick **On Today** to make it daily practice.
+- **Opening**: tap an item → **Open full screen**, **Download the original**, or pick a time and
+  **Show on TV**. The phone becomes the remote: pages, play/pause, Space, **Stop showing**.
+- **Practice today** on Today lists the day's items; tick one and the 🔥 streak counts.
+- **Plans**: when capturing a PDF or photo, **Keep the original in Library → Plans** keeps it.
+- Children's phones show only the children's and everyone's cards, and can't add or change them.
+
 ## Family
 
-|                                 |                                                                                                                                                                                                                                |
-| ------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
-| **Times / clock**               | 12- or 24-hour.                                                                                                                                                                                                                |
-| **TV theme**                    | The theme the TV uses.                                                                                                                                                                                                         |
-| **People**                      | Add, rename, recolour; adult or child (children don't get reminders).                                                                                                                                                          |
-| **Devices**                     | Every phone, TV and Alexa. Tap one to rename it, make it primary or remove it.                                                                                                                                                 |
-| **Echo announcements a day**    | With an Alexa and Voice Monkey: how many notifications the Echos say aloud each day (default 6, 0 = never). **Test the Echos** checks the yellow light and the voice.                                                          |
-| **+ Add a device / TV / Alexa** | Pairing codes and the Alexa link.                                                                                                                                                                                              |
-| **Calendars**                   | Calendar links and iCloud; each shows when it last synced.                                                                                                                                                                     |
-| **Home**                        | Equipment like a second washing machine, used by routines.                                                                                                                                                                     |
-| **This device**                 | Notifications, the iPhone share Shortcut, **Unpair this device**.                                                                                                                                                              |
-| **Reset**                       | Primary phone only, at the bottom. **Clear family data**: deletes events, lists, gifts, meals and routines, keeps people, paired devices, calendar links and settings. **Factory reset**: deletes everything and starts again. |
+|                                 |                                                                                                                                                                                                                                                                                                                                                                                     |
+| ------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| **Times / clock**               | 12- or 24-hour.                                                                                                                                                                                                                                                                                                                                                                     |
+| **TV theme**                    | The theme the TV uses.                                                                                                                                                                                                                                                                                                                                                              |
+| **People**                      | Add, rename, recolour; adult or child (children don't get reminders).                                                                                                                                                                                                                                                                                                               |
+| **Devices**                     | Every phone, TV and Alexa. Tap one to rename it, make it primary or remove it.                                                                                                                                                                                                                                                                                                      |
+| **Echo announcements a day**    | With an Alexa and Voice Monkey: how many notifications the Echos say aloud each day (default 6, 0 = never). **Do not disturb** (below it, inside the Alexa device): between the times set (9 pm to 7 am to start) nothing is announced or lit up on the Echos except critical alerts; phones are unaffected. **Test the Echos** (in Testing) checks the yellow light and the voice. |
+| **+ Add a device / TV / Alexa** | Pairing codes and the Alexa link.                                                                                                                                                                                                                                                                                                                                                   |
+| **Calendars**                   | Calendar links and iCloud; each shows when it last synced.                                                                                                                                                                                                                                                                                                                          |
+| **Home**                        | Equipment like a second washing machine, used by routines.                                                                                                                                                                                                                                                                                                                          |
+| **This device**                 | Notifications, the iPhone share Shortcut, **Unpair this device**.                                                                                                                                                                                                                                                                                                                   |
+| **Reset**                       | Primary phone only, at the bottom. **Clear family data**: deletes events, lists, gifts, meals and routines, keeps people, paired devices, calendar links and settings. **Factory reset**: deletes everything and starts again.                                                                                                                                                      |
 
 ## Themes and refresh
 
@@ -113,8 +132,8 @@ The palette at the top picks this phone's theme: Forest, Ocean, Sunset, Midnight
 
 ## On the TV
 
-Today, Tomorrow, Week and Coming up, with each person's colour. Left/right or 1–4 switch
-views, **0** or the Refresh button reloads, Back returns to Today. It refreshes itself every
+Today, Tomorrow, Week, Coming up and the Library, with each person's colour. Left/right or 1–5
+switch views (in the Library: arrows and OK to open, Back to close), **0** or the Refresh button reloads, Back returns to Today. It refreshes itself every
 5 minutes and picks up theme and clock changes made on a phone.
 
 ## Asking Alexa
@@ -137,6 +156,15 @@ Start with "Alexa, ask family board…" or "Alexa, tell family board…":
 | mark next Friday as Eid                                     | Festivals, once or every year                                    |
 | what did I miss                                             | Every notification since anyone last asked                       |
 
-When OpenBaya sends a notification, the Echos also get an Alexa notification ("Alexa, what are
-my notifications?") and, with Voice Monkey, say it out loud twice, between 7 am and 9 pm, up to
-the daily limit.
+When OpenBaya sends a notification, the Echos also get an Alexa notification and, with Voice
+Monkey, say it out loud twice, up to the daily limit and outside your Do not disturb time.
+
+**The yellow light** says "you have N unread messages from Family board". Amazon fixes that
+wording, so it can't read the message itself. Say "Alexa, ask family board what did I miss" to
+hear them (the count starts again from one), or "Alexa, delete my notifications" to clear the
+light; each expires by itself after a day.
+
+**If an Echo says Voice Monkey is having trouble**, try Family → Testing → **Test the Echos**. If
+that announces, it was a passing hiccup on Voice Monkey's side; if not, the test shows Voice
+Monkey's reply, and the hub's logs in Cloudflare (Workers & Pages → openbaya-hub → Logs) keep
+the last three days.
