@@ -4,6 +4,7 @@ Every change to OpenBaya, newest first. Each line is one merged change; the numb
 
 ## 2026-12-16 (latest)
 
+- Privacy page: the yellow-light Alexa notifications carry no text, only a count; the words are read out only when you ask "what did I miss"
 - Library cards: pick an icon from 48 common ones (subjects, space, nature, music, sport, cooking, festivals and more) when adding or changing a card; any other emoji can still be typed
 
 ## 2026-12-15
