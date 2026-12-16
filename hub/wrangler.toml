@@ -20,3 +20,7 @@ directory = "./public"
 # Every 15 minutes: calendar sync (SYNC_CRON in src/sources.ts).
 [triggers]
 crons = ["* * * * *", "*/15 * * * *"]
+
+# Workers Logs: kept 3 days in your own Cloudflare account, free. Remove to turn off.
+[observability]
+enabled = true
