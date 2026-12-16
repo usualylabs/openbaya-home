@@ -2804,6 +2804,17 @@ async function openAlexaSheet() {
   }
 }
 
+function guestEnd(iso) {
+  return new Intl.DateTimeFormat("en-GB", {
+    weekday: "short",
+    day: "numeric",
+    month: "short",
+    hour: "2-digit",
+    minute: "2-digit",
+    timeZone: tz(),
+  }).format(new Date(iso));
+}
+
 /** Family → Add a TV (#23): the TV shows a code; type it here. */
 function openTvPairSheet() {
   const code = h("input", {
@@ -2814,6 +2825,30 @@ function openTvPairSheet() {
     required: true,
   });
   const name = h("input", { value: "Living room TV", maxlength: 60, required: true });
+  // A guest TV (a holiday rental, a friend's house): shows only what's sent, until a set time.
+  const pad = (n) => String(n).padStart(2, "0");
+  const later = new Date(Date.now() + 7 * 864e5);
+  const guestDate = h("input", {
+    type: "date",
+    value: `${later.getFullYear()}-${pad(later.getMonth() + 1)}-${pad(later.getDate())}`,
+  });
+  const guestTime = h("input", { type: "time", value: "11:00" });
+  const guestBox = h(
+    "div.guest-tv",
+    { hidden: true },
+    h("label", "Until", h("span.quiet-times", guestDate, guestTime)),
+    h(
+      "small.muted",
+      "A guest TV sees nothing of your family: no calendar, names, lists or Library. It only shows what you send it from a phone, and at this time its key stops working and it's removed. You can remove it sooner from Devices.",
+    ),
+  );
+  const guest = h("input", {
+    type: "checkbox",
+    onchange: () => {
+      guestBox.hidden = !guest.checked;
+      if (guest.checked && name.value === "Living room TV") name.value = "Holiday TV";
+    },
+  });
   const err = h("p.error");
   openSheet(
     h(
@@ -2823,9 +2858,24 @@ function openTvPairSheet() {
           ev.preventDefault();
           err.textContent = "";
           try {
-            await api("POST", "pair/tv/confirm", { code: code.value.trim(), name: name.value });
+            let guestUntil;
+            if (guest.checked) {
+              const t = new Date(`${guestDate.value}T${guestTime.value || "11:00"}`);
+              if (!guestDate.value || Number.isNaN(t.getTime()))
+                throw new Error("Pick when it ends");
+              guestUntil = t.toISOString();
+            }
+            await api("POST", "pair/tv/confirm", {
+              code: code.value.trim(),
+              name: name.value,
+              guest_until: guestUntil,
+            });
             closeSheet();
-            toast("TV added. It will show your day in a few seconds.");
+            toast(
+              guestUntil
+                ? "Guest TV added. Send it something from the Library."
+                : "TV added. It will show your day in a few seconds.",
+            );
             setTimeout(refresh, 5000);
           } catch (e) {
             err.textContent = e.message;
@@ -2839,6 +2889,8 @@ function openTvPairSheet() {
       ),
       h("label", "Code on the TV", code),
       h("label", "Name", name),
+      h("label.check", guest, " Guest TV (temporary, sees nothing of the family)"),
+      guestBox,
       err,
       h(
         "div.row",
@@ -2975,7 +3027,8 @@ async function renderFamily() {
             h(
               "div.meta",
               [
-                people.get(d.person_id)?.display_name || "Shared",
+                d.guest ? `guest until ${guestEnd(d.expires_at)}` : null,
+                d.guest ? null : people.get(d.person_id)?.display_name || "Shared",
                 d.notifications ? "notifications on" : null,
                 d.last_seen_at
                   ? `seen ${dayLabel(localDate(d.last_seen_at), "short").toLowerCase()}`
@@ -6911,6 +6964,7 @@ var LIB_TYPES = {
   video: ["🎬", "Video"],
   html: ["🧩", "HTML page"],
   youtube: ["▶️", "YouTube"],
+  playlist: ["🎞️", "YouTube playlist"],
 };
 var LIB_AUDIENCE = {
   children: "Children",
@@ -6951,7 +7005,7 @@ async function renderLibrary() {
   render(
     h("h1", "Library"),
     h("p.sub", "Learning, practice and plans: open them here, or show them on the TV."),
-    cast.showing ? nowOnTv(cast) : null,
+    nowOnTv(cast),
     h(
       "div.lib-grid",
       lib.cards.map((c) =>
@@ -7004,7 +7058,7 @@ function renderLibraryCard(lib, c, cast) {
       `For ${libAudience(c).toLowerCase()}`,
       c.system === "plans" ? " · originals of menus, diet plans and term calendars" : "",
     ),
-    cast.showing ? nowOnTv(cast) : null,
+    nowOnTv(cast),
     c.items.length
       ? h(
           "ul.list.lib-items",
@@ -7055,25 +7109,84 @@ function renderLibraryCard(lib, c, cast) {
 
 /** "On the TV: …" with the remote and Stop. */
 function nowOnTv(cast) {
-  return h(
-    "div.lib-now",
-    h("span", "📺 On the TV: ", h("b", cast.showing.title)),
-    h("button", { type: "button", onclick: () => openRemote(cast) }, "Remote"),
+  const banner = (label, title, tv, open) =>
     h(
-      "button",
-      {
-        type: "button",
-        onclick: async () => {
-          await api("DELETE", "library/cast").catch((e) => toast(e.message));
-          refresh();
+      "div.lib-now",
+      h("span", `📺 ${label}: `, h("b", title)),
+      h("button", { type: "button", onclick: open }, "Remote"),
+      h(
+        "button",
+        {
+          type: "button",
+          onclick: async () => {
+            await api("DELETE", `library/cast?tv=${encodeURIComponent(tv)}`).catch((e) =>
+              toast(e.message),
+            );
+            refresh();
+          },
         },
-      },
-      "Stop",
+        "Stop",
+      ),
+    );
+  return [
+    cast.showing
+      ? banner(castTvs().length > 1 ? "On the home TVs" : "On the TV", cast.showing.title, "", () =>
+          openRemote(cast),
+        )
+      : null,
+    ...(cast.elsewhere || []).map((o) =>
+      banner(`On ${o.tv_name}`, o.title, o.tv, async () => {
+        const c = await api("GET", `library/cast?tv=${encodeURIComponent(o.tv)}`).catch(() => null);
+        if (c?.showing) openRemote(c);
+        else refresh();
+      }),
+    ),
+  ];
+}
+
+const LIB_TV_KEY = "openbaya.libTv";
+
+/** The paired TVs that can show things: home TVs, then guest TVs with their end time. */
+function castTvs() {
+  return (state.household?.devices || []).filter((d) => d.kind === "tv");
+}
+function tvName(id) {
+  return castTvs().find((d) => d.id === id)?.name || "the TV";
+}
+
+/** Which TV to show on, when there's more than one: every home TV, one TV, or a guest TV. */
+function libTvPicker() {
+  const tvs = castTvs();
+  let chosen = localStorage.getItem(LIB_TV_KEY) ?? "";
+  if (chosen && !tvs.some((d) => d.id === chosen)) chosen = "";
+  const choices = [["", "All home TVs"]].concat(
+    tvs.map((d) => [d.id, d.guest ? `🧳 ${d.name}` : d.name]),
+  );
+  if (tvs.length < 2 && !tvs.some((d) => d.guest)) return { node: null, value: () => "" };
+  const chips = h(
+    "div.chips",
+    choices.map(([id, label]) =>
+      h(
+        "button.chip",
+        {
+          type: "button",
+          "aria-pressed": id === chosen ? "true" : "false",
+          onclick: (ev) => {
+            chosen = id;
+            localStorage.setItem(LIB_TV_KEY, id);
+            for (const b of chips.children) b.setAttribute("aria-pressed", "false");
+            ev.currentTarget.setAttribute("aria-pressed", "true");
+          },
+        },
+        label,
+      ),
     ),
   );
+  return { node: h("div", h("label", "Show on"), chips), value: () => chosen };
 }
 
 function openLibraryItem(lib, it) {
+  const tvPicker = libTvPicker();
   const minutes = localStorage.getItem(LIB_MINUTES_KEY) ?? "30";
   const minuteChips = h(
     "div.chips",
@@ -7107,6 +7220,12 @@ function openLibraryItem(lib, it) {
         .filter(Boolean)
         .join(" · "),
     ),
+    it.playlist
+      ? h(
+          "ol.lib-tracks",
+          it.playlist.map((v) => h("li", v.title)),
+        )
+      : null,
     it.note ? h("p.lib-note", it.note) : null,
     it.days ? h("p.muted", `On Today: ${libDaysLabel(it.days)}`) : null,
     h(
@@ -7117,6 +7236,7 @@ function openLibraryItem(lib, it) {
         "⛶ Open full screen",
       ),
     ),
+    tvPicker.node,
     h("label", "On the TV for"),
     minuteChips,
     h(
@@ -7128,8 +7248,12 @@ function openLibraryItem(lib, it) {
           onclick: async () => {
             try {
               const m = Number(localStorage.getItem(LIB_MINUTES_KEY) ?? "30");
-              const cast = await api("PUT", "library/cast", { item_id: it.id, minutes: m || null });
-              toast("Showing on the TV");
+              const cast = await api("PUT", "library/cast", {
+                item_id: it.id,
+                minutes: m || null,
+                tv: tvPicker.value(),
+              });
+              toast(cast.tv ? `Showing on ${tvName(cast.tv)}` : "Showing on the TV");
               openRemote(cast);
             } catch (e) {
               toast(e.message);
@@ -7170,15 +7294,21 @@ function openLibraryItem(lib, it) {
 function openRemote(cast) {
   const it = cast.showing;
   let now = cast;
+  const path = `library/cast?tv=${encodeURIComponent(cast.tv || "")}`;
   const pageText = h("b.lib-page");
+  const trackText = h("span");
   const playBtn = h("button", { type: "button" });
   const show = () => {
     pageText.textContent = it.pages ? `Page ${now.page} of ${it.pages}` : "";
+    if (it.playlist) {
+      const v = it.playlist[now.track] || it.playlist[0];
+      trackText.textContent = `Video ${(now.track || 0) + 1} of ${it.playlist.length}: ${v.title}`;
+    }
     playBtn.textContent = now.playing ? "⏸ Pause" : "▶ Play";
   };
   const send = async (body) => {
     try {
-      now = await api("PATCH", "library/cast", body);
+      now = await api("PATCH", path, body);
       show();
     } catch (e) {
       toast(e.message);
@@ -7187,8 +7317,24 @@ function openRemote(cast) {
   playBtn.onclick = () => send({ playing: !now.playing });
   show();
   openSheet(
-    h("h2", "📺 On the TV"),
+    h("h2", cast.tv ? `📺 On ${tvName(cast.tv)}` : "📺 On the TV"),
     h("p", h("b", it.title)),
+    it.playlist ? h("p", trackText) : null,
+    it.playlist
+      ? h(
+          "div.row.lib-remote",
+          h(
+            "button",
+            { type: "button", onclick: () => send({ track: (now.track || 0) - 1 }) },
+            "⏮ Back",
+          ),
+          h(
+            "button.primary",
+            { type: "button", onclick: () => send({ track: (now.track || 0) + 1 }) },
+            "Next ⏭",
+          ),
+        )
+      : null,
     it.pages
       ? h(
           "div.row.lib-remote",
@@ -7201,7 +7347,7 @@ function openRemote(cast) {
           ),
         )
       : null,
-    it.type === "video" || it.type === "youtube"
+    it.type === "video" || it.type === "youtube" || it.type === "playlist"
       ? h(
           "div.row.lib-remote",
           playBtn,
@@ -7236,7 +7382,7 @@ function openRemote(cast) {
         {
           type: "button",
           onclick: async () => {
-            await api("DELETE", "library/cast").catch((e) => toast(e.message));
+            await api("DELETE", path).catch((e) => toast(e.message));
             closeSheet();
             refresh();
           },
@@ -7277,19 +7423,26 @@ function viewLibraryItem(it) {
   };
   const onKey = (ev) => ev.key === "Escape" && close();
   let frame = null;
+  let track = 0;
   const onMessage = (ev) => {
     if (!frame || ev.source !== frame.contentWindow) return;
     const d = ev.data;
     if (it.type === "html" && d && d.openbaya === "state" && typeof d.state === "string")
       api("PUT", `library/items/${it.id}/state`, { state: d.state }).catch(() => {});
-    if (it.type === "youtube") {
+    if (it.type === "youtube" || it.type === "playlist") {
       let msg = d;
       try {
         msg = typeof d === "string" ? JSON.parse(d) : d;
       } catch {
         return;
       }
-      if (msg?.event === "infoDelivery" && msg.info?.playerState === 0) close(); // ended
+      if (msg?.event === "infoDelivery" && msg.info?.playerState === 0) {
+        // Ended: the next video of a playlist, or close.
+        if (it.playlist && track + 1 < it.playlist.length) {
+          track += 1;
+          frame.src = youtubeEmbed(it.playlist[track].id, true);
+        } else close();
+      }
     }
   };
   let body;
@@ -7508,6 +7661,10 @@ function openLibraryAdd(lib, cardId) {
       "image/*,application/pdf,video/mp4,video/webm,text/html,.html,.htm,.pdf,.gif,.mp4,.webm",
   });
   const link = h("input", { type: "url", placeholder: "https://www.youtube.com/watch?v=…" });
+  const links = h("textarea", {
+    rows: 5,
+    placeholder: "https://youtu.be/…\nhttps://www.youtube.com/watch?v=…",
+  });
   const title = h("input", { type: "text", placeholder: "Title", maxlength: 120 });
   const note = h("textarea", { rows: 2, placeholder: "A note (optional)", maxlength: 2000 });
   const daily = libDailyFields(null);
@@ -7522,6 +7679,16 @@ function openLibraryAdd(lib, cardId) {
       "Only this video plays: no search and no next video. YouTube sees that it was played.",
     ),
   );
+  const listBox = h(
+    "div",
+    { hidden: true },
+    h("label", "YouTube links, one per line, in the order to play them"),
+    links,
+    h(
+      "small.muted",
+      "2 to 50 videos. On the TV they play one after another, then it goes back to the calendar; Next and Back on the phone skip.",
+    ),
+  );
   fileInput.onchange = () => {
     const f = fileInput.files[0];
     if (f && !title.value) title.value = f.name.replace(/\.[^.]+$/, "").replace(/[_-]+/g, " ");
@@ -7531,6 +7698,7 @@ function openLibraryAdd(lib, cardId) {
     [
       ["file", "A file"],
       ["youtube", "A YouTube link"],
+      ["playlist", "A YouTube playlist"],
     ].map(([m, label]) =>
       h(
         "button.chip",
@@ -7543,6 +7711,7 @@ function openLibraryAdd(lib, cardId) {
             ev.currentTarget.setAttribute("aria-pressed", "true");
             fileBox.hidden = m !== "file";
             linkBox.hidden = m !== "youtube";
+            listBox.hidden = m !== "playlist";
           },
         },
         label,
@@ -7559,7 +7728,12 @@ function openLibraryAdd(lib, cardId) {
     };
     save.disabled = true;
     try {
-      if (mode === "youtube") {
+      if (mode === "playlist") {
+        const list = libLinks(links.value);
+        if (list.length < 2) throw new Error("Paste at least two YouTube links, one per line");
+        save.textContent = "Checking the videos…";
+        await api("POST", "library/items", { ...fields, youtube_list: list });
+      } else if (mode === "youtube") {
         if (!link.value.trim()) throw new Error("Paste a YouTube link first");
         await api("POST", "library/items", { ...fields, youtube: link.value.trim() });
       } else {
@@ -7594,6 +7768,7 @@ function openLibraryAdd(lib, cardId) {
     modeChips,
     fileBox,
     linkBox,
+    listBox,
     h("label", "Title"),
     title,
     note,
@@ -7602,17 +7777,35 @@ function openLibraryAdd(lib, cardId) {
   );
 }
 
+/** The links pasted in a playlist box: one per line (or separated by spaces). */
+function libLinks(text) {
+  return text
+    .split(/\s+/)
+    .map((l) => l.trim())
+    .filter(Boolean);
+}
+
 function openLibraryEdit(lib, it) {
   const cards = libCardSelect(lib, it.card_id);
   const title = h("input", { type: "text", value: it.title, maxlength: 120 });
   const note = h("textarea", { rows: 3, maxlength: 2000 }, it.note ?? "");
   const daily = libDailyFields(it);
+  const links =
+    it.type === "playlist"
+      ? h(
+          "textarea",
+          { rows: Math.min(10, it.playlist.length + 1) },
+          it.playlist.map((v) => `https://youtu.be/${v.id}`).join("\n"),
+        )
+      : null;
   openSheet(
     h("h2", "Change"),
     h("label", "Title"),
     title,
     h("label", "Card"),
     cards,
+    links ? h("label", "Videos, in the order they play (move lines to reorder)") : null,
+    links,
     note,
     daily.node,
     h(
@@ -7628,6 +7821,7 @@ function openLibraryEdit(lib, it) {
                 card_id: cards.value,
                 note: note.value.trim() || null,
                 ...daily.value(),
+                ...(links ? { youtube_list: libLinks(links.value) } : {}),
               });
               closeSheet();
               toast("Saved");

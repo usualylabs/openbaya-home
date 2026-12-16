@@ -100,12 +100,13 @@ or any emoji you type, and who it's for: children, adults, everyone or one perso
 this card**.
 
 - **Adding**: the + button → **Add to the Library**: a picture or GIF, a PDF, a video, an HTML
-  page or a **YouTube link** (checked and titled for you). YouTube videos play in YouTube's own
+  page, a **YouTube link** (checked and titled for you) or a **YouTube playlist** (2 to 50
+  links, one per line, played in that order; **Change** reorders them). YouTube videos play in YouTube's own
   player in privacy mode, with no YouTube app needed on the TV and nothing else suggested around
   them: no autoplay rabbit hole and no recommended videos beside the one you chose. Files up to
   10 MB each and 150 MB in all, stored on your hub. Tick **On Today** to make it daily practice.
 - **Opening**: tap an item → **Open full screen**, **Download the original**, or pick a time and
-  **Show on TV**; pictures, GIFs, PDFs, videos and pages fill the TV screen. The phone becomes the remote: pages, play/pause, Space, **Stop showing**.
+  **Show on TV**; pictures, GIFs, PDFs, videos and pages fill the TV screen. With more than one TV, pick where: **All home TVs**, one TV, or a guest TV. The phone becomes the remote: pages, play/pause, Space, **Next**/**Back** in a playlist, **Stop showing**.
 - **Practice today** on Today lists the day's items; tick one and the 🔥 streak counts.
 - **Plans**: when capturing a PDF or photo, **Keep the original in Library → Plans** keeps it.
 - Children's phones show only the children's and everyone's cards, and can't add or change them.
@@ -134,7 +135,12 @@ The palette at the top picks this phone's theme: Forest, Ocean, Sunset, Midnight
 
 Today, Tomorrow, Week, Coming up and the Library, with each person's colour. Left/right or 1–5
 switch views (in the Library: arrows and OK to open, Back to close), **0** or the Refresh button reloads, Back returns to Today. It refreshes itself every
-5 minutes and picks up theme and clock changes made on a phone.
+5 minutes and picks up theme and clock changes made on a phone. In a playlist, right and left skip videos.
+
+**Guest TVs** (a holiday rental, a friend's house): Family → **+ Add a TV**, tick **Guest TV** and
+pick when it ends (up to a month). It sees nothing of the family, no calendar, names, lists or
+Library: it waits with "Ready to show" and shows only what a phone sends it. At the end time its key
+stops working and it disappears from Devices; remove it sooner there.
 
 ## Asking Alexa
 

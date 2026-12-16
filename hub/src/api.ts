@@ -124,6 +124,14 @@ type Handler = (request: Request, ctx: Ctx, params: string[], url: URL) => Promi
 
 const ID = "([A-Za-z0-9-]{1,64})";
 /** Every signed-in route. Exported so a test can check each one refuses requests without a key. */
+/** All a guest TV may do: learn the time zone, and show, move on or stop what it was sent. */
+const GUEST_ROUTES = new Set([
+  "GET ^household$",
+  "GET ^library\\/cast$",
+  "PATCH ^library\\/cast$",
+  "DELETE ^library\\/cast$",
+]);
+
 export const routes: [string, RegExp, Handler][] = [
   ["GET", /^household$/, (_r, c) => getHousehold(c)],
   ["POST", /^people$/, (r, c) => addPerson(r, c)],
@@ -261,10 +269,10 @@ export const routes: [string, RegExp, Handler][] = [
   ["PUT", new RegExp(`^library/items/${ID}/state$`), (r, c, p) => putState(p[0]!, r, c)],
   ["POST", new RegExp(`^library/items/${ID}/done$`), (r, c, p) => setDone(p[0]!, r, c)],
   ["GET", /^library\/daily$/, (_r, c) => listDaily(c)],
-  ["GET", /^library\/cast$/, (_r, c) => getCast(c)],
+  ["GET", /^library\/cast$/, (_r, c, _p, u) => getCast(c, u)],
   ["PUT", /^library\/cast$/, (r, c) => startCast(r, c)],
-  ["PATCH", /^library\/cast$/, (r, c) => updateCast(r, c)],
-  ["DELETE", /^library\/cast$/, (_r, c) => stopCast(c)],
+  ["PATCH", /^library\/cast$/, (r, c, _p, u) => updateCast(r, c, u)],
+  ["DELETE", /^library\/cast$/, (_r, c, _p, u) => stopCast(c, u)],
 ];
 
 export async function handleApi(request: Request, env: Env): Promise<Response> {
@@ -293,6 +301,9 @@ export async function handleApi(request: Request, env: Env): Promise<Response> {
       if (method !== request.method) continue;
       const ctx = await authenticate(request, env);
       if (!ctx) return error(401, "unauthorized", "Pair this device first");
+      // A guest TV's key opens only what it needs to show what a phone sends it.
+      if (ctx.guest && !GUEST_ROUTES.has(`${method} ${pattern.source}`))
+        return error(403, "guest_tv", "A guest TV can only show what a phone sends to it");
       return await handler(request, ctx, match.slice(1), url);
     }
     return pathMatched ? error(405, "method_not_allowed") : error(404, "not_found");

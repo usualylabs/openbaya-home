@@ -509,9 +509,34 @@ li.is-next .status {
 }
 /* HTML pages are laid out on a laptop-sized screen, then enlarged evenly to fill the TV, so a
    page made at a fixed size isn't left small in the middle (see fitPage in tv.js). */
+.cast-body iframe:not(.fit) {
+  background: #000;
+}
 .cast-body iframe.fit {
   position: absolute;
   top: 0;
   left: 0;
   transform-origin: 0 0;
+}
+
+/* A guest TV: no family views, just waiting for what a phone sends. */
+body.guest nav,
+body.guest #date {
+  display: none;
+}
+.guest-wait {
+  text-align: center;
+  margin: 12vh auto 0;
+  max-width: 60vw;
+}
+.guest-wait .guest-mark {
+  font-size: 8vh;
+}
+.guest-wait h1 {
+  font-size: 5vh;
+  margin: 2vh 0;
+}
+.guest-wait p {
+  font-size: 2.6vh;
+  line-height: 1.4;
 }

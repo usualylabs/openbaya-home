@@ -14,7 +14,9 @@ author never sees, receives or stores your data, and has no way to.
 - **Library files** (pictures, PDFs, videos, HTML pages) are stored on your own hub, behind
   links only your devices know; HTML pages run sealed off and can't reach the internet.
 - **Device tokens** are stored only as hashes. Devices join with one-time codes and can be
-  removed at any time; the primary phone can factory-reset everything.
+  removed at any time; the primary phone can factory-reset everything. A **guest TV** gets a key
+  that shows only what a phone sends it (no names, calendar or lists) and stops working at the
+  end time you pick.
 
 ## What stays on the phone
 

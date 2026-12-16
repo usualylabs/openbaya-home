@@ -4,6 +4,9 @@ Every change to OpenBaya, newest first. Each line is one merged change; the numb
 
 ## 2026-12-16 (latest)
 
+- Library: YouTube playlists. Add → A YouTube playlist: paste 2 to 50 links, one per line, in the order to play; each is checked and titled. On the TV they play one after another, then it goes back to the calendar; Next and Back on the phone remote (or right and left on the TV remote) skip. Change reorders them
+- Guest TVs: when adding a TV, tick Guest TV and pick an end date and time (up to a month). It sees nothing of the family (no calendar, names, lists or Library) and only shows what a phone sends it; at the end time its key stops working and it's removed. Show on TV asks which TV when there's more than one: All home TVs, one TV, or a guest TV
+- TV: the number keys work from the first press (the page takes the remote's focus when it opens and when it comes back)
 - Do not disturb for the Echos by day: Every day (as before), Weekdays and weekend, or Each day, each with its own times or off. A night's time runs on into the next morning (Fri night 22:30 until 08:00 covers Saturday morning)
 - TV: pictures, GIFs, PDF pages and videos fill the screen (small ones enlarged, shape kept); HTML pages are laid out laptop-sized and enlarged to fill the TV, so pages made at a fixed size are no longer small in the middle
 - Privacy page: a Library section (files stay on your hub, HTML pages sealed off, what YouTube sees)

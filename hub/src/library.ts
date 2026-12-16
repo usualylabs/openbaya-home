@@ -20,7 +20,8 @@ const MAX_STATE = 256 * 1024;
 
 const AUDIENCES = ["children", "adults", "everyone", "person"] as const;
 type Audience = (typeof AUDIENCES)[number];
-const TYPES = ["image", "pdf", "video", "html", "youtube"] as const;
+const TYPES = ["image", "pdf", "video", "html", "youtube", "playlist"] as const;
+const MAX_PLAYLIST = 50;
 type ItemType = (typeof TYPES)[number];
 const MIMES: Record<string, ItemType> = {
   "image/png": "image",
@@ -64,6 +65,7 @@ interface ItemRow {
   size: number;
   pages: number;
   youtube_id: string | null;
+  playlist: string | null;
   note: string | null;
   days: string | null;
   for_ids: string;
@@ -127,12 +129,13 @@ function itemView(i: ItemRow) {
     size: i.size,
     pages: i.pages,
     youtube_id: i.youtube_id,
+    playlist: i.playlist ? (JSON.parse(i.playlist) as { id: string; title: string }[]) : null,
     note: i.note,
     days: i.days ? (JSON.parse(i.days) as string[]) : null,
     for_ids: JSON.parse(i.for_ids) as string[],
     thumb:
       i.thumb ?? (i.youtube_id ? `https://i.ytimg.com/vi/${i.youtube_id}/hqdefault.jpg` : null),
-    url: i.type === "youtube" ? null : fileUrl(i),
+    url: i.type === "youtube" || i.type === "playlist" ? null : fileUrl(i),
     page_urls: Array.from({ length: i.pages }, (_, n) => fileUrl(i, n + 1)),
     created_at: i.created_at,
     updated_at: i.updated_at,
@@ -163,7 +166,7 @@ export async function listLibrary(ctx: Ctx): Promise<Response> {
   const items = (
     await db
       .prepare(
-        `SELECT id, card_id, title, type, mime, size, pages, youtube_id, note, days, for_ids, view_key,
+        `SELECT id, card_id, title, type, mime, size, pages, youtube_id, playlist, note, days, for_ids, view_key,
                 thumb, position, created_at, updated_at
            FROM library_item WHERE household_id = ? ORDER BY position, created_at`,
       )
@@ -325,6 +328,31 @@ async function checkYoutube(id: string): Promise<string | null> {
   }
 }
 
+/**
+ * A playlist: 2 to 50 YouTube links (or ids), in the order to play them. Each is checked with
+ * YouTube; one that can't be shown outside YouTube is refused, naming which one it is.
+ */
+async function playlistField(v: unknown): Promise<{ id: string; title: string }[]> {
+  if (!Array.isArray(v) || v.length < 2 || v.length > MAX_PLAYLIST)
+    bad("bad_playlist", `A playlist has 2 to ${MAX_PLAYLIST} YouTube links`);
+  const ids = v.map((x, n) => {
+    const id = youtubeId(String(x ?? "").trim());
+    if (!id) bad("bad_youtube", `Link ${n + 1} isn't a YouTube video link`);
+    return id;
+  });
+  return Promise.all(
+    ids.map(async (id, n) => {
+      try {
+        return { id, title: (await checkYoutube(id)) ?? `Video ${n + 1}` };
+      } catch (e) {
+        if (e instanceof HttpError)
+          throw new HttpError(e.status, e.code, `Video ${n + 1}: ${e.message}`);
+        throw e;
+      }
+    }),
+  );
+}
+
 function daysField(v: unknown): string | null {
   if (v === null || v === undefined) return null;
   if (!Array.isArray(v)) bad("bad_days");
@@ -368,7 +396,7 @@ const randomKey = () =>
 
 async function loadItem(ctx: Ctx, id: string): Promise<ItemRow> {
   const i = await ctx.env.DB.prepare(
-    `SELECT id, card_id, title, type, mime, size, pages, youtube_id, note, days, for_ids, view_key,
+    `SELECT id, card_id, title, type, mime, size, pages, youtube_id, playlist, note, days, for_ids, view_key,
             thumb, position, created_at, updated_at
        FROM library_item WHERE id = ? AND household_id = ?`,
   )
@@ -390,7 +418,14 @@ export async function createItem(request: Request, ctx: Ctx): Promise<Response> 
   let mime: string | null = null;
   let ytId: string | null = null;
   let title = optText(body.title, 120);
-  if (body.youtube !== undefined) {
+  let playlist: string | null = null;
+  if (body.youtube_list !== undefined) {
+    const list = await playlistField(body.youtube_list);
+    playlist = JSON.stringify(list);
+    ytId = list[0]!.id;
+    title = title ?? "Playlist";
+    type = "playlist";
+  } else if (body.youtube !== undefined) {
     ytId = youtubeId(String(body.youtube));
     if (!ytId) bad("bad_youtube", "That isn't a YouTube video link");
     const found = await checkYoutube(ytId);
@@ -405,9 +440,9 @@ export async function createItem(request: Request, ctx: Ctx): Promise<Response> 
   const id = newId();
   const now = nowIso();
   await ctx.env.DB.prepare(
-    `INSERT INTO library_item (id, household_id, card_id, title, type, mime, youtube_id, note, days, for_ids,
-                               view_key, thumb, position, created_at, updated_at)
-     VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+    `INSERT INTO library_item (id, household_id, card_id, title, type, mime, youtube_id, playlist, note, days,
+                               for_ids, view_key, thumb, position, created_at, updated_at)
+     VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
   )
     .bind(
       id,
@@ -417,6 +452,7 @@ export async function createItem(request: Request, ctx: Ctx): Promise<Response> 
       type,
       mime,
       ytId,
+      playlist,
       optText(body.note, 2000),
       daysField(body.days),
       await forIdsField(ctx, body.for_ids),
@@ -437,8 +473,17 @@ export async function updateItem(id: string, request: Request, ctx: Ctx): Promis
   const body = await readJson(request, 256 * 1024);
   const card =
     body.card_id === undefined ? base.card_id : (await loadCard(ctx, String(body.card_id))).id;
+  let playlist = base.playlist;
+  let ytId = base.youtube_id;
+  if (body.youtube_list !== undefined) {
+    if (base.type !== "playlist") bad("not_a_playlist");
+    const list = await playlistField(body.youtube_list);
+    playlist = JSON.stringify(list);
+    ytId = list[0]!.id;
+  }
   await ctx.env.DB.prepare(
-    `UPDATE library_item SET card_id = ?, title = ?, note = ?, days = ?, for_ids = ?, thumb = ?, updated_at = ?
+    `UPDATE library_item SET card_id = ?, title = ?, note = ?, days = ?, for_ids = ?, thumb = ?,
+            playlist = ?, youtube_id = ?, updated_at = ?
       WHERE id = ?`,
   )
     .bind(
@@ -448,6 +493,8 @@ export async function updateItem(id: string, request: Request, ctx: Ctx): Promis
       body.days === undefined ? base.days : daysField(body.days),
       body.for_ids === undefined ? base.for_ids : await forIdsField(ctx, body.for_ids),
       body.thumb === undefined ? base.thumb : thumbField(body.thumb),
+      playlist,
+      ytId,
       nowIso(),
       id,
     )
@@ -583,7 +630,8 @@ export async function serveFile(
       view_key: string;
       state: string | null;
     }>();
-  if (!item || !sameKey(item.view_key, key) || item.type === "youtube") return notFound();
+  if (!item || !sameKey(item.view_key, key) || item.type === "youtube" || item.type === "playlist")
+    return notFound();
   const { results } = await env.DB.prepare(
     "SELECT data FROM library_chunk WHERE item_id = ? AND part = ? ORDER BY seq",
   )
@@ -754,10 +802,14 @@ export async function setDone(id: string, request: Request, ctx: Ctx): Promise<R
 }
 
 // ---------- Show on TV ----------
+// Each TV shows the household's cast (target '') unless a phone sent something to that TV on
+// its own (target = its device id). A guest TV only ever has its own.
 
 interface CastRow {
+  target: string;
   item_id: string | null;
   page: number;
+  track: number;
   playing: number;
   command: string | null;
   seq: number;
@@ -765,34 +817,77 @@ interface CastRow {
   updated_at: string;
 }
 
-async function castView(ctx: Ctx): Promise<Response> {
-  const c = await ctx.env.DB.prepare("SELECT * FROM library_cast WHERE household_id = ?")
-    .bind(ctx.householdId)
+const live = (c: CastRow | null): c is CastRow =>
+  Boolean(c?.item_id && (!c.until || c.until >= nowIso()));
+
+async function castRow(ctx: Ctx, target: string): Promise<CastRow | null> {
+  return ctx.env.DB.prepare("SELECT * FROM library_cast WHERE household_id = ? AND target = ?")
+    .bind(ctx.householdId, target)
     .first<CastRow>();
-  if (!c?.item_id || (c.until && c.until < nowIso())) return json({ showing: null });
+}
+
+/** Which TV a request is about: a TV itself, or the tv a phone names ('' = every home TV). */
+async function castTarget(ctx: Ctx, asked: unknown): Promise<string> {
+  if (ctx.guest) return ctx.deviceId;
+  if (ctx.kind === "tv" && (asked === undefined || asked === null)) {
+    return live(await castRow(ctx, ctx.deviceId)) ? ctx.deviceId : "";
+  }
+  if (asked === undefined || asked === null || asked === "") return "";
+  const tv = await ctx.env.DB.prepare(
+    "SELECT id FROM device WHERE id = ? AND household_id = ? AND kind = 'tv'",
+  )
+    .bind(String(asked), ctx.householdId)
+    .first<{ id: string }>();
+  if (!tv) bad("bad_tv", "That TV isn't paired any more");
+  return tv.id;
+}
+
+async function castView(ctx: Ctx, target: string): Promise<Response> {
+  const c = await castRow(ctx, target);
+  const elsewhere = ctx.guest || ctx.kind === "tv" ? undefined : await otherCasts(ctx, target);
+  if (!live(c)) return json({ showing: null, tv: target, elsewhere });
   const item = await ctx.env.DB.prepare(
-    `SELECT id, card_id, title, type, mime, size, pages, youtube_id, note, days, for_ids, view_key,
+    `SELECT id, card_id, title, type, mime, size, pages, youtube_id, playlist, note, days, for_ids, view_key,
             thumb, position, created_at, updated_at FROM library_item WHERE id = ?`,
   )
     .bind(c.item_id)
     .first<ItemRow>();
-  if (!item) return json({ showing: null });
+  if (!item) return json({ showing: null, tv: target, elsewhere });
   return json({
     showing: itemView(item),
+    tv: target,
     page: c.page,
+    track: c.track,
     playing: c.playing === 1,
     command: c.command,
     seq: c.seq,
     until: c.until,
+    elsewhere,
   });
 }
 
-/** GET /api/v0/library/cast: what the TV should show now (the TV asks every few seconds). */
-export const getCast = (ctx: Ctx) => castView(ctx);
+/** For a phone: what single TVs are showing, so it can find their remotes. */
+async function otherCasts(ctx: Ctx, except: string) {
+  const { results } = await ctx.env.DB.prepare(
+    `SELECT c.target, d.name AS tv_name, i.title FROM library_cast c
+       JOIN device d ON d.id = c.target JOIN library_item i ON i.id = c.item_id
+      WHERE c.household_id = ? AND c.target != '' AND c.target != ?
+        AND (c.until IS NULL OR c.until >= ?) AND (d.expires_at IS NULL OR d.expires_at > ?)`,
+  )
+    .bind(ctx.householdId, except, nowIso(), nowIso())
+    .all<{ target: string; tv_name: string; title: string }>();
+  return results.map((r) => ({ tv: r.target, tv_name: r.tv_name, title: r.title }));
+}
 
-/** PUT /api/v0/library/cast {item_id, minutes?}: show this on the TV, for up to so many minutes. */
+/** GET /api/v0/library/cast[?tv=]: what the TV should show now (the TV asks every few seconds). */
+export async function getCast(ctx: Ctx, url: URL): Promise<Response> {
+  return castView(ctx, await castTarget(ctx, url.searchParams.get("tv")));
+}
+
+/** PUT /api/v0/library/cast {item_id, minutes?, tv?}: show this on the TV, for up to so many minutes. */
 export async function startCast(request: Request, ctx: Ctx): Promise<Response> {
   const body = await readJson(request);
+  const target = await castTarget(ctx, body.tv ?? "");
   const item = await loadItem(ctx, text(body.item_id, 64, "bad_item"));
   const card = await loadCard(ctx, item.card_id);
   if (!sees(card, await who(ctx))) throw new HttpError(404, "not_found");
@@ -801,29 +896,45 @@ export async function startCast(request: Request, ctx: Ctx): Promise<Response> {
     bad("bad_minutes");
   const until = minutes === null ? null : new Date(Date.now() + minutes * 60_000).toISOString();
   await ctx.env.DB.prepare(
-    `INSERT INTO library_cast (household_id, item_id, page, playing, command, seq, until, updated_at)
-     VALUES (?, ?, 1, 1, NULL, 1, ?, ?)
-     ON CONFLICT (household_id) DO UPDATE SET item_id = excluded.item_id, page = 1, playing = 1,
-       command = NULL, seq = library_cast.seq + 1, until = excluded.until, updated_at = excluded.updated_at`,
+    `INSERT INTO library_cast (household_id, target, item_id, page, track, playing, command, seq, until, updated_at)
+     VALUES (?, ?, ?, 1, 0, 1, NULL, 1, ?, ?)
+     ON CONFLICT (household_id, target) DO UPDATE SET item_id = excluded.item_id, page = 1, track = 0,
+       playing = 1, command = NULL, seq = library_cast.seq + 1, until = excluded.until,
+       updated_at = excluded.updated_at`,
   )
-    .bind(ctx.householdId, item.id, until, nowIso())
+    .bind(ctx.householdId, target, item.id, until, nowIso())
     .run();
-  return castView(ctx);
+  if (target === "") {
+    // Every home TV: take back anything a single home TV was sent, so they all show this.
+    await ctx.env.DB.prepare(
+      `UPDATE library_cast SET item_id = NULL, seq = seq + 1, updated_at = ?
+        WHERE household_id = ? AND target IN (SELECT id FROM device WHERE household_id = ? AND guest = 0)`,
+    )
+      .bind(nowIso(), ctx.householdId, ctx.householdId)
+      .run();
+  }
+  return castView(ctx, target);
 }
 
-/** PATCH /api/v0/library/cast {page?, playing?, command?}: the phone as the TV's remote. */
-export async function updateCast(request: Request, ctx: Ctx): Promise<Response> {
+/** PATCH /api/v0/library/cast[?tv=] {page?, track?, playing?, command?}: the phone as the TV's remote. */
+export async function updateCast(request: Request, ctx: Ctx, url: URL): Promise<Response> {
   const body = await readJson(request);
-  const c = await ctx.env.DB.prepare("SELECT * FROM library_cast WHERE household_id = ?")
-    .bind(ctx.householdId)
-    .first<CastRow>();
-  if (!c?.item_id) throw new HttpError(409, "not_showing", "Nothing is on the TV");
-  const item = await loadItem(ctx, c.item_id);
+  const target = await castTarget(ctx, url.searchParams.get("tv") ?? body.tv);
+  const c = await castRow(ctx, target);
+  if (!live(c)) throw new HttpError(409, "not_showing", "Nothing is on the TV");
+  const item = await loadItem(ctx, c.item_id!);
   let page = c.page;
   if (body.page !== undefined) {
     page = Math.round(Number(body.page));
     if (!Number.isFinite(page)) bad("bad_page");
     page = Math.min(Math.max(1, page), Math.max(1, item.pages));
+  }
+  let track = c.track;
+  if (body.track !== undefined) {
+    const tracks = item.playlist ? (JSON.parse(item.playlist) as unknown[]).length : 1;
+    track = Math.round(Number(body.track));
+    if (!Number.isFinite(track)) bad("bad_track");
+    track = Math.min(Math.max(0, track), tracks - 1);
   }
   const command =
     body.command === undefined
@@ -832,25 +943,34 @@ export async function updateCast(request: Request, ctx: Ctx): Promise<Response> 
         ? String(body.command)
         : bad("bad_command");
   await ctx.env.DB.prepare(
-    "UPDATE library_cast SET page = ?, playing = ?, command = ?, seq = seq + 1, updated_at = ? WHERE household_id = ?",
+    "UPDATE library_cast SET page = ?, track = ?, playing = ?, command = ?, seq = seq + 1, updated_at = ? WHERE household_id = ? AND target = ?",
   )
     .bind(
       page,
-      body.playing === undefined ? c.playing : body.playing ? 1 : 0,
+      track,
+      body.track !== undefined && track !== c.track
+        ? 1
+        : body.playing === undefined
+          ? c.playing
+          : body.playing
+            ? 1
+            : 0,
       command,
       nowIso(),
       ctx.householdId,
+      target,
     )
     .run();
-  return castView(ctx);
+  return castView(ctx, target);
 }
 
-/** DELETE /api/v0/library/cast: the TV goes back to the calendar. */
-export async function stopCast(ctx: Ctx): Promise<Response> {
+/** DELETE /api/v0/library/cast[?tv=]: the TV goes back to the calendar (a guest TV to waiting). */
+export async function stopCast(ctx: Ctx, url: URL): Promise<Response> {
+  const target = await castTarget(ctx, url.searchParams.get("tv"));
   await ctx.env.DB.prepare(
-    "UPDATE library_cast SET item_id = NULL, seq = seq + 1, updated_at = ? WHERE household_id = ?",
+    "UPDATE library_cast SET item_id = NULL, seq = seq + 1, updated_at = ? WHERE household_id = ? AND target = ?",
   )
-    .bind(nowIso(), ctx.householdId)
+    .bind(nowIso(), ctx.householdId, target)
     .run();
   return new Response(null, { status: 204 });
 }

@@ -82,7 +82,8 @@ Screen and turn notifications on as above.
 ## 4. The TV (5 minutes)
 
 - **Any smart TV with a browser:** open `<your hub>/tv`. It shows a code: type it into Family →
-  **+ Add a TV** on a phone. Bookmark the page.
+  **+ Add a TV** on a phone. Bookmark the page. For a TV that isn't yours (a holiday rental),
+  tick **Guest TV** there and pick when it ends: it shows only what you send it.
 - **LG webOS, opening straight to OpenBaya:** see [tv/webos/README.md](../tv/webos/README.md)
   (put your hub's address in `tv/webos/index.html` first).
 - The remote: left/right or 1–4 change view (Today, Tomorrow, Week, Coming up); 0 refreshes.

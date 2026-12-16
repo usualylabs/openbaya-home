@@ -86,7 +86,8 @@ export async function handleAlexa(request: Request, env: Env, token: string): Pr
     new Request("https://hub/", { headers: { authorization: `Bearer ${token}` } }),
     env,
   );
-  if (!ctx) return say("This skill isn't linked to a family board. Add Alexa again from the app.");
+  if (!ctx || ctx.guest)
+    return say("This skill isn't linked to a family board. Add Alexa again from the app.");
   await rememberUser(env, ctx.householdId, body);
   try {
     return await respond(body, ctx);

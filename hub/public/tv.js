@@ -30,6 +30,10 @@
   }
   var view = new Date().getHours() >= 17 ? "tomorrow" : "today";
   var lastLoaded = 0;
+  // A guest TV (say, in a holiday rental) shows nothing of the family: it waits for what a
+  // phone sends it, until its key runs out.
+  var guest = false;
+  var guestUntil = null;
 
   var $ = function (id) {
     return document.getElementById(id);
@@ -387,8 +391,9 @@
   }
 
   function load() {
-    var work =
-      view === "today"
+    var work = guest
+      ? Promise.resolve(guestView())
+      : view === "today"
         ? briefView("morning")
         : view === "tomorrow"
           ? briefView("evening")
@@ -439,6 +444,29 @@
     load();
   }
 
+  function guestView() {
+    var until = guestUntil ? new Date(guestUntil) : null;
+    return (
+      '<section class="guest-wait"><div class="guest-mark" aria-hidden="true">📺</div>' +
+      "<h1>Ready to show</h1><p>Send something from the Library on your phone: tap it, pick this TV, then Show on TV.</p>" +
+      (until
+        ? '<p class="muted">This TV is a guest until ' +
+          esc(
+            until.toLocaleString("en-GB", {
+              weekday: "short",
+              day: "numeric",
+              month: "short",
+              hour: "2-digit",
+              minute: "2-digit",
+              timeZone: tz,
+            }),
+          ) +
+          ". Then it forgets this family.</p>"
+        : "") +
+      "</section>"
+    );
+  }
+
   function start() {
     if (pairTimer) clearTimeout(pairTimer);
     api("GET", "household").then(function (r) {
@@ -447,11 +475,35 @@
       if (r.ok && r.data) keepPeople(r.data.people);
       if (r.ok && r.data && r.data.tv_theme)
         document.documentElement.setAttribute("data-theme", r.data.tv_theme);
+      guest = Boolean(r.ok && r.data && r.data.guest);
+      guestUntil = guest ? r.data.expires_at : null;
+      document.body.classList.toggle("guest", guest);
       tick();
       go(view);
+      takeFocus();
       pollCast();
     });
   }
+
+  // The LG TV only sends number keys to the page once it has the keyboard focus; until then
+  // the first presses went to the TV itself and only the arrows "woke" the page. Take the
+  // focus at start, when the app comes back to the front, and after the pointer is used.
+  function takeFocus() {
+    try {
+      window.focus();
+    } catch (e) {
+      /* not allowed here: the arrows still work */
+    }
+    if (!document.activeElement || document.activeElement === document.body) {
+      var b = document.querySelector('[data-view="' + view + '"]');
+      if (b) b.focus();
+    }
+  }
+  document.addEventListener("visibilitychange", function () {
+    if (!document.hidden) takeFocus();
+  });
+  document.addEventListener("webOSRelaunch", takeFocus);
+  window.addEventListener("load", takeFocus);
 
   // ---- Library (M10): cards to browse on the TV, and what a phone shows on it ----
   var libData = null;
@@ -461,6 +513,11 @@
   var overlayFromPhone = false;
   var overlayFrame = null;
   var castSeq = -1;
+  var castTv = ""; // which cast this TV is following: '' (every home TV) or its own id
+  var overlayTrack = 0;
+  function castPath() {
+    return "library/cast?tv=" + encodeURIComponent(castTv);
+  }
 
   function libraryView() {
     return api("GET", "library").then(function (r) {
@@ -519,7 +576,9 @@
     });
   }
   function typeIcon(t) {
-    return { image: "🖼️", pdf: "📄", video: "🎬", html: "🧩", youtube: "▶️" }[t] || "📁";
+    return (
+      { image: "🖼️", pdf: "📄", video: "🎬", html: "🧩", youtube: "▶️", playlist: "🎞️" }[t] || "📁"
+    );
   }
 
   // An HTML page is laid out PAGE_WIDTH wide (a laptop screen), then scaled to fill the TV.
@@ -549,16 +608,17 @@
 
   function closeOverlay(tellHub) {
     if (overlay && overlay.parentNode) overlay.parentNode.removeChild(overlay);
-    if (tellHub && overlayFromPhone) api("DELETE", "library/cast");
+    if (tellHub && overlayFromPhone) api("DELETE", castPath());
     overlay = null;
     overlayItem = null;
     overlayFrame = null;
     overlayFromPhone = false;
   }
 
-  function openOverlay(it, page, playing, fromPhone) {
+  function openOverlay(it, page, playing, fromPhone, track) {
     closeOverlay(false);
     overlayItem = it;
+    overlayTrack = track || 0;
     overlayFromPhone = fromPhone;
     overlay = document.createElement("div");
     overlay.className = "cast";
@@ -585,21 +645,62 @@
       overlayFrame = body.querySelector("iframe");
       fitPage();
     } else if (it.type === "youtube") {
-      body.innerHTML =
-        '<iframe allow="autoplay; encrypted-media; fullscreen" allowfullscreen referrerpolicy="strict-origin-when-cross-origin" src="' +
-        esc(youtubeSrc(it.youtube_id)) +
-        '" title="' +
-        esc(it.title) +
-        '"></iframe>';
-      overlayFrame = body.querySelector("iframe");
-      overlayFrame.addEventListener("load", function () {
-        if (overlayFrame)
-          overlayFrame.contentWindow.postMessage(
-            JSON.stringify({ event: "listening", id: 1 }),
-            "*",
-          );
-      });
+      showYoutube(it.youtube_id, it.title);
+    } else if (it.type === "playlist") {
+      showTrack(overlayTrack);
     }
+  }
+
+  function showYoutube(id, title) {
+    var body = $("cast-body");
+    body.innerHTML =
+      '<iframe allow="autoplay; encrypted-media; fullscreen" allowfullscreen referrerpolicy="strict-origin-when-cross-origin" src="' +
+      esc(youtubeSrc(id)) +
+      '" title="' +
+      esc(title) +
+      '"></iframe>';
+    overlayFrame = body.querySelector("iframe");
+    var frame = overlayFrame;
+    frame.addEventListener("load", function () {
+      if (frame === overlayFrame)
+        frame.contentWindow.postMessage(JSON.stringify({ event: "listening", id: 1 }), "*");
+    });
+  }
+
+  /** One video of a playlist, with "Video 2 of 5" in the bar. */
+  function showTrack(n) {
+    var list = (overlayItem && overlayItem.playlist) || [];
+    if (!list.length) return;
+    overlayTrack = Math.max(0, Math.min(n, list.length - 1));
+    var v = list[overlayTrack];
+    $("cast-page").textContent =
+      "Video " + (overlayTrack + 1) + " of " + list.length + (v.title ? " · " + v.title : "");
+    showYoutube(v.id, v.title);
+  }
+
+  /** Right and left on the TV remote: next or previous video (and tell the phone's remote). */
+  function skipTrack(by) {
+    var list = overlayItem.playlist || [];
+    var n = Math.max(0, Math.min(overlayTrack + by, list.length - 1));
+    if (n === overlayTrack) return;
+    showTrack(n);
+    if (overlayFromPhone)
+      api("PATCH", castPath(), { track: n }).then(function (r) {
+        if (r.ok && r.data) castSeq = r.data.seq;
+      });
+  }
+
+  /** A video ended: the next one in the playlist, or back to the calendar after the last. */
+  function trackEnded() {
+    var list = (overlayItem && overlayItem.playlist) || [];
+    if (overlayItem && overlayItem.type === "playlist" && overlayTrack + 1 < list.length) {
+      var next = overlayTrack + 1;
+      showTrack(next);
+      if (overlayFromPhone)
+        api("PATCH", castPath(), { track: next }).then(function (r) {
+          if (r.ok && r.data) castSeq = r.data.seq; // already playing it: no reload
+        });
+    } else closeOverlay(true);
   }
 
   function showPage(n) {
@@ -632,7 +733,8 @@
       if (c.playing && v.paused) v.play();
       else if (!c.playing && !v.paused) v.pause();
     }
-    if (it.type === "youtube") {
+    if (it.type === "playlist" && c.track !== overlayTrack) return showTrack(c.track);
+    if (it.type === "youtube" || it.type === "playlist") {
       if (c.command === "restart") youtubeCommand("seekTo", [0, true]);
       youtubeCommand(c.playing ? "playVideo" : "pauseVideo");
     }
@@ -645,6 +747,7 @@
     api("GET", "library/cast").then(function (r) {
       if (!r.ok || !r.data) return;
       var c = r.data;
+      castTv = c.tv || "";
       if (!c.showing) {
         if (overlay && overlayFromPhone) closeOverlay(false);
         castSeq = -1;
@@ -653,7 +756,7 @@
       if (c.seq === castSeq) return;
       var same = overlay && overlayFromPhone && overlayItem && overlayItem.id === c.showing.id;
       castSeq = c.seq;
-      if (!same) openOverlay(c.showing, c.page, c.playing, true);
+      if (!same) openOverlay(c.showing, c.page, c.playing, true, c.track);
       else applyCast(c);
     });
   }
@@ -671,7 +774,7 @@
     } catch (e) {
       return;
     }
-    if (d && d.event === "infoDelivery" && d.info && d.info.playerState === 0) closeOverlay(true);
+    if (d && d.event === "infoDelivery" && d.info && d.info.playerState === 0) trackEnded();
   });
 
   document.addEventListener("click", function (ev) {
@@ -700,6 +803,18 @@
     var page = Number(overlay.getAttribute("data-page") || "1");
     if (ev.keyCode === KEY.back || ev.keyCode === KEY.esc || ev.keyCode === KEY.bksp)
       closeOverlay(true);
+    else if (
+      overlayItem &&
+      overlayItem.type === "playlist" &&
+      (ev.keyCode === KEY.right || ev.keyCode === 34)
+    )
+      skipTrack(1);
+    else if (
+      overlayItem &&
+      overlayItem.type === "playlist" &&
+      (ev.keyCode === KEY.left || ev.keyCode === 33)
+    )
+      skipTrack(-1);
     else if (ev.keyCode === KEY.right || ev.keyCode === 34) showPage(page + 1);
     else if (ev.keyCode === KEY.left || ev.keyCode === 33) showPage(page - 1);
     else return true; // other keys do nothing while it's showing
@@ -717,6 +832,7 @@
     }
     if (!token()) return;
     if (overlayKey(ev)) return;
+    if (guest) return;
     var i = VIEWS.map(function (v) {
       return v.id;
     }).indexOf(view);
