@@ -255,6 +255,7 @@ In the demo hub (`npm run dev` in `hub`, port 8800, with a demo family and **inv
 - [ ] Workers Logs stay on (`[observability]` in `hub/wrangler.toml`); the public copy keeps the placeholder database id, never the real one.
 - [ ] No leftover test projects on Cloudflare: `npx wrangler pages project list` is empty; only the openbaya-hub Worker runs.
 - [ ] Demo test keys added for a check are deleted afterwards (none left in the demo database).
+- [ ] Docs in step: each recent feature (for example the Library, YouTube, the yellow light, Do not disturb) is mentioned wherever it belongs: both READMEs, the public USER-GUIDE.md, INSTALL.md and PRIVACY.md, the app's privacy page and the website pages (see docs/RELEASE-SYNC.md).
 - [ ] Website (usualylabs.github.io): home, OpenBaya, Guide, Install, Privacy, How it works, the tour video, Interactive HTMLs and Android apps all load; screenshots keep their phone shape (not stretched) on every page; How it works is linked from every OpenBaya page; no real names or schools.
 - [ ] The changed files are copied to the public repository (`openbaya-home`), with its docs updated.
 
