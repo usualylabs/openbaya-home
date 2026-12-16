@@ -1,7 +1,15 @@
 import { env } from "cloudflare:test";
 import { afterEach, describe, expect, it } from "vitest";
 import { notifyPerson } from "../src/notify";
-import { missed, setVoiceClock, setVoiceFetch, spoken, testVoice, voiceOut } from "../src/voice";
+import {
+  isQuiet,
+  missed,
+  setVoiceClock,
+  setVoiceFetch,
+  spoken,
+  testVoice,
+  voiceOut,
+} from "../src/voice";
 import { call, setUpHome } from "./helpers";
 
 const household = async (token: string) =>
@@ -52,6 +60,9 @@ describe("voice: Alexa notifications and Voice Monkey", () => {
       sent.push({ url: String(url), body: String(init?.body) });
       return new Response(JSON.stringify({ access_token: "tok", success: true }));
     });
+    const noon = new Date();
+    noon.setUTCHours(12, 0, 0, 0);
+    setVoiceClock(() => noon);
     const cfg = Object.assign(Object.create(env), {
       ALEXA_CLIENT_ID: "id",
       ALEXA_CLIENT_SECRET: "secret",
@@ -64,18 +75,74 @@ describe("voice: Alexa notifications and Voice Monkey", () => {
     });
     expect(sent[0]!.url).toBe("https://api.amazon.com/auth/o2/token");
     expect(JSON.parse(sent[1]!.body).event.name).toBe("AMAZON.MessageAlert.Activated");
-    const hour = new Date().toLocaleString("en-GB", {
-      hour: "numeric",
-      hourCycle: "h23",
-      timeZone: "Europe/London",
+    expect(sent[2]!.url).toBe("https://api-v3.voicemonkey.io/announce");
+    expect(JSON.parse(sent[2]!.body)).toMatchObject({
+      device: ["kitchen"],
+      speech: "From family board: Bins out. Blue and green. Again: Bins out. Blue and green.",
     });
-    if (Number(hour) >= 7 && Number(hour) < 21) {
-      expect(sent[2]!.url).toBe("https://api-v3.voicemonkey.io/announce");
-      expect(JSON.parse(sent[2]!.body)).toMatchObject({
-        device: ["kitchen"],
-        speech: "From family board: Bins out. Blue and green. Again: Bins out. Blue and green.",
-      });
-    } else expect(sent).toHaveLength(2);
+  });
+});
+
+describe("voice: do not disturb", () => {
+  it("knows when it's quiet, past midnight too, and off when not set", () => {
+    const at = (h: number, m = 0) => h * 60 + m;
+    expect(isQuiet("21:00", "07:00", at(22))).toBe(true);
+    expect(isQuiet("21:00", "07:00", at(6, 59))).toBe(true);
+    expect(isQuiet("21:00", "07:00", at(7))).toBe(false);
+    expect(isQuiet("21:00", "07:00", at(12))).toBe(false);
+    expect(isQuiet("13:00", "15:30", at(14))).toBe(true);
+    expect(isQuiet("13:00", "15:30", at(15, 30))).toBe(false);
+    expect(isQuiet(null, null, at(23))).toBe(false);
+  });
+
+  it("sends nothing to the Echos then but critical alerts; still kept for what did I miss", async () => {
+    const home = await setUpHome();
+    const hh = await household(home.token);
+    const sent: string[] = [];
+    setVoiceFetch(async (url) => {
+      sent.push(String(url));
+      return new Response(JSON.stringify({ access_token: "t", success: true }));
+    });
+    const cfg = Object.assign(Object.create(env), {
+      ALEXA_CLIENT_ID: "id",
+      ALEXA_CLIENT_SECRET: "secret",
+      VOICEMONKEY_TOKEN: "vm",
+      VOICEMONKEY_DEVICE: "kitchen",
+    });
+    // 2 pm in London (winter): inside a 13:00 to 15:00 do-not-disturb time.
+    const twoPm = new Date("2027-01-12T14:00:00Z");
+    setVoiceClock(() => twoPm);
+    const set = await call("PATCH", "/api/v0/household", {
+      token: home.token,
+      body: { quiet_from: "13:00", quiet_to: "15:00", voice_daily_limit: 0 },
+    });
+    expect(set.status).toBe(200);
+    expect(set.body).toMatchObject({ quiet_from: "13:00", quiet_to: "15:00" });
+    await voiceOut(cfg, hh, { title: "Bins out" });
+    expect(sent).toEqual([]); // no announcement, no yellow light
+    // Critical gets through, past the daily limit (0) too.
+    await voiceOut(cfg, hh, { title: "Pick up from school" }, { critical: true });
+    expect(sent.filter((u) => u.includes("voicemonkey"))).toHaveLength(1);
+    expect(sent.some((u) => u.includes("amazon"))).toBe(true);
+    expect(await missed(env, hh)).toMatch(/^2 things./);
+    // Switched off: a normal notice reaches the Echos again (the limit still stops speech).
+    sent.length = 0;
+    const off = await call("PATCH", "/api/v0/household", {
+      token: home.token,
+      body: { quiet_from: null, quiet_to: null },
+    });
+    expect(off.body.quiet_from).toBeNull();
+    await voiceOut(cfg, hh, { title: "Recycling out" });
+    expect(sent.some((u) => u.includes("amazon"))).toBe(true);
+    // Bad times are refused.
+    for (const body of [
+      { quiet_from: "25:00", quiet_to: "07:00" },
+      { quiet_from: "07:00", quiet_to: "07:00" },
+      { quiet_from: "21:00" },
+    ])
+      expect((await call("PATCH", "/api/v0/household", { token: home.token, body })).status).toBe(
+        400,
+      );
   });
 });
 
