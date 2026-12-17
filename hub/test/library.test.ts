@@ -131,6 +131,84 @@ describe("Library", () => {
     expect(html).toContain("Hi</body>");
   });
 
+  it("on the TV, a page's read-aloud goes to the TV page, which tells it when each line ends", async () => {
+    const home = await setUpHome();
+    const practice = await card(home, "Practice");
+    const item = await call("POST", "/api/v0/library/items", {
+      token: home.token,
+      body: { card_id: practice.id, title: "Spelling", mime: "text/html" },
+    });
+    await putBytes(
+      home.token,
+      `/api/v0/library/items/${item.body.id}/parts/0/0`,
+      new TextEncoder().encode("<html><head></head><body>Hi</body></html>"),
+    );
+    const html = await (await get(item.body.url)).text();
+    const script = html.match(/<script>([\s\S]*?)<\/script>/)![1];
+
+    // Run the page's first script with a stand-in window, as it runs inside the TV's frame.
+    const run = (hash: string) => {
+      const sent: any[] = [];
+      const listeners: ((e: { data: unknown }) => void)[] = [];
+      const win: any = {
+        location: { hash },
+        speechSynthesis: { speak: () => sent.push("real") },
+        parent: { postMessage: (m: unknown) => sent.push(m) },
+        addEventListener: (_: string, fn: (e: { data: unknown }) => void) => listeners.push(fn),
+        innerHeight: 800,
+        scrollBy: () => {},
+        document: { body: { dispatchEvent: () => {} } },
+        KeyboardEvent: class {},
+        Event: class {
+          constructor(public type: string) {}
+        },
+      };
+      win.window = win;
+      new Function(
+        "window",
+        "location",
+        "parent",
+        "addEventListener",
+        "document",
+        "Event",
+        "KeyboardEvent",
+        "with (window) {" + script + "}",
+      )(
+        win,
+        win.location,
+        win.parent,
+        win.addEventListener,
+        win.document,
+        win.Event,
+        win.KeyboardEvent,
+      );
+      const tell = (data: unknown) => listeners.forEach((fn) => fn({ data }));
+      return { win, sent, tell };
+    };
+
+    const tv = run("#ob-tv");
+    const u = new tv.win.SpeechSynthesisUtterance("Spell cat");
+    u.lang = "en-GB";
+    let ended = 0;
+    u.onend = () => ended++;
+    tv.win.speechSynthesis.speak(u);
+    expect(tv.sent).toEqual([
+      expect.objectContaining({ openbaya: "speak", id: 1, text: "Spell cat", lang: "en-GB" }),
+    ]);
+    tv.tell({ openbaya_speech: "start", id: 1 });
+    expect(tv.win.speechSynthesis.speaking).toBe(true);
+    tv.tell({ openbaya_speech: "end", id: 1 });
+    expect(ended).toBe(1);
+    expect(tv.win.speechSynthesis.speaking).toBe(false);
+    tv.win.speechSynthesis.cancel();
+    expect(tv.sent.at(-1)).toEqual({ openbaya: "speak-cancel" });
+
+    // On the phone (no #ob-tv) the page keeps the browser's own speech.
+    const phone = run("");
+    phone.win.speechSynthesis.speak({ text: "x" });
+    expect(phone.sent).toEqual(["real"]);
+  });
+
   it("saves a YouTube link when YouTube allows it to be shown elsewhere", async () => {
     expect(youtubeId("https://youtu.be/dQw4w9WgXcQ?t=3")).toBe("dQw4w9WgXcQ");
     expect(youtubeId("https://www.youtube.com/watch?v=dQw4w9WgXcQ&list=x")).toBe("dQw4w9WgXcQ");
