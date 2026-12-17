@@ -708,7 +708,11 @@
     } else if (it.type === "html") {
       body.innerHTML =
         // Locked down by the hub's own policy for the page (CSP sandbox).
-        '<iframe class="fit" src="' + esc(it.url) + '" title="' + esc(it.title) + '"></iframe>';
+        '<iframe class="fit" allow="autoplay" src="' +
+        esc(it.url) +
+        '#ob-tv" title="' +
+        esc(it.title) +
+        '"></iframe>';
       overlayFrame = body.querySelector("iframe");
       fitPage();
     } else if (it.type === "youtube") {
@@ -850,10 +854,51 @@
     });
   }
 
+  /* HTML pages that read aloud: the page runs sandboxed, with nothing on the TV pressed to let
+     it make sound, so its speech is sent up here and the TV page speaks it. */
+  function speakForPage(d) {
+    var syn = window.speechSynthesis;
+    var reply = function (what) {
+      if (overlayFrame)
+        overlayFrame.contentWindow.postMessage({ openbaya_speech: what, id: d.id }, "*");
+    };
+    if (d.openbaya === "speak-cancel") {
+      if (syn) syn.cancel();
+      return;
+    }
+    if (!syn || !window.SpeechSynthesisUtterance) {
+      noVoice();
+      return reply("error");
+    }
+    var u = new SpeechSynthesisUtterance(String(d.text || "").slice(0, 2000));
+    if (d.lang) u.lang = d.lang;
+    u.rate = Number(d.rate) || 1;
+    u.pitch = Number(d.pitch) || 1;
+    u.volume = d.volume == null ? 1 : Number(d.volume);
+    u.onstart = function () {
+      reply("start");
+    };
+    u.onend = function () {
+      reply("end");
+    };
+    u.onerror = function () {
+      reply("error");
+    };
+    syn.speak(u);
+    setTimeout(function () {
+      if (syn.getVoices && !syn.getVoices().length && !syn.speaking) noVoice();
+    }, 1500);
+  }
+  function noVoice() {
+    var p = $("cast-page");
+    if (p && current && current.type === "html") p.textContent = "This TV can't read aloud";
+  }
+
   window.addEventListener("message", function (ev) {
     if (!overlayFrame || ev.source !== overlayFrame.contentWindow) return;
     var d = ev.data;
     if (current && current.type === "html") {
+      if (d && (d.openbaya === "speak" || d.openbaya === "speak-cancel")) return speakForPage(d);
       if (d && d.openbaya === "state" && typeof d.state === "string")
         api("PUT", "library/items/" + current.id + "/state", { state: d.state });
       return;
