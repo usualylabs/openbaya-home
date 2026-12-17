@@ -99,6 +99,7 @@ open it; adults can **+ Add a card** (name, an icon picked from 48 common ones l
 or any emoji you type, and who it's for: children, adults, everyone or one person) or **Change
 this card**.
 
+- **Several files at once**: under **A file**, pick as many files as you like in one go. Each gets a row with its title (from the file name) and its own card; changing the card at the top moves them all, ✕ leaves one out. **Add N files** adds them one by one; any that fail are named and stay in the list to try again.
 - **Adding**: the + button → **Add to the Library**: a picture or GIF, a PDF, a video, an HTML
   page, a **YouTube link** (checked and titled for you) or a **playlist**: 2 to 50 steps,
   each a YouTube link in its own box (**+ Add another video**) or something already in the Library

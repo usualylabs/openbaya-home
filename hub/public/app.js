@@ -7583,6 +7583,16 @@ function viewLibraryItem(it) {
 
 // ----- Adding and changing -----
 
+/** Which Library type a picked file will become, for its icon. */
+function libKind(f) {
+  const m = libMime(f) || "";
+  if (m.startsWith("image/")) return "image";
+  if (m === "application/pdf") return "pdf";
+  if (m.startsWith("video/")) return "video";
+  if (m === "text/html") return "html";
+  return "";
+}
+
 function libMime(f) {
   if (f.type) return f.type === "image/jpg" ? "image/jpeg" : f.type;
   const ext = (f.name.split(".").pop() || "").toLowerCase();
@@ -7748,6 +7758,7 @@ function openLibraryAdd(lib, cardId) {
   let mode = "file";
   const fileInput = h("input", {
     type: "file",
+    multiple: true,
     accept:
       "image/*,application/pdf,video/mp4,video/webm,text/html,.html,.htm,.pdf,.gif,.mp4,.webm",
   });
@@ -7756,7 +7767,16 @@ function openLibraryAdd(lib, cardId) {
   const title = h("input", { type: "text", placeholder: "Title", maxlength: 120 });
   const note = h("textarea", { rows: 2, placeholder: "A note (optional)", maxlength: 2000 });
   const daily = libDailyFields(null);
-  const fileBox = h("div", h("label", "File"), fileInput);
+  // Several files at once: one row each, with its own title and card.
+  const batch = h("ul.lib-batch", { hidden: true });
+  const fileBox = h(
+    "div",
+    h("label", "Files"),
+    fileInput,
+    h("small.muted", "Pick one file or several at once; you can choose a card for each."),
+    batch,
+  );
+  const single = h("div");
   const linkBox = h(
     "div",
     { hidden: true },
@@ -7777,10 +7797,55 @@ function openLibraryAdd(lib, cardId) {
       "2 to 50 YouTube links or things already in the Library. On the TV videos play one after another; pictures, PDFs and pages stay until you tap Next. After the last it goes back to the calendar.",
     ),
   );
-  fileInput.onchange = () => {
-    const f = fileInput.files[0];
-    if (f && !title.value) title.value = f.name.replace(/\.[^.]+$/, "").replace(/[_-]+/g, " ");
+  const niceName = (f) =>
+    f.name
+      .replace(/\.[^.]+$/, "")
+      .replace(/[_-]+/g, " ")
+      .trim();
+  let rows = [];
+  const showBatch = () => {
+    const many = mode === "file" && rows.length > 1;
+    batch.hidden = !many;
+    single.hidden = many;
+    save.textContent = many ? `Add ${rows.length} files` : "Add";
   };
+  fileInput.onchange = () => {
+    const files = [...fileInput.files];
+    rows = files.map((f) => {
+      const t = h("input", {
+        type: "text",
+        value: niceName(f),
+        maxlength: 120,
+        "aria-label": "Title",
+      });
+      const c = libCardSelect(lib, cards.value);
+      const li = h(
+        "li.lib-batch-row",
+        h("small.muted", `${LIB_TYPES[libKind(f)]?.[0] || "📄"} ${f.name} · ${libSize(f.size)}`),
+        t,
+        c,
+        h(
+          "button.rm",
+          {
+            type: "button",
+            "aria-label": `Leave out ${f.name}`,
+            onclick: () => {
+              rows = rows.filter((r) => r.li !== li);
+              li.remove();
+              showBatch();
+            },
+          },
+          "✕",
+        ),
+      );
+      return { file: f, title: t, card: c, li };
+    });
+    batch.replaceChildren(...rows.map((r) => r.li));
+    if (files.length === 1 && !title.value) title.value = niceName(files[0]);
+    showBatch();
+  };
+  // Changing the card at the top moves every file to it; each row can still be changed after.
+  cards.addEventListener("change", () => rows.forEach((r) => (r.card.value = cards.value)));
   const modeChips = h(
     "div.chips",
     [
@@ -7800,6 +7865,7 @@ function openLibraryAdd(lib, cardId) {
             fileBox.hidden = m !== "file";
             linkBox.hidden = m !== "youtube";
             listBox.hidden = m !== "playlist";
+            showBatch();
           },
         },
         label,
@@ -7807,6 +7873,46 @@ function openLibraryAdd(lib, cardId) {
     ),
   );
   const save = h("button.primary", { type: "button" }, "Add");
+  const checkFile = (f) => {
+    if (!libMime(f) || !/^(image\/|application\/pdf|video\/(mp4|webm)|text\/html)/.test(libMime(f)))
+      throw new Error(`${f.name}: pictures, GIFs, PDFs, MP4 or WebM videos and HTML files only`);
+    if (f.size > lib.file_limit_bytes)
+      throw new Error(
+        `${f.name} is ${libSize(f.size)}; files can be up to ${libSize(lib.file_limit_bytes)}`,
+      );
+  };
+  const saveMany = async () => {
+    rows.forEach((r) => checkFile(r.file));
+    const extra = daily.value();
+    const failed = [];
+    for (const [i, r] of rows.entries()) {
+      const label = `${i + 1} of ${rows.length}`;
+      save.textContent = `Adding ${label}…`;
+      try {
+        await libSaveFile(
+          {
+            card_id: r.card.value,
+            title: r.title.value.trim() || niceName(r.file),
+            note: null,
+            ...extra,
+          },
+          r.file,
+          (text) => (save.textContent = `${label}: ${text}`),
+        );
+        r.li.classList.add("done");
+      } catch (e) {
+        failed.push(`${r.file.name} (${e.message})`);
+      }
+    }
+    const added = rows.length - failed.length;
+    if (failed.length) {
+      toast(`Added ${added} of ${rows.length}. Not added: ${failed.join("; ")}`);
+      rows = rows.filter((r) => !r.li.classList.contains("done"));
+      batch.replaceChildren(...rows.map((r) => r.li));
+      throw Object.assign(new Error(""), { shown: true, added });
+    }
+    return rows[0].card.value;
+  };
   save.onclick = async () => {
     const fields = {
       card_id: cards.value,
@@ -7826,31 +7932,28 @@ function openLibraryAdd(lib, cardId) {
       } else if (mode === "youtube") {
         if (!link.value.trim()) throw new Error("Paste a YouTube link first");
         await api("POST", "library/items", { ...fields, youtube: link.value.trim() });
+      } else if (rows.length > 1) {
+        fields.card_id = await saveMany();
       } else {
         const f = fileInput.files[0];
         if (!f) throw new Error("Choose a file first");
-        if (
-          !libMime(f) ||
-          !/^(image\/|application\/pdf|video\/(mp4|webm)|text\/html)/.test(libMime(f))
-        )
-          throw new Error("Pictures, GIFs, PDFs, MP4 or WebM videos and HTML files");
-        if (f.size > lib.file_limit_bytes)
-          throw new Error(
-            `That file is ${libSize(f.size)}; files can be up to ${libSize(lib.file_limit_bytes)}`,
-          );
+        checkFile(f);
         if (!fields.title) fields.title = f.name.replace(/\.[^.]+$/, "");
         await libSaveFile(fields, f, (text) => (save.textContent = text));
       }
       closeSheet();
-      toast("Added to the Library");
+      toast(
+        rows.length > 1 && mode === "file" ? `Added ${rows.length} files` : "Added to the Library",
+      );
       sessionStorage.setItem(LIB_CARD_KEY, fields.card_id);
       refresh();
     } catch (e) {
-      toast(e.message);
+      if (!e.shown) toast(e.message);
       save.disabled = false;
-      save.textContent = "Add";
+      showBatch();
     }
   };
+  single.append(h("label", "Title"), title, note);
   openSheet(
     h("h2", "Add to the Library"),
     h("label", "Card"),
@@ -7859,9 +7962,7 @@ function openLibraryAdd(lib, cardId) {
     fileBox,
     linkBox,
     listBox,
-    h("label", "Title"),
-    title,
-    note,
+    single,
     daily.node,
     h("div.row", save),
   );
