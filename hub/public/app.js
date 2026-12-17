@@ -7797,6 +7797,20 @@ function openLibraryAdd(lib, cardId) {
       "2 to 50 YouTube links or things already in the Library. On the TV videos play one after another; pictures, PDFs and pages stay until you tap Next. After the last it goes back to the calendar.",
     ),
   );
+  // With several files the card at the top follows the rows: it names their card when they
+  // all share one, and says "Different cards" when they don't.
+  const mixed = h(
+    "option",
+    { value: "", hidden: true, disabled: true },
+    "Different cards (chosen below)",
+  );
+  cards.prepend(mixed);
+  const cardLabel = h("label", "Card");
+  const syncTop = () => {
+    const used = new Set(rows.map((r) => r.card.value));
+    if (used.size === 1) cards.value = [...used][0];
+    else if (used.size > 1) mixed.selected = true;
+  };
   const niceName = (f) =>
     f.name
       .replace(/\.[^.]+$/, "")
@@ -7807,6 +7821,9 @@ function openLibraryAdd(lib, cardId) {
     const many = mode === "file" && rows.length > 1;
     batch.hidden = !many;
     single.hidden = many;
+    cardLabel.textContent = many ? "Card for all the files" : "Card";
+    if (many) syncTop();
+    else if (!cards.value) cards.value = rows[0]?.card.value || lib.cards[0]?.id;
     save.textContent = many ? `Add ${rows.length} files` : "Add";
   };
   fileInput.onchange = () => {
@@ -7818,7 +7835,8 @@ function openLibraryAdd(lib, cardId) {
         maxlength: 120,
         "aria-label": "Title",
       });
-      const c = libCardSelect(lib, cards.value);
+      const c = libCardSelect(lib, cards.value || lib.cards[0]?.id);
+      c.addEventListener("change", syncTop);
       const li = h(
         "li.lib-batch-row",
         h("small.muted", `${LIB_TYPES[libKind(f)]?.[0] || "📄"} ${f.name} · ${libSize(f.size)}`),
@@ -7831,6 +7849,7 @@ function openLibraryAdd(lib, cardId) {
             "aria-label": `Leave out ${f.name}`,
             onclick: () => {
               rows = rows.filter((r) => r.li !== li);
+              syncTop();
               li.remove();
               showBatch();
             },
@@ -7845,7 +7864,9 @@ function openLibraryAdd(lib, cardId) {
     showBatch();
   };
   // Changing the card at the top moves every file to it; each row can still be changed after.
-  cards.addEventListener("change", () => rows.forEach((r) => (r.card.value = cards.value)));
+  cards.addEventListener("change", () => {
+    if (cards.value) rows.forEach((r) => (r.card.value = cards.value));
+  });
   const modeChips = h(
     "div.chips",
     [
@@ -7956,7 +7977,7 @@ function openLibraryAdd(lib, cardId) {
   single.append(h("label", "Title"), title, note);
   openSheet(
     h("h2", "Add to the Library"),
-    h("label", "Card"),
+    cardLabel,
     cards,
     modeChips,
     fileBox,
