@@ -7011,8 +7011,10 @@ async function renderLibrary() {
     api("GET", "library"),
     api("GET", "library/cast").catch(() => ({ showing: null })),
   ]);
+  state.libCast = cast;
   const open = lib.cards.find((c) => c.id === sessionStorage.getItem(LIB_CARD_KEY));
   if (open) return renderLibraryCard(lib, open, cast);
+  const playingCards = new Set(castsNow(cast).map((x) => x.card_id));
   render(
     h("h1", "Library"),
     h("p.sub", "Learning, practice and plans: open them here, or show them on the TV."),
@@ -7035,6 +7037,7 @@ async function renderLibrary() {
             "small",
             `${c.items.length} ${c.items.length === 1 ? "item" : "items"} · ${libAudience(c)}`,
           ),
+          playingCards.has(c.id) ? onTvBadge() : null,
         ),
       ),
     ),
@@ -7061,6 +7064,7 @@ function renderLibraryCard(lib, c, cast) {
     sessionStorage.removeItem(LIB_CARD_KEY);
     refresh();
   };
+  const playingItems = new Set(castsNow(cast).map((x) => x.item_id));
   render(
     h("button.link.lib-back", { type: "button", onclick: back }, "‹ Library"),
     h("h1", `${c.emoji || "📁"} ${c.name}`),
@@ -7082,7 +7086,7 @@ function renderLibraryCard(lib, c, cast) {
                 : h("span.lib-thumb.lib-icon", { "aria-hidden": "true" }, LIB_TYPES[it.type][0]),
               h(
                 "div.lib-text",
-                h("b", it.title),
+                h("b", it.title, playingItems.has(it.id) ? onTvBadge() : null),
                 h(
                   "small",
                   [
@@ -7119,6 +7123,63 @@ function renderLibraryCard(lib, c, cast) {
 }
 
 /** "On the TV: …" with the remote and Stop. */
+/** Everything playing on a TV now: [{tv, item_id, card_id, title}]. */
+function castsNow(cast) {
+  const all = [];
+  if (cast?.showing)
+    all.push({
+      tv: "",
+      item_id: cast.showing.id,
+      card_id: cast.showing.card_id,
+      title: cast.showing.title,
+    });
+  for (const o of cast?.elsewhere || []) all.push(o);
+  return all;
+}
+const onTvBadge = () => h("span.lib-on-tv", "📺 On TV");
+
+/** Inside an item's sheet: it's on a TV now, with its remote and Stop. */
+function libNowStrip(list) {
+  return list.map((x) =>
+    h(
+      "div.lib-now",
+      h(
+        "span",
+        `📺 Playing on ${x.tv ? tvName(x.tv) : castTvs().length > 1 ? "the home TVs" : "the TV"}`,
+      ),
+      h(
+        "button",
+        {
+          type: "button",
+          onclick: async () => {
+            const c = await api("GET", `library/cast?tv=${encodeURIComponent(x.tv)}`).catch(
+              () => null,
+            );
+            closeSheet();
+            if (c?.showing) openRemote(c);
+            else refresh();
+          },
+        },
+        "Remote",
+      ),
+      h(
+        "button",
+        {
+          type: "button",
+          onclick: async () => {
+            await api("DELETE", `library/cast?tv=${encodeURIComponent(x.tv)}`).catch((e) =>
+              toast(e.message),
+            );
+            closeSheet();
+            refresh();
+          },
+        },
+        "Stop",
+      ),
+    ),
+  );
+}
+
 function nowOnTv(cast) {
   const banner = (label, title, tv, open) =>
     h(
@@ -7141,8 +7202,13 @@ function nowOnTv(cast) {
     );
   return [
     cast.showing
-      ? banner(castTvs().length > 1 ? "On the home TVs" : "On the TV", cast.showing.title, "", () =>
-          openRemote(cast),
+      ? banner(
+          castTvs().length > 1 ? "On the home TVs" : "On the TV",
+          cast.showing.playlist?.length
+            ? `${cast.showing.title} · ${(cast.track || 0) + 1} of ${cast.showing.playlist.length}`
+            : cast.showing.title,
+          "",
+          () => openRemote(cast),
         )
       : null,
     ...(cast.elsewhere || []).map((o) =>
@@ -7222,8 +7288,10 @@ function openLibraryItem(lib, it) {
       ),
     ),
   );
+  const onTv = castsNow(state.libCast).filter((x) => x.item_id === it.id);
   openSheet(
     h("h2", it.title),
+    onTv.length ? libNowStrip(onTv) : null,
     it.thumb ? h("img.lib-preview", { src: it.thumb, alt: "" }) : null,
     h(
       "p.muted",
@@ -7234,7 +7302,9 @@ function openLibraryItem(lib, it) {
     it.playlist
       ? h(
           "ol.lib-tracks",
-          it.playlist.map((v) => {
+          it.playlist.map((v, n) => {
+            const playingNow =
+              state.libCast?.showing?.id === it.id && (state.libCast.track || 0) === n;
             const found = v.item
               ? lib.cards.flatMap((c) => c.items).find((x) => x.id === v.item)
               : { type: "youtube", youtube_id: v.id, title: v.title };
@@ -7247,6 +7317,7 @@ function openLibraryItem(lib, it) {
                     `${LIB_TYPES[found.type]?.[0] || ""} ${v.title}`,
                   )
                 : v.title,
+              playingNow ? h("span.lib-on-tv", "▶ Now") : null,
             );
           }),
         )

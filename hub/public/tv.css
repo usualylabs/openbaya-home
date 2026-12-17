@@ -540,3 +540,14 @@ body.guest #date {
   font-size: 2.6vh;
   line-height: 1.4;
 }
+
+/* The silent keep-awake video: playing, but out of sight. */
+.keep-awake {
+  position: fixed;
+  width: 2px;
+  height: 2px;
+  left: 0;
+  bottom: 0;
+  opacity: 0.01;
+  pointer-events: none;
+}

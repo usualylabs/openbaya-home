@@ -2,7 +2,12 @@
 
 Every change to OpenBaya, newest first. Each line is one merged change; the number is its pull request in the main repository.
 
-## 2026-12-16 (latest)
+## 2026-12-17 (latest)
+
+- TV: keeps itself awake while it shows something from the Library, so a long playlist no longer drops into the TV's screen saver (a screen wake lock where the TV has one, plus a tiny silent video of its own)
+- Library on phones: what's playing is marked everywhere: a 📺 On TV tag on its card and item, the banner shows the playlist step (2 of 5), the item itself shows Playing on … with Remote and Stop, and its current step is marked ▶ Now
+
+## 2026-12-16
 
 - Website: a new home page section, Line it up once. Take it on holiday., on playlists and guest TVs, with a FAQ answer on using OpenBaya on holiday. The privacy, threat model and changelog links moved from the middle of the home page to the footer of every page
 - Phones: tapping a tab always opens it at the top, and the Library tab goes back to its cards from inside a card. The background sky is pinned to the screen, so short pages no longer show a black band at the bottom, and the every-minute refresh keeps your place on the page

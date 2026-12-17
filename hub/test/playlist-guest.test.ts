@@ -158,7 +158,13 @@ describe("Guest TVs", () => {
     ).toBeNull();
     const phone = await call("GET", "/api/v0/library/cast", { token: home.token });
     expect(phone.body.elsewhere).toEqual([
-      { tv: guest.id, tv_name: "Holiday TV", title: expect.any(String) },
+      {
+        tv: guest.id,
+        tv_name: "Holiday TV",
+        title: expect.any(String),
+        item_id: item.body.id,
+        card_id: expect.any(String),
+      },
     ]);
     await call("PUT", "/api/v0/library/cast", {
       token: home.token,
