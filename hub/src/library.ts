@@ -645,6 +645,16 @@ try{Object.defineProperty(window,"sessionStorage",{value:store(false),configurab
 addEventListener("message",function(e){var c=e.data&&e.data.openbaya_cmd;if(!c)return;
 if(c==="scroll-down")scrollBy(0,innerHeight*0.8);else if(c==="scroll-up")scrollBy(0,-innerHeight*0.8);
 else if(c==="space"){var t=document.body;t.dispatchEvent(new KeyboardEvent("keydown",{key:" ",code:"Space",keyCode:32,bubbles:true}))}});
+if(location.hash.indexOf("ob-tv")>=0){var Q={},N=0,SP=false;
+function fire(u,n){try{var ev=new Event(n);if(typeof u["on"+n]==="function")u["on"+n](ev)}catch(x){}}
+addEventListener("message",function(e){var m=e.data&&e.data.openbaya_speech;if(!m)return;var u=Q[e.data.id];if(!u)return;
+if(m==="start"){SP=true;fire(u,"start")}else{SP=false;delete Q[e.data.id];fire(u,m==="error"?"error":"end")}});
+var syn={get speaking(){return SP},get pending(){return false},get paused(){return false},getVoices:function(){return[]},
+speak:function(u){var id=++N;Q[id]=u;parent.postMessage({openbaya:"speak",id:id,text:String(u.text||""),lang:u.lang||"",rate:u.rate||1,pitch:u.pitch||1,volume:u.volume==null?1:u.volume},"*")},
+cancel:function(){Q={};SP=false;parent.postMessage({openbaya:"speak-cancel"},"*")},pause:function(){},resume:function(){},
+addEventListener:function(){},removeEventListener:function(){},onvoiceschanged:null};
+try{Object.defineProperty(window,"speechSynthesis",{value:syn,configurable:true})}catch(x){}
+if(!window.SpeechSynthesisUtterance)window.SpeechSynthesisUtterance=function(t){this.text=t||"";this.lang="";this.rate=1;this.pitch=1;this.volume=1}}
 })();</script>`;
 }
 

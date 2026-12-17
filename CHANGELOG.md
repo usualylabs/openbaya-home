@@ -4,6 +4,7 @@ Every change to OpenBaya, newest first. Each line is one merged change; the numb
 
 ## 2026-12-17 (latest)
 
+- TV: HTML pages that read aloud now speak on the TV. Their speech is passed to the TV page to say (a sandboxed page on a TV has no tap to unlock sound), pages that wait for the speech to finish carry on as usual, and if the TV has no voices the top bar says This TV can't read aloud
 - Adding several files: the card at the top now follows the rows. It reads Card for all the files, shows Different cards (chosen below) once the files are in different cards, and names the card when they all match
 - Library: add many files in one go. Under A file, pick several; each gets a row with its title and its own card (the card at the top moves them all, ✕ leaves one out). Add N files adds them one by one and names any that fail, keeping them to try again
 - TV: keeps itself awake while it shows something from the Library, so a long playlist no longer drops into the TV's screen saver (a screen wake lock where the TV has one, plus a tiny silent video of its own)
