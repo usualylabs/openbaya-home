@@ -942,14 +942,20 @@ async function withSteps(ctx: Ctx, item: ItemRow) {
 /** For a phone: what single TVs are showing, so it can find their remotes. */
 async function otherCasts(ctx: Ctx, except: string) {
   const { results } = await ctx.env.DB.prepare(
-    `SELECT c.target, d.name AS tv_name, i.title FROM library_cast c
+    `SELECT c.target, d.name AS tv_name, i.title, i.id AS item_id, i.card_id FROM library_cast c
        JOIN device d ON d.id = c.target JOIN library_item i ON i.id = c.item_id
       WHERE c.household_id = ? AND c.target != '' AND c.target != ?
         AND (c.until IS NULL OR c.until >= ?) AND (d.expires_at IS NULL OR d.expires_at > ?)`,
   )
     .bind(ctx.householdId, except, nowIso(), nowIso())
-    .all<{ target: string; tv_name: string; title: string }>();
-  return results.map((r) => ({ tv: r.target, tv_name: r.tv_name, title: r.title }));
+    .all<{ target: string; tv_name: string; title: string; item_id: string; card_id: string }>();
+  return results.map((r) => ({
+    tv: r.target,
+    tv_name: r.tv_name,
+    title: r.title,
+    item_id: r.item_id,
+    card_id: r.card_id,
+  }));
 }
 
 /** GET /api/v0/library/cast[?tv=]: what the TV should show now (the TV asks every few seconds). */

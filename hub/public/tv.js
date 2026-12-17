@@ -607,7 +607,64 @@
     );
   }
 
+  /* Keep the TV awake while something is showing. A video playing inside YouTube's frame
+     doesn't count as "busy" to every TV, so after a while its screen saver would come on.
+     We ask for a screen wake lock where the browser has one, and also play a tiny silent
+     video of our own (a 2×2 picture that changes every few seconds), which TVs do count. */
+  var wake = { lock: null, video: null, timer: 0 };
+  function keepAwake(on) {
+    if (!on) {
+      if (wake.lock) wake.lock.release().catch(function () {});
+      wake.lock = null;
+      clearInterval(wake.timer);
+      if (wake.video) {
+        wake.video.pause();
+        if (wake.video.parentNode) wake.video.parentNode.removeChild(wake.video);
+      }
+      wake.video = null;
+      return;
+    }
+    if (navigator.wakeLock && !wake.lock)
+      navigator.wakeLock
+        .request("screen")
+        .then(function (l) {
+          if (overlay) wake.lock = l;
+          else l.release();
+        })
+        .catch(function () {});
+    if (wake.video) return;
+    var canvas = document.createElement("canvas");
+    if (!canvas.captureStream) return;
+    canvas.width = canvas.height = 2;
+    var g = canvas.getContext("2d");
+    var n = 0;
+    var paint = function () {
+      g.fillStyle = n++ % 2 ? "#000" : "#010101";
+      g.fillRect(0, 0, 2, 2);
+    };
+    paint();
+    var v = document.createElement("video");
+    v.muted = true;
+    v.setAttribute("muted", "");
+    v.setAttribute("playsinline", "");
+    v.setAttribute("aria-hidden", "true");
+    v.className = "keep-awake";
+    v.srcObject = canvas.captureStream(1);
+    document.body.appendChild(v);
+    var p = v.play();
+    if (p && p.catch) p.catch(function () {});
+    wake.video = v;
+    wake.timer = setInterval(paint, 5000);
+  }
+  document.addEventListener("visibilitychange", function () {
+    if (document.visibilityState === "visible" && overlay) {
+      wake.lock = null;
+      keepAwake(true);
+    }
+  });
+
   function closeOverlay(tellHub) {
+    keepAwake(false);
     if (overlay && overlay.parentNode) overlay.parentNode.removeChild(overlay);
     if (tellHub && overlayFromPhone) api("DELETE", castPath());
     overlay = null;
@@ -629,6 +686,7 @@
       '</b><span class="cast-page" id="cast-page"></span>' +
       '<button data-cast-close="1">✕ Close</button></div><div class="cast-body" id="cast-body"></div>';
     document.body.appendChild(overlay);
+    keepAwake(true);
     if (it.type === "playlist") showTrack(overlayTrack, page);
     else showItem(it, page, playing);
   }

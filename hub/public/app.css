@@ -2101,3 +2101,21 @@ li.menu-special textarea {
   flex: 1;
   min-width: 12em;
 }
+
+/* "On TV" marker on the playing card and item */
+.lib-on-tv {
+  display: inline-block;
+  margin-left: 6px;
+  padding: 1px 8px;
+  border-radius: 999px;
+  background: var(--sig);
+  color: #1b0d05;
+  font-size: 0.72rem;
+  font-weight: 700;
+  vertical-align: middle;
+  white-space: nowrap;
+}
+.lib-card .lib-on-tv {
+  margin: 6px 0 0;
+  align-self: flex-start;
+}
