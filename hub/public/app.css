@@ -2119,3 +2119,37 @@ li.menu-special textarea {
   margin: 6px 0 0;
   align-self: flex-start;
 }
+
+/* Adding several files at once: a row per file with its title and card */
+.lib-batch {
+  list-style: none;
+  margin: 10px 0 0;
+  padding: 0;
+  display: grid;
+  gap: 10px;
+}
+.lib-batch-row {
+  display: grid;
+  grid-template-columns: 1fr auto;
+  gap: 6px 8px;
+  padding: 10px;
+  border: 1px solid var(--line);
+  border-radius: 14px;
+}
+.lib-batch-row small {
+  grid-column: 1 / -1;
+  overflow-wrap: anywhere;
+}
+.lib-batch-row input,
+.lib-batch-row select {
+  grid-column: 1;
+  margin: 0;
+}
+.lib-batch-row .rm {
+  grid-column: 2;
+  grid-row: 2 / span 2;
+  align-self: center;
+}
+.lib-batch-row.done {
+  opacity: 0.5;
+}
