@@ -4,6 +4,7 @@ Every change to OpenBaya, newest first. Each line is one merged change; the numb
 
 ## 2026-12-17 (latest)
 
+- Adding several files: the card at the top now follows the rows. It reads Card for all the files, shows Different cards (chosen below) once the files are in different cards, and names the card when they all match
 - Library: add many files in one go. Under A file, pick several; each gets a row with its title and its own card (the card at the top moves them all, ✕ leaves one out). Add N files adds them one by one and names any that fail, keeping them to try again
 - TV: keeps itself awake while it shows something from the Library, so a long playlist no longer drops into the TV's screen saver (a screen wake lock where the TV has one, plus a tiny silent video of its own)
 - Library on phones: what's playing is marked everywhere: a 📺 On TV tag on its card and item, the banner shows the playlist step (2 of 5), the item itself shows Playing on … with Remote and Stop, and its current step is marked ▶ Now
