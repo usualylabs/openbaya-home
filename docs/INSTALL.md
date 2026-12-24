@@ -75,7 +75,7 @@ factory reset. It can hand that role to another phone later.
 
 ## 3. Everyone else's phones (1 minute each)
 
-On the set-up phone: Family → **+ Add a device**. It shows a 6-digit code for 10 minutes. On the
+On the set-up phone: Family → **+ Add a device**. It shows a 6-digit code for 3 minutes. On the
 new phone, open the hub's address, choose **Join**, type the code, then add it to the Home
 Screen and turn notifications on as above.
 
