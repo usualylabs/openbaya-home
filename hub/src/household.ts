@@ -110,12 +110,18 @@ async function assertPerson(
   if (!row) bad("bad_person_id", "No such person in this household");
 }
 
-async function insertDevice(env: Env, householdId: string, device: DeviceInput, primary = false) {
+async function insertDevice(
+  env: Env,
+  householdId: string,
+  device: DeviceInput,
+  primary = false,
+  adultOk = false,
+) {
   const token = randomToken();
   const id = newId();
   const lastSeen = nowIso();
   await env.DB.prepare(
-    "INSERT INTO device (id, household_id, person_id, kind, platform, name, room, token_hash, last_seen_at, is_primary, guest, expires_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
+    "INSERT INTO device (id, household_id, person_id, kind, platform, name, room, token_hash, last_seen_at, is_primary, guest, expires_at, adult_ok) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
   )
     .bind(
       id,
@@ -130,6 +136,7 @@ async function insertDevice(env: Env, householdId: string, device: DeviceInput, 
       primary ? 1 : 0,
       device.guest_until ? 1 : 0,
       device.guest_until ?? null,
+      adultOk && device.kind === "phone" ? 1 : 0,
     )
     .run();
   return { token, device: { id, ...device, last_seen_at: lastSeen, is_primary: primary } };
@@ -178,6 +185,7 @@ export async function setup(request: Request, env: Env): Promise<Response> {
     env,
     householdId,
     { ...device, person_id: people[meIndex]!.id },
+    true,
     true,
   );
   return json({ ...paired, household: await householdView(env, householdId) }, 201);
@@ -229,7 +237,10 @@ export async function recoverPrimary(request: Request, env: Env): Promise<Respon
   await env.DB.prepare("DELETE FROM device WHERE household_id = ? AND is_primary = 1")
     .bind(hh.id)
     .run();
-  const paired = await insertDevice(env, hh.id, device, true);
+  // The setup key is what made the first phone an adult's, so it does for its replacement too;
+  // otherwise a family whose only adult phone was lost could never open Money again.
+  const adult = (await personRole(env, hh.id, device.person_id)) !== "child";
+  const paired = await insertDevice(env, hh.id, device, true, adult);
   return json({ ...paired, household: await householdView(env, hh.id) });
 }
 
@@ -478,6 +489,18 @@ export async function updatePerson(id: string, request: Request, ctx: Ctx): Prom
     colour: body.colour === undefined ? row.colour : reqString(body, "colour", 7),
     role: body.role === undefined ? row.role : oneOf(body.role, ROLES, "role"),
   };
+  if (next.role !== row.role) {
+    if (!(await isAdultDevice(ctx)))
+      throw new HttpError(403, "adults_only", "Only an adult's phone can change who is an adult");
+    if (next.role === "child") {
+      const adults = await ctx.env.DB.prepare(
+        "SELECT COUNT(*) AS n FROM person WHERE household_id = ? AND role = 'adult' AND id != ?",
+      )
+        .bind(ctx.householdId, id)
+        .first<{ n: number }>();
+      if (!adults?.n) bad("last_adult", "The family needs at least one adult");
+    }
+  }
   if (!COLOUR_RE.test(next.colour)) bad("bad_colour", "Use a colour like #ff6a2b");
   await ctx.env.DB.prepare("UPDATE person SET display_name = ?, colour = ?, role = ? WHERE id = ?")
     .bind(next.display_name, next.colour, next.role, id)
@@ -505,15 +528,35 @@ export async function updateDevice(id: string, request: Request, ctx: Ctx): Prom
   const personId =
     body.person_id === undefined ? row.person_id : (optString(body, "person_id", 64) ?? null);
   await assertPerson(ctx.env, ctx.householdId, personId ?? undefined);
+  let adultOk: number | null = null;
+  if (personId !== row.person_id && personId) {
+    const role = await personRole(ctx.env, ctx.householdId, personId);
+    if (role === "adult") {
+      const self = id === ctx.deviceId;
+      const mine = await ctx.env.DB.prepare("SELECT adult_ok FROM device WHERE id = ?")
+        .bind(ctx.deviceId)
+        .first<{ adult_ok: number }>();
+      if (!(await isAdultDevice(ctx)) && !(self && mine?.adult_ok === 1))
+        throw new HttpError(
+          403,
+          "adults_only",
+          "Only an adult's phone can give a device to an adult",
+        );
+      adultOk = 1;
+    } else adultOk = 0; // a child's device never becomes an adult's on its own
+  }
   if (body.critical_alerts !== undefined && typeof body.critical_alerts !== "boolean")
     bad("bad_critical_alerts", "true or false");
   const critical =
     body.critical_alerts === undefined ? row.critical_alerts : body.critical_alerts ? 1 : 0;
   await ctx.env.DB.prepare(
-    "UPDATE device SET name = ?, room = ?, person_id = ?, critical_alerts = ? WHERE id = ?",
+    "UPDATE device SET name = ?, room = ?, person_id = ?, critical_alerts = ?, adult_ok = COALESCE(?, adult_ok) WHERE id = ?",
   )
-    .bind(name, room, personId, critical, id)
+    .bind(name, room, personId, critical, adultOk, id)
     .run();
+  // A device that changes hands starts again with Money: its unlocked sessions end.
+  if (personId !== row.person_id)
+    await ctx.env.DB.prepare("DELETE FROM money_session WHERE device_id = ?").bind(id).run();
   return json({ ...row, name, room, person_id: personId, critical_alerts: Boolean(critical) });
 }
 
@@ -524,8 +567,14 @@ export async function createPairCode(ctx: Ctx): Promise<Response> {
   await ctx.env.DB.batch([
     ctx.env.DB.prepare("DELETE FROM pair_code WHERE expires_at < ?").bind(nowIso()),
     ctx.env.DB.prepare(
-      "INSERT INTO pair_code (id, household_id, code_hash, expires_at) VALUES (?, ?, ?, ?)",
-    ).bind(newId(), ctx.householdId, await sha256Hex(code), expiresAt),
+      "INSERT INTO pair_code (id, household_id, code_hash, expires_at, by_adult) VALUES (?, ?, ?, ?, ?)",
+    ).bind(
+      newId(),
+      ctx.householdId,
+      await sha256Hex(code),
+      expiresAt,
+      (await isAdultDevice(ctx)) ? 1 : 0,
+    ),
   ]);
   return json({ code, expires_at: expiresAt });
 }
@@ -539,10 +588,10 @@ export async function pair(request: Request, env: Env): Promise<Response> {
   const now = nowIso();
 
   const row = await env.DB.prepare(
-    "SELECT id, household_id FROM pair_code WHERE code_hash = ? AND expires_at > ? AND attempts < ?",
+    "SELECT id, household_id, by_adult FROM pair_code WHERE code_hash = ? AND expires_at > ? AND attempts < ?",
   )
     .bind(await sha256Hex(code), now, PAIR_MAX_ATTEMPTS)
-    .first<{ id: string; household_id: string }>();
+    .first<{ id: string; household_id: string; by_adult: number }>();
   if (!row) {
     // Every miss uses up a try on every live code, so 6 digits can't be brute-forced.
     await env.DB.prepare("UPDATE pair_code SET attempts = attempts + 1 WHERE expires_at > ?")
@@ -551,13 +600,41 @@ export async function pair(request: Request, env: Env): Promise<Response> {
     throw new HttpError(400, "bad_code", "Code is wrong or expired");
   }
   await assertPerson(env, row.household_id, device.person_id);
+  if (!row.by_adult && (await personRole(env, row.household_id, device.person_id)) === "adult")
+    throw new HttpError(
+      403,
+      "adults_only",
+      "Use a code from an adult's phone to add an adult's device",
+    );
   // Single use: only the request that deletes the row gets the token.
   const used = await env.DB.prepare("DELETE FROM pair_code WHERE id = ?").bind(row.id).run();
   if (!used.meta.changes) throw new HttpError(400, "bad_code", "Code is wrong or expired");
-  return json(await insertDevice(env, row.household_id, device));
+  // Only a device paired by an adult, and not for a child, may later be given to an adult.
+  const forChild = (await personRole(env, row.household_id, device.person_id)) === "child";
+  return json(
+    await insertDevice(env, row.household_id, device, false, row.by_adult === 1 && !forChild),
+  );
 }
 
 export { assertPerson };
+
+async function personRole(
+  env: Env,
+  householdId: string,
+  personId: string | null | undefined,
+): Promise<"adult" | "child" | null> {
+  if (!personId) return null;
+  const p = await env.DB.prepare("SELECT role FROM person WHERE id = ? AND household_id = ?")
+    .bind(personId, householdId)
+    .first<{ role: "adult" | "child" }>();
+  return p?.role ?? null;
+}
+
+/** An adult's own phone or tablet: not a TV, speaker or guest, and given to an adult. */
+export async function isAdultDevice(ctx: Ctx): Promise<boolean> {
+  if (ctx.guest || ctx.kind !== "phone") return false;
+  return (await personRole(ctx.env, ctx.householdId, ctx.personId)) === "adult";
+}
 
 // ---- TV pairing (#23): the code shows on the TV and is confirmed on a phone ----
 
@@ -693,6 +770,34 @@ export async function factoryReset(request: Request, ctx: Ctx): Promise<Response
  * home equipment and share links.
  */
 export const FAMILY_DATA_TABLES = [
+  "money_history",
+  "money_receipt",
+  "money_receipt_kept",
+  "money_reconcile",
+  "money_import",
+  "money_import_format",
+  "money_budget",
+  "money_goal",
+  "money_detect_skip",
+  "money_report",
+  "money_iou",
+  "money_item_pref",
+  "money_reminder_pref",
+  "money_reminder_sent",
+  "money_recurring",
+  "money_payee_rule",
+  "money_rate",
+  "money_word",
+  "money_txn_tag",
+  "money_split",
+  "money_txn",
+  "money_payee",
+  "money_tag",
+  "money_category",
+  "money_group_member",
+  "money_group",
+  "money_account",
+  "money_settings",
   "library_cast",
   "library_done",
   "library_chunk",

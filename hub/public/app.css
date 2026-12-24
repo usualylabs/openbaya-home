@@ -347,6 +347,17 @@ label {
   margin: 12px 0;
 }
 
+form[aria-busy] button[type="submit"] {
+  opacity: 0.6;
+}
+#toast:has(button) {
+  display: flex;
+  gap: 12px;
+  align-items: center;
+}
+#toast[hidden] {
+  display: none;
+}
 #toast {
   position: fixed;
   left: 50%;
@@ -2163,19 +2174,1069 @@ li.menu-special textarea {
   opacity: 0.5;
 }
 
+/* ---------- Money (M11) ---------- */
 #tabs button[hidden] {
   display: none;
 }
+.money-nav {
+  display: flex;
+  gap: 6px;
+  overflow-x: auto;
+  margin: 0 0 12px;
+  padding-bottom: 4px;
+}
+.money-nav button {
+  flex: 0 0 auto;
+  display: flex;
+  gap: 6px;
+  align-items: center;
+  border-radius: 999px;
+  padding: 6px 12px;
+  min-height: 36px;
+}
+.money-nav button[aria-current="page"] {
+  background: var(--sig);
+  border-color: var(--sig);
+  color: var(--on);
+}
+.money-big {
+  font-size: 2rem;
+  font-weight: 700;
+  margin: 4px 0;
+  font-variant-numeric: tabular-nums;
+}
+.money-amt {
+  flex: 0 0 auto;
+  font-variant-numeric: tabular-nums;
+  font-weight: 600;
+}
+.money-amt.neg {
+  color: var(--bad);
+}
+.money-group {
+  display: flex;
+  justify-content: space-between;
+  gap: 8px;
+}
+.money-group span {
+  color: var(--muted);
+  font-weight: 400;
+  font-variant-numeric: tabular-nums;
+}
+.money-private {
+  color: var(--muted);
+  font-size: 0.85rem;
+}
+.money .item.money-sub {
+  padding-left: 28px;
+}
+.money .item.money-hidden {
+  opacity: 0.55;
+}
+.money-add {
+  margin: 8px 0;
+}
+.money-amount-input {
+  font-size: 1.6rem;
+  font-variant-numeric: tabular-nums;
+}
+.money-setup-acc {
+  border-top: 1px solid var(--line, rgba(255, 255, 255, 0.12));
+  padding: 8px 0;
+}
+.money-lock {
+  max-width: 420px;
+  margin: 24px auto;
+  text-align: center;
+}
+.money-lock .row {
+  text-align: left;
+}
+.money .chips,
+.money-setup .chips,
 .sheet-body .chips {
   display: flex;
   flex-wrap: wrap;
   gap: 6px;
 }
+.money .chip.off,
+.money-setup .chip[aria-pressed="false"] {
+  opacity: 0.5;
+  text-decoration: line-through;
+}
+/* Laptop and big tablet: side navigation and room for the figures. */
+@media (min-width: 900px) {
+  .money {
+    display: grid;
+    grid-template-columns: 200px minmax(0, 1fr);
+    gap: 24px;
+    align-items: start;
+  }
+  .money-nav {
+    flex-direction: column;
+    position: sticky;
+    top: 12px;
+    overflow: visible;
+  }
+  .money-nav button {
+    border-radius: 10px;
+    justify-content: flex-start;
+  }
+  .money-main {
+    display: grid;
+    grid-template-columns: repeat(auto-fill, minmax(360px, 1fr));
+    gap: 16px;
+    align-items: start;
+  }
+  .money-main > .money-net,
+  .money-main > .row,
+  .money-main > button,
+  .money-main > details {
+    grid-column: 1 / -1;
+  }
+}
+.money-types {
+  display: grid;
+  grid-template-columns: repeat(4, 1fr);
+  gap: 6px;
+  margin: 4px 0 8px;
+}
+.money-types button {
+  padding: 8px 4px;
+}
+.money-types button[aria-pressed="true"] {
+  background: var(--sig);
+  border-color: var(--sig);
+  color: var(--on);
+  font-weight: 600;
+}
+@media (min-width: 900px) {
+  .money-main > section:only-of-type {
+    grid-column: 1 / -1;
+  }
+}
+
+/* ---------- Money (M12): everyday entry ---------- */
+.money-chips {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  margin: 2px 0 8px;
+}
+.money-types.three {
+  grid-template-columns: repeat(3, 1fr);
+}
+.money-qa-head {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+.money-qa-head h1 {
+  flex: 1;
+  margin: 0;
+}
+.money-icon {
+  min-width: 44px;
+  min-height: 44px;
+  font-size: 1.3rem;
+  border-radius: 999px;
+}
+.money-qa-amountbox {
+  text-align: center;
+  margin: 6px 0;
+}
+.money-qa-amount {
+  font-size: 2.4rem;
+  font-weight: 700;
+  font-variant-numeric: tabular-nums;
+}
+.money-qa-amount.fresh {
+  color: var(--muted);
+}
+.money-qa-calc {
+  color: var(--muted);
+  min-height: 1.2em;
+  font-variant-numeric: tabular-nums;
+}
+.money-keypad {
+  display: grid;
+  grid-template-columns: repeat(4, 1fr);
+  gap: 6px;
+  margin-bottom: 10px;
+}
+.money-keypad button {
+  min-height: 48px;
+  font-size: 1.25rem;
+  font-variant-numeric: tabular-nums;
+}
+.money-keypad button.op {
+  color: var(--sig);
+}
+.money-sugg {
+  display: flex;
+  gap: 6px;
+  overflow-x: auto;
+  padding-bottom: 4px;
+}
+.money-sugg-chip {
+  flex: 0 0 auto;
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  text-align: left;
+  max-width: 220px;
+  padding: 6px 10px;
+}
+.money-sugg-chip span {
+  color: var(--muted);
+  font-size: 0.8rem;
+}
+.money-past {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  margin: 4px 0;
+}
+.money-catgrid {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(96px, 1fr));
+  gap: 6px;
+}
+.money-catgrid button {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 2px;
+  padding: 8px 4px;
+  font-size: 0.85rem;
+  line-height: 1.2;
+}
+.money-catgrid button[aria-pressed="true"],
+.money-catgrid button.more:hover {
+  border-color: var(--sig);
+}
+.money-catgrid button[aria-pressed="true"] {
+  background: var(--sig);
+  color: var(--on);
+}
+.money-catgrid button span {
+  font-size: 1.2rem;
+}
+.money-heard {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  align-items: center;
+  color: var(--muted);
+}
+.money-save {
+  position: sticky;
+  bottom: 0;
+  padding: 8px 0;
+  background: inherit;
+}
+.money-more {
+  margin: 8px 0;
+}
+.money-date {
+  margin-top: 4px;
+}
+.money-receipt-pic {
+  width: 100%;
+  height: auto;
+  border-radius: 8px;
+}
+.money-item-row {
+  display: grid;
+  grid-template-columns: auto 1fr minmax(0, 9em) auto;
+  gap: 6px;
+  align-items: center;
+  padding: 4px 0;
+}
+.money-receipts {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  align-items: center;
+}
+.money-receipt img {
+  width: 96px;
+  height: 96px;
+  object-fit: cover;
+  border-radius: 6px;
+  display: block;
+}
+.money-receipt-record {
+  flex: 1 1 100%;
+  border: 1px solid var(--line, #ddd);
+  border-radius: 8px;
+  padding: 8px 10px;
+  font-size: 0.92em;
+}
+.money-receipt-record table {
+  width: 100%;
+  border-collapse: collapse;
+}
+.money-receipt-record td {
+  padding: 2px 0;
+}
+.money-receipt-record td.money-amt,
+.money-receipt-total {
+  text-align: right;
+}
+.money-receipt-total {
+  display: flex;
+  justify-content: space-between;
+  font-weight: 600;
+  border-top: 1px dashed var(--line, #ddd);
+  margin-top: 4px;
+  padding-top: 4px;
+}
+.money-receipt-record pre {
+  white-space: pre-wrap;
+  font-size: 0.85em;
+}
+.money-keep-photo {
+  display: flex;
+  gap: 6px;
+  align-items: center;
+}
+.money-select {
+  width: 22px;
+  height: 22px;
+  margin-right: 8px;
+  flex: 0 0 auto;
+}
+.money-bulkbar {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  align-items: center;
+  position: sticky;
+  bottom: 0;
+  z-index: 2;
+  padding: 8px;
+  margin: 0 -8px;
+  border-radius: 12px;
+  background: var(--bg1, #13231d);
+  box-shadow: 0 -4px 16px rgba(0, 0, 0, 0.35);
+}
+.money-bulkbar select {
+  width: auto;
+}
+.money-filters {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(150px, 1fr));
+  gap: 6px;
+}
+.money-cal-head {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+}
+.money-cal-grid {
+  display: grid;
+  grid-template-columns: repeat(7, minmax(0, 1fr));
+  gap: 3px;
+}
+.money-cal-dow {
+  text-align: center;
+  color: var(--muted);
+  font-size: 0.8rem;
+}
+.money-cal-cell {
+  position: relative;
+  min-height: 52px;
+  padding: 3px;
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  font-size: 0.75rem;
+  background: color-mix(in srgb, var(--sig) calc(var(--shade, 0) * 70%), transparent);
+}
+.money-cal-cell.blank {
+  background: none;
+  border: none;
+}
+.money-cal-cell.today {
+  outline: 2px solid var(--sig);
+}
+.money-cal-cell .n {
+  font-weight: 600;
+}
+.money-cal-cell .mark,
+.money-cal-cell .bill {
+  position: absolute;
+  top: 2px;
+  right: 4px;
+}
+.money-cal-cell .bill {
+  top: auto;
+  bottom: 2px;
+}
+.money-cal-cell .amt {
+  margin-top: auto;
+  font-variant-numeric: tabular-nums;
+}
+.money-spark {
+  width: 100%;
+  height: 60px;
+  margin: 4px 0 8px;
+}
+.money-spark polyline {
+  fill: none;
+  stroke: var(--sig);
+  stroke-width: 2;
+  vector-effect: non-scaling-stroke;
+}
+.money-spark line.zero {
+  stroke: var(--line);
+  stroke-dasharray: 4 4;
+}
+.money-progress {
+  position: relative;
+  height: 24px;
+  border-radius: 12px;
+  background: var(--line);
+  overflow: hidden;
+  margin: 6px 0;
+}
+.money-progress div {
+  height: 100%;
+  background: var(--sig);
+}
+.money-progress span {
+  position: absolute;
+  inset: 0;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  font-size: 0.8rem;
+}
+.money-diff {
+  font-weight: 600;
+  font-variant-numeric: tabular-nums;
+}
+.money-diff.ok {
+  color: var(--ok);
+}
+.money-warn {
+  color: var(--bad);
+}
+.money-due .item {
+  gap: 6px;
+}
+
+/* M13: import and export */
+.money-drop {
+  display: grid;
+  gap: 0.4rem;
+  padding: 1.2rem;
+  border: 2px dashed var(--line, #ccc);
+  border-radius: 12px;
+  cursor: pointer;
+}
+.money-drop.over {
+  border-color: var(--accent);
+  background: color-mix(in srgb, var(--accent) 8%, transparent);
+}
+.money-map {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(10rem, 1fr));
+  gap: 0.5rem;
+  margin: 0.6rem 0;
+}
+.money-map label {
+  display: grid;
+  gap: 0.2rem;
+  font-size: 0.9em;
+}
+.money-preview {
+  overflow-x: auto;
+}
+.money-table {
+  width: 100%;
+  border-collapse: collapse;
+  font-size: 0.9em;
+}
+.money-table th,
+.money-table td {
+  text-align: left;
+  padding: 0.25rem 0.4rem;
+  border-bottom: 1px solid var(--line, #ddd);
+}
+.money-table td.num {
+  text-align: right;
+  white-space: nowrap;
+}
+.money-import progress {
+  width: 100%;
+}
+.money-import details {
+  margin: 0.5rem 0;
+}
+.money-list {
+  list-style: none;
+  padding: 0;
+  display: grid;
+  gap: 0.35rem;
+}
+.money-list li.row {
+  justify-content: space-between;
+}
+
+/* M14: planning */
+.money-tabs {
+  display: flex;
+  gap: 0.35rem;
+  overflow-x: auto;
+  margin-bottom: 0.8rem;
+}
+.money-tabs button {
+  white-space: nowrap;
+}
+.money-tabs button[aria-selected="true"] {
+  background: var(--accent);
+  color: var(--on);
+}
+.money-bar {
+  height: 0.55rem;
+  border-radius: 999px;
+  background: color-mix(in srgb, currentColor 12%, transparent);
+  overflow: hidden;
+  margin: 0.3rem 0;
+}
+.money-bar span {
+  display: block;
+  height: 100%;
+  background: var(--ok, #2f855a);
+}
+.money-bar span.warn {
+  background: var(--warn);
+}
+.money-bar span.over {
+  background: var(--bad);
+}
+.money-lines {
+  list-style: none;
+  padding: 0;
+  display: grid;
+  gap: 0.8rem;
+}
+.money-lines .row,
+.money-list li > .row {
+  justify-content: space-between;
+}
 .warn {
   color: var(--warn-text);
 }
+.money-grid td[contenteditable] {
+  min-width: 4.5rem;
+  outline-offset: -2px;
+}
+.money-grid td[contenteditable]:focus {
+  outline: 2px solid var(--accent);
+}
+.money-grid th:first-child {
+  position: sticky;
+  left: 0;
+  background: var(--card, #fff);
+}
+.money-spark {
+  width: 100%;
+  height: 60px;
+}
+.money-spark path {
+  fill: none;
+  stroke: var(--accent);
+  stroke-width: 2;
+  vector-effect: non-scaling-stroke;
+}
+.money-spark .zero {
+  stroke: currentColor;
+  opacity: 0.25;
+  vector-effect: non-scaling-stroke;
+}
+.money-plan-home {
+  display: grid;
+  gap: 0.5rem;
+}
+.money-plan-item {
+  display: grid;
+  text-align: left;
+  gap: 0.15rem;
+  width: 100%;
+}
+.money-plan-home .row {
+  justify-content: space-between;
+}
+.money-plan {
+  grid-column: 1 / -1;
+  min-width: 0;
+}
+.money-plan .row {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.5rem;
+}
+
+/* ---------- Money (M15): the laptop layout ----------
+   On a laptop Money uses the whole width, and every screen that would slide up on a phone opens
+   as a panel on the right instead. The list behind stays usable: clicking another entry or
+   account shows it in the same panel. Phones are unchanged. */
+@media (min-width: 1100px) {
+  body:has(.money) main,
+  body:has(.money) #topbar {
+    max-width: min(1600px, 100%);
+  }
+  body:has(.money).sheet-open {
+    overflow: auto;
+    touch-action: auto;
+  }
+  body:has(.money) #sheet {
+    background: transparent;
+    pointer-events: none;
+    align-items: stretch;
+    justify-content: flex-end;
+  }
+  body:has(.money) .sheet-body {
+    pointer-events: auto;
+    margin: 0;
+    width: 520px;
+    max-width: 40vw;
+    max-height: none;
+    height: 100dvh;
+    border-radius: 20px 0 0 20px;
+    box-shadow: -12px 0 40px rgba(0, 0, 0, 0.45);
+    animation: money-panel-in 0.16s ease-out;
+  }
+  body:has(.money).sheet-open .money {
+    margin-right: min(540px, 41vw);
+  }
+  body:has(.money).sheet-open .money-main {
+    grid-template-columns: repeat(auto-fill, minmax(320px, 1fr));
+  }
+  /* Entries as a table */
+  .money-entries .list > li.item {
+    display: grid;
+    grid-template-columns:
+      28px 96px minmax(140px, 1.4fr) minmax(110px, 1fr) minmax(110px, 1fr)
+      minmax(0, 1.4fr) 120px;
+    align-items: center;
+    gap: 10px;
+    padding: 6px 10px;
+    border-radius: 8px;
+  }
+  .money-entries .list > li.item:nth-child(even) {
+    background: color-mix(in srgb, var(--paper) 3%, transparent);
+  }
+  .money-entries .list > li.item:hover,
+  .money-entries .list > li.item.on {
+    background: color-mix(in srgb, var(--paper) 8%, transparent);
+  }
+  .money-entries .list > li.item > .main {
+    display: contents;
+  }
+  .money-entries .list > li.item .meta {
+    display: none;
+  }
+  .money-entries .list > li.item .money-col {
+    display: block;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+  .money-entries .list > li.item .title {
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+  .money-entries .list > li.item .money-amt {
+    text-align: right;
+    font-variant-numeric: tabular-nums;
+  }
+  .money-entries .list > li.item > .money-select {
+    grid-column: 1;
+  }
+  .money-thead {
+    display: grid !important;
+    grid-template-columns:
+      28px 96px minmax(140px, 1.4fr) minmax(110px, 1fr) minmax(110px, 1fr)
+      minmax(0, 1.4fr) 120px;
+    gap: 10px;
+    padding: 4px 10px;
+    font-size: 0.85em;
+    opacity: 0.8;
+    position: sticky;
+    top: 0;
+    background: var(--card);
+    z-index: 1;
+  }
+  .money-thead button {
+    all: unset;
+    cursor: pointer;
+    font-weight: 600;
+  }
+  .money-thead button:focus-visible {
+    outline: 2px solid var(--sig);
+  }
+  .money-thead .num {
+    text-align: right;
+  }
+  /* Accounts: wider rows, figures lined up */
+  .money-main .money-amt {
+    font-variant-numeric: tabular-nums;
+  }
+}
+.money-col,
+.money-thead {
+  display: none;
+}
+@keyframes money-panel-in {
+  from {
+    transform: translateX(24px);
+    opacity: 0;
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  body:has(.money) .sheet-body {
+    animation: none;
+  }
+}
+@media (min-width: 1100px) {
+  body:has(.money) .sheet-body {
+    padding-bottom: 96px;
+  }
+  .money-entries {
+    min-width: 0;
+    overflow: hidden;
+  }
+  /* With the panel open, the table drops its note column to keep the amounts in view. */
+  body.sheet-open .money-entries .list > li.item,
+  body.sheet-open .money-thead {
+    grid-template-columns: 28px 92px minmax(0, 1.4fr) minmax(0, 1fr) minmax(0, 1fr) 0 100px;
+  }
+  body.sheet-open .money-entries .list > li.item .money-col.muted,
+  body.sheet-open .money-thead > span:nth-of-type(2) {
+    visibility: hidden;
+    width: 0;
+  }
+}
+@media (min-width: 1100px) {
+  /* Plan: its cards side by side */
+  .money-plan > div:last-child {
+    display: grid;
+    grid-template-columns: repeat(auto-fit, minmax(380px, 1fr));
+    gap: 0 16px;
+    align-items: start;
+  }
+  .money-plan > div:last-child > .card:has(.money-grid) {
+    grid-column: 1 / -1;
+  }
+}
+
+/* ---------- Money (M15): reports ---------- */
+.money-reports {
+  grid-column: 1 / -1;
+  display: grid;
+  gap: 0 16px;
+  min-width: 0;
+}
+.money-rp-out,
+.money-rp-side {
+  min-width: 0;
+}
+@media (min-width: 900px) {
+  .money-rp-side > .card + .card {
+    margin-top: 16px;
+  }
+}
+.money-rp-build > summary {
+  font-weight: 700;
+  cursor: pointer;
+}
+.money-rp-build[open] > summary {
+  margin-bottom: 8px;
+}
+.money-rp-build label {
+  display: block;
+  margin: 6px 0;
+}
+.money-rp-build details {
+  margin: 6px 0;
+}
+.money-rp-checks {
+  max-height: 220px;
+  overflow: auto;
+  display: grid;
+  gap: 2px;
+  padding: 4px 0;
+  white-space: pre;
+}
+.money-rp-main > .row {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: space-between;
+  align-items: center;
+  gap: 8px;
+}
+.money-rp-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+.money-rp-total {
+  font-size: 1.15em;
+  font-weight: 600;
+}
+.money-rp-panes {
+  display: grid;
+  gap: 16px;
+}
+.money-rp-scroll {
+  overflow-x: auto;
+}
+.money-rp-svg {
+  width: 100%;
+  min-width: 320px;
+  height: auto;
+  display: block;
+}
+.money-rp-svg .axis {
+  stroke: currentColor;
+  opacity: 0.3;
+}
+.money-rp-svg .lbl {
+  font-size: 11px;
+  fill: currentColor;
+  opacity: 0.8;
+}
+.money-rp-svg .mid {
+  font-size: 15px;
+  font-weight: 700;
+  fill: currentColor;
+}
+.money-rp-svg.donut {
+  max-width: 260px;
+  min-width: 0;
+}
+.money-rp-donut {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 16px;
+  align-items: center;
+}
+.money-rp-svg .tap:focus,
+.money-rp-blocks .tap:focus,
+.money-rp-heat .tap:focus,
+.money-rp-table tr.tap:focus {
+  outline: 2px solid var(--sig);
+  outline-offset: 1px;
+}
+.money-rp-svg .tap,
+.money-rp-blocks .tap,
+.money-rp-heat .tap,
+.money-rp-table tr.tap {
+  cursor: pointer;
+}
+.money-rp-table tr.tap:hover {
+  background: color-mix(in srgb, var(--paper) 6%, transparent);
+}
+.money-rp-legend {
+  list-style: none;
+  padding: 0;
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px 14px;
+  font-size: 0.9em;
+}
+.money-rp-legend span {
+  display: inline-block;
+  width: 10px;
+  height: 10px;
+  border-radius: 3px;
+  margin-right: 6px;
+}
+.money-rp-blocks {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px;
+}
+.money-rp-blocks > div {
+  min-height: 70px;
+  border-radius: 8px;
+  padding: 8px;
+  color: #10161c;
+  display: grid;
+  align-content: start;
+  overflow: hidden;
+}
+.money-rp-heat {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 14px;
+}
+.money-rp-heat .grid {
+  display: grid;
+  grid-template-columns: repeat(7, 26px);
+  gap: 3px;
+}
+.money-rp-heat .grid span {
+  height: 26px;
+  border-radius: 5px;
+  font-size: 10px;
+  display: grid;
+  place-items: center;
+  background: color-mix(in srgb, var(--paper) 5%, transparent);
+}
+.money-rp-heat .grid span.blank {
+  background: none;
+}
+.money-rp-table {
+  overflow-x: auto;
+}
+.money-rp-table .num,
+.money-rp-table td.num {
+  text-align: right;
+  font-variant-numeric: tabular-nums;
+}
+.money-rp-print {
+  display: none;
+}
+@media (min-width: 1100px) {
+  .money-reports {
+    grid-template-columns: 300px minmax(0, 1fr);
+    align-items: start;
+  }
+  .money-rp-side {
+    position: sticky;
+    top: 12px;
+    max-height: calc(100dvh - 24px);
+    overflow: auto;
+  }
+  .money-rp-panes {
+    grid-template-columns: minmax(0, 0.85fr) minmax(0, 1.15fr);
+    align-items: start;
+  }
+  body.sheet-open .money-reports {
+    grid-template-columns: 260px minmax(0, 1fr);
+  }
+  body.sheet-open .money-rp-panes {
+    grid-template-columns: minmax(0, 1fr);
+  }
+}
+/* Printing a report (or saving it as a PDF): just the report, on white. */
+@media print {
+  body:has(.money-reports) #topbar,
+  body:has(.money-reports) #tabs,
+  body:has(.money-reports) .money-nav,
+  body:has(.money-reports) .money-rp-side,
+  body:has(.money-reports) .money-rp-actions,
+  body:has(.money-reports) #sheet {
+    display: none !important;
+  }
+  body:has(.money-reports) {
+    background: #fff !important;
+    color: #000 !important;
+  }
+  body:has(.money-reports) .money {
+    display: block;
+    margin: 0 !important;
+  }
+  body:has(.money-reports) .card {
+    box-shadow: none;
+    border: 0;
+    background: #fff;
+    color: #000;
+    backdrop-filter: none;
+  }
+  .money-rp-print {
+    display: block;
+    margin-bottom: 8px;
+  }
+  .money-rp-panes {
+    display: block;
+  }
+  .money-rp-table table {
+    width: 100%;
+    border-collapse: collapse;
+  }
+  .money-rp-table td,
+  .money-rp-table th {
+    border-bottom: 1px solid #ccc;
+    padding: 3px 6px;
+  }
+}
+@media (min-width: 1100px) {
+  body.sheet-open .money-rp-main > .row {
+    flex-direction: column;
+    align-items: flex-start;
+  }
+  body.sheet-open .money-rp-side {
+    display: none;
+  }
+  body.sheet-open .money-reports {
+    grid-template-columns: minmax(0, 1fr);
+  }
+}
+.money-rp-actions button {
+  white-space: nowrap;
+}
+
+/* M15: the monthly family summary and insights */
+.money-summary-words {
+  font-size: 1.1em;
+  line-height: 1.55;
+}
+.money-summary-grid {
+  display: grid;
+  grid-template-columns: repeat(3, 1fr);
+  gap: 10px;
+  margin: 10px 0;
+}
+.money-summary-grid > div {
+  background: color-mix(in srgb, var(--paper) 5%, transparent);
+  border-radius: 12px;
+  padding: 10px;
+}
+.money-summary-grid strong {
+  font-size: 1.3em;
+}
+.money-insights li {
+  display: flex;
+  justify-content: space-between;
+  gap: 8px;
+  align-items: flex-start;
+}
+@media print {
+  .money-summary-grid > div {
+    border: 1px solid #ccc;
+    background: #fff;
+  }
+}
 
 /* Phones: smaller type, tighter spacing, compact arrows (the laptop layout is unchanged) */
+.money-period > button,
+.money-cal-head > button {
+  flex: 0 0 auto;
+  min-width: 44px;
+  padding: 6px 12px;
+}
+.money-period > h2,
+.money-cal-head > h2 {
+  flex: 1;
+  text-align: center;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  margin: 0;
+}
+.money-period > select {
+  flex: 0 1 auto;
+  width: auto;
+}
 @media (max-width: 699px) {
   body {
     font-size: 15px;
@@ -2207,6 +3268,948 @@ li.menu-special textarea {
     padding: 8px 10px;
     min-height: 40px;
   }
+  .money-nav button,
+  .money-tabs button {
+    padding: 4px 10px;
+    min-height: 32px;
+    font-size: 0.92em;
+  }
+  .money-big {
+    font-size: 1.6rem;
+  }
+}
+
+/* M16: owed and owing */
+.money-owed {
+  padding: 8px 0;
+  border-bottom: 1px solid var(--line);
+}
+.money-owed-actions {
+  flex-wrap: wrap;
+  margin-top: 6px;
+}
+.money-owed-actions > * {
+  flex: 0 0 auto;
+  white-space: nowrap;
+}
+.money-nudge {
+  font-size: 0.9em;
+  margin-top: 4px;
+}
+
+/* M16: usual items at a shop */
+.money-usual-box summary {
+  cursor: pointer;
+  margin: 6px 0;
+}
+.money-usual {
+  align-items: center;
+}
+.money-usual > label {
+  flex: 1;
+}
+.money-usual > button.link {
+  flex: 0 0 auto;
+  padding: 4px 6px;
+}
+
+/* M16: the pulse and arranging Money's home */
+.money-pulse-row {
+  display: flex;
+  justify-content: space-between;
+  gap: 12px;
+  flex-wrap: wrap;
+}
+.money-pulse-row > div:last-child {
+  text-align: right;
+}
+.money-big.neg {
+  color: var(--bad);
+}
+.money-arrange {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+.money-arrange > label {
+  flex: 1;
+}
+.money-arrange > button {
+  min-width: 40px;
+}
+.today-money {
+  display: block;
+  width: 100%;
+  text-align: left;
+}
+
+/* =====================================================================
+   Money: the new look (Emerald + Slate). Only while Money is open: the
+   rest of the app keeps its theme. Light, green, sharp line icons.
+   ===================================================================== */
+body:has(.mx) {
+  color-scheme: light;
+  --mx-g0: #0a2e1f;
+  --mx-g1: #0f3d29;
+  --mx-g2: #14583a;
+  --mx-g3: #1f7a50;
+  --mx-mint: #e6f3ec;
+  --mx-mint2: #cfe8db;
+  --mx-track: #eef2ef;
+  --mx-neg: #c4472c;
+  --mx-warn: #8f5a0a;
+  --mx-other: #9aa89f;
+  --mx-pos: #14804f;
+  --mx-on: #ffffff;
+  --mx-surface: #ffffff;
+  --mx-tint: #f3f6f4;
+  --mx-shade: 13, 26, 19;
+  --mx-bar: #dbece2;
+  /* the header, the menus beside it and the app's tabs on a laptop */
+  --mx-head: radial-gradient(120% 140% at 85% 0%, #1f7a50 0%, #14583a 35%, #0f3d29 75%);
+  --mx-lock: linear-gradient(160deg, #0f3d29, #1f7a50);
+  --mx-net: linear-gradient(135deg, #14583a, #0f3d29);
+  --mx-hc: 255, 255, 255;
+  --mx-hok: #8fe0b4;
+  --mx-hover: #ff9a7a;
+  --mx-hbad: #ffe6df;
+  --mx-hbad-bg: rgba(255, 140, 110, 0.22);
+  --mx-rail: #0a2e1f;
+  --mx-drawer: #0f3d29;
+  --mx-side: #071f15;
+  --mx-rc: 255, 255, 255;
+  --mx-round: 20px;
+  --mx-display:
+    "Segoe UI Variable Display", "SF Pro Display", Inter, "Segoe UI", system-ui, sans-serif;
+  /* the app's own variables, so every Money screen and form follows */
+  --ink: #f3f6f4;
+  --ink2: #ffffff;
+  --ink3: #ffffff;
+  --paper: #0d1a13;
+  --muted: #5a695f;
+  --sig: #14583a;
+  --on: #ffffff;
+  --ok: #14804f;
+  --bad: #c4472c;
+  --warn-text: #8f5a0a;
+  --line: rgba(13, 26, 19, 0.1);
+  --card: #ffffff;
+  --sheet: #ffffff;
+  --nav: rgba(255, 255, 255, 0.96);
+  --bg1: #f3f6f4;
+  --bg2: #f3f6f4;
+  --glow: transparent;
+  --art-opacity: 0;
+  font-family: "Segoe UI Variable Text", "SF Pro Text", Inter, "Segoe UI", system-ui, sans-serif;
+  color: var(--paper);
+}
+html:has(.mx) {
+  background: var(--mx-page, #f3f6f4);
+}
+body:has(.mx)::after {
+  display: none;
+}
+body:has(.mx) #topbar {
+  display: none;
+}
+body:has(.mx) main {
+  max-width: none;
+  padding: 0 0 96px;
+}
+body:has(.mx) button.primary {
+  color: var(--mx-on);
+  border-radius: 14px;
+}
+body:has(.mx) input,
+body:has(.mx) select,
+body:has(.mx) textarea {
+  background: var(--mx-surface);
+  border: 1px solid rgba(var(--mx-shade), 0.14);
+}
+.mx .money-main button:not(.primary):not(.link):not(.mx-act):not(.chip),
+body:has(.mx) .sheet-body button:not(.primary):not(.link):not(.chip) {
+  background: var(--mx-surface);
+  border: 1px solid rgba(var(--mx-shade), 0.12);
+}
+body:has(.mx) .card,
+body:has(.mx) .sheet-body {
+  backdrop-filter: none;
+  -webkit-backdrop-filter: none;
+}
+body:has(.mx) .card {
+  background: var(--mx-surface);
+  border: 0;
+  border-radius: var(--mx-round);
+  padding: 16px;
+  margin: 0 0 14px;
+  box-shadow: 0 1px 2px rgba(var(--mx-shade), 0.04);
+}
+body:has(.mx) .card > h2:first-child,
+body:has(.mx) .card h2 {
+  margin: 0 0 12px;
+  font: 600 1rem var(--mx-display);
+  letter-spacing: -0.01em;
+  text-transform: none;
+  color: var(--paper);
+}
+body:has(.mx) .item {
+  background: transparent;
+  border: 0;
+  border-top: 1px solid var(--line);
+  border-radius: 0;
+  margin: 0;
+  padding: 10px 2px;
+}
+body:has(.mx) .list > .item:first-child {
+  border-top: 0;
+}
+body:has(.mx) .item:hover {
+  background: rgba(var(--mx-shade), 0.025);
+}
+body:has(.mx) .chip {
+  background: var(--mx-surface);
+  border: 1px solid var(--line);
+  border-radius: 99px;
+}
+body:has(.mx) .chip[aria-pressed="true"] {
+  background: var(--mx-g1);
+  border-color: var(--mx-g1);
+  color: var(--mx-on);
+}
+body:has(.mx) .money-big {
+  font: 600 1.9rem/1.1 var(--mx-display);
+  letter-spacing: -0.03em;
+}
+body:has(.mx) .money-amt,
+body:has(.mx) .num {
+  font-variant-numeric: tabular-nums;
+}
+body:has(.mx) .money-amt.neg,
+body:has(.mx) .neg {
+  color: var(--mx-neg);
+}
+body:has(.mx) #tabs {
+  background: var(--nav);
+  border-top: 1px solid var(--line);
+}
+
+/* the shell */
+.money.mx {
+  display: block;
+  gap: 0;
+}
+.mx-main {
+  min-width: 0;
+}
+.mx-i {
+  display: inline-grid;
+  place-items: center;
+  flex: none;
+}
+.mx-i svg {
+  stroke: currentColor;
+  fill: none;
+  stroke-width: 1.6;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+}
+.mx-rail {
+  display: none;
+}
+.mx-ib {
+  width: 40px;
+  height: 40px;
+  min-height: 40px;
+  padding: 0;
+  border-radius: 12px;
+  display: grid;
+  place-items: center;
+  background: rgba(var(--mx-hc), 0.12);
+  border: 0;
+  color: rgb(var(--mx-hc));
+}
+.mx-head {
+  background: var(--mx-head);
+  color: rgb(var(--mx-hc));
+  padding: 10px 16px 18px;
+}
+.mx-head.mx-home {
+  padding-bottom: 72px;
+}
+.mx-bar {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+.mx-title {
+  flex: 1;
+  margin: 0;
+  text-align: center;
+  font: 600 0.95rem var(--mx-display);
+  letter-spacing: 0.14em;
+  text-transform: uppercase;
+  color: rgb(var(--mx-hc));
+}
+.mx-hero {
+  text-align: center;
+  margin-top: 10px;
+}
+.mx-lbl {
+  font-size: 0.85rem;
+  color: rgba(var(--mx-hc), 0.9);
+}
+.mx-big {
+  font: 600 2.8rem/1.05 var(--mx-display);
+  letter-spacing: -0.035em;
+  margin: 4px 0 8px;
+  font-variant-numeric: tabular-nums;
+}
+.mx-big small {
+  font-size: 0.5em;
+  opacity: 0.65;
+}
+.mx-chip {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  font-size: 0.8rem;
+  font-weight: 600;
+  padding: 4px 10px;
+  border-radius: 99px;
+  background: rgba(var(--mx-hc), 0.14);
+}
+.mx-chip.bad {
+  background: var(--mx-hbad-bg);
+  color: var(--mx-hbad);
+}
+.mx-pbar {
+  height: 6px;
+  border-radius: 3px;
+  background: rgba(var(--mx-hc), 0.16);
+  margin: 12px auto 0;
+  max-width: 320px;
+  overflow: hidden;
+}
+.mx-pbar i {
+  display: block;
+  height: 100%;
+  border-radius: 3px;
+  background: var(--mx-hok);
+}
+.mx-pbar i.over {
+  background: var(--mx-hover);
+}
+.mx-kv {
+  display: flex;
+  justify-content: center;
+  gap: 24px;
+  margin-top: 14px;
+  font-size: 0.75rem;
+  color: rgba(var(--mx-hc), 0.88);
+}
+.mx-kv b {
+  display: block;
+  font: 600 1rem var(--mx-display);
+  color: rgb(var(--mx-hc));
+  letter-spacing: -0.02em;
+  font-variant-numeric: tabular-nums;
+}
+.mx-acts {
+  background: var(--mx-surface);
+  border-radius: 22px;
+  padding: 14px 6px 12px;
+  margin: -56px 14px 0;
+  position: relative;
+  box-shadow: 0 10px 30px rgba(var(--mx-shade), 0.1);
+  display: grid;
+  grid-template-columns: repeat(4, 1fr);
+  row-gap: 12px;
+}
+.mx-act {
+  all: unset;
+  cursor: pointer;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 6px;
+  font-size: 0.72rem;
+  font-weight: 500;
+  color: var(--paper);
+}
+.mx-act-ic {
+  width: 44px;
+  height: 44px;
+  border-radius: 14px;
+  display: grid;
+  place-items: center;
+  background: var(--mx-mint);
+  color: var(--mx-g2);
+  transition: background 0.15s;
+}
+.mx-act:hover .mx-act-ic {
+  background: var(--mx-mint2);
+}
+.mx-act.lead .mx-act-ic {
+  background: var(--mx-g2);
+  color: var(--mx-on);
+}
+.mx-act:focus-visible .mx-act-ic {
+  outline: 2px solid var(--mx-g2);
+  outline-offset: 2px;
+}
+.mx .money-main {
+  padding: 16px 14px 20px;
+}
+.mx-scrim {
+  position: fixed;
+  inset: 0;
+  background: rgba(0, 0, 0, 0.4);
+  opacity: 0;
+  pointer-events: none;
+  transition: opacity 0.2s;
+  z-index: 60;
+}
+.mx-drawer {
+  position: fixed;
+  inset: 0 auto 0 0;
+  width: min(300px, 82vw);
+  transform: translateX(-102%);
+  transition: transform 0.22s;
+  z-index: 61;
+  padding: calc(16px + env(safe-area-inset-top)) 12px 24px;
+  overflow: auto;
+  background: var(--mx-drawer);
+  color: rgb(var(--mx-rc));
+}
+.mx-menu-open .mx-scrim {
+  opacity: 1;
+  pointer-events: auto;
+}
+.mx-menu-open .mx-drawer {
+  transform: none;
+}
+.mx-drawer-head {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  margin: 0 4px 8px;
+  font: 600 1.1rem var(--mx-display);
+}
+.mx-grp {
+  font-size: 0.7rem;
+  letter-spacing: 0.12em;
+  text-transform: uppercase;
+  opacity: 0.5;
+  margin: 16px 8px 4px;
+}
+.mx-drawer button:not(.mx-ib) {
+  all: unset;
+  box-sizing: border-box;
+  cursor: pointer;
+  width: 100%;
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  padding: 10px 8px;
+  border-radius: 10px;
+}
+.mx-drawer button[aria-current="page"],
+.mx-drawer button:not(.mx-ib):hover {
+  background: rgba(var(--mx-rc), 0.1);
+}
+.mx-drawer .mx-ib {
+  background: rgba(var(--mx-rc), 0.12);
+  color: rgb(var(--mx-rc));
+}
+@media (prefers-reduced-motion: reduce) {
+  .mx-drawer,
+  .mx-scrim {
+    transition: none;
+  }
+}
+
+/* cards and pieces */
+.mx-ch {
+  display: flex;
+  justify-content: space-between;
+  align-items: baseline;
+  gap: 8px;
+  margin-bottom: 12px;
+}
+body:has(.mx) .mx-ch h2 {
+  margin: 0;
+}
+.mx-ch .link {
+  font-weight: 600;
+  font-size: 0.85rem;
+  padding: 0;
+}
+.mx-donut {
+  display: flex;
+  gap: 16px;
+  align-items: center;
+}
+.mx-ring {
+  width: 128px;
+  height: 128px;
+  flex: none;
+}
+.mx-ring-n {
+  font: 600 22px var(--mx-display);
+  letter-spacing: -0.03em;
+  fill: var(--paper);
+}
+.mx-ring-n.over {
+  fill: var(--mx-neg);
+}
+.mx-ring-l {
+  font-size: 10.5px;
+  fill: var(--muted);
+}
+.mx-legend {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  flex: 1;
+  min-width: 0;
+  display: grid;
+  gap: 7px;
+  font-size: 0.85rem;
+}
+.mx-legend li {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+.mx-legend b {
+  margin-left: auto;
+  font-weight: 600;
+  font-variant-numeric: tabular-nums;
+}
+.mx-dot {
+  width: 9px;
+  height: 9px;
+  border-radius: 3px;
+  flex: none;
+}
+.mx-pace {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 8px;
+  margin-top: 12px;
+}
+.mx-pace > div {
+  background: var(--mx-tint);
+  border-radius: 14px;
+  padding: 10px 12px;
+  font-size: 0.75rem;
+  color: var(--muted);
+}
+.mx-pace b {
+  display: block;
+  font: 600 1.05rem var(--mx-display);
+  color: var(--paper);
+  letter-spacing: -0.02em;
+  font-variant-numeric: tabular-nums;
+}
+.mx-pace b.neg {
+  color: var(--mx-neg);
+}
+.mx-pls {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+}
+.mx-pl {
+  padding: 9px 0;
+  border-top: 1px solid var(--line);
+}
+.mx-pl:first-child {
+  border-top: 0;
+  padding-top: 0;
+}
+.mx-pl-r {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  font-size: 0.88rem;
+}
+.mx-pl-ic {
+  width: 30px;
+  height: 30px;
+  border-radius: 10px;
+  display: grid;
+  place-items: center;
+  background: var(--mx-tint);
+  flex: none;
+}
+.mx-pl-n {
+  font-weight: 600;
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.mx-pl-v {
+  font-size: 0.8rem;
+  color: var(--muted);
+  white-space: nowrap;
+  font-variant-numeric: tabular-nums;
+}
+.mx-pl-v b {
+  color: var(--paper);
+}
+.mx-tag {
+  font-size: 0.75rem;
+  font-weight: 600;
+  margin-left: 6px;
+}
+.mx-tag.over {
+  color: var(--mx-neg);
+}
+.mx-tag.near {
+  color: var(--mx-warn);
+}
+.mx-tag.ok {
+  color: var(--mx-pos);
+}
+.mx-track {
+  height: 6px;
+  border-radius: 3px;
+  background: var(--mx-track);
+  margin: 7px 0 0 40px;
+  overflow: hidden;
+}
+.mx-track i {
+  display: block;
+  height: 100%;
+  border-radius: 3px;
+}
+.mx-day {
+  font-size: 0.75rem;
+  font-weight: 600;
+  color: var(--muted);
+  padding: 10px 2px 2px;
+}
+.mx-bars {
+  width: 100%;
+  display: block;
+}
+.mx-bar {
+  fill: var(--mx-bar);
+}
+.mx-bar-now {
+  fill: var(--mx-g2);
+}
+.mx-bar-v {
+  font: 600 11px var(--mx-display);
+  fill: var(--paper);
+}
+.mx-bar-l {
+  font-size: 10.5px;
+  fill: var(--muted);
+}
+.mx-avg {
+  stroke: var(--muted);
+  stroke-dasharray: 3 4;
+  opacity: 0.6;
+}
+body:has(.mx) .money-net {
+  background: var(--mx-net);
+  color: rgb(var(--mx-hc));
+}
+body:has(.mx) .money-net .muted,
+body:has(.mx) .money-net button.link {
+  color: rgba(var(--mx-hc), 0.8);
+}
+body:has(.mx) .money-group {
+  font: 600 1rem var(--mx-display);
+}
+
+/* laptop: the rail, a wide header and three columns on the home */
+@media (min-width: 900px) {
+  .money.mx {
+    display: grid;
+    grid-template-columns: 84px minmax(0, 1fr);
+    align-items: start;
+  }
+  .mx-rail {
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    gap: 2px;
+    background: var(--mx-rail);
+    color: rgb(var(--mx-rc));
+    padding: 10px 0;
+    position: sticky;
+    top: 0;
+    height: calc(100dvh - var(--tabs) - env(safe-area-inset-bottom));
+    overflow-y: auto;
+    scrollbar-width: none;
+  }
+  .mx-logo {
+    width: 38px;
+    height: 38px;
+    border-radius: 12px;
+    background: linear-gradient(140deg, #3fb37a, var(--mx-g2));
+    display: grid;
+    place-items: center;
+    margin-bottom: 8px;
+    flex: none;
+  }
+  .mx-rail button {
+    all: unset;
+    box-sizing: border-box;
+    cursor: pointer;
+    width: 70px;
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    gap: 3px;
+    padding: 5px 0;
+    border-radius: 14px;
+    font-size: 0.66rem;
+    color: rgba(var(--mx-rc), 0.68);
+    flex: none;
+  }
+  .mx-rail button[aria-current="page"],
+  .mx-rail button:hover {
+    background: rgba(var(--mx-rc), 0.12);
+    color: rgb(var(--mx-rc));
+  }
+  .mx-rail button:focus-visible {
+    outline: 2px solid var(--mx-hok);
+  }
+  .mx-grow {
+    flex: 1;
+  }
+  .mx-burger,
+  .mx-drawer,
+  .mx-scrim {
+    display: none !important;
+  }
+  .mx-head {
+    padding: 18px 28px 22px;
+  }
+  .mx-head.mx-home {
+    padding-bottom: 80px;
+  }
+  .mx-title {
+    text-align: left;
+  }
+  .mx-hero {
+    text-align: left;
+    display: grid;
+    grid-template-columns: auto 1fr;
+    gap: 48px;
+    align-items: end;
+  }
+  .mx-big {
+    font-size: 3.2rem;
+  }
+  .mx-pbar {
+    margin: 12px 0 0;
+  }
+  .mx-kv {
+    justify-content: flex-start;
+    margin: 0 0 6px;
+    gap: 34px;
+  }
+  .mx-acts {
+    grid-template-columns: repeat(4, 1fr);
+    margin: -58px 28px 0;
+  }
+  .mx .money-main {
+    padding: 20px 28px 28px;
+  }
+  .mx-col {
+    display: contents;
+  }
+  .money-main.money-pack {
+    grid-auto-rows: 1px;
+    grid-auto-flow: row dense;
+    row-gap: 0;
+  }
+  body:has(.mx) .card {
+    margin: 0;
+  }
+}
+@media (min-width: 1100px) {
+  body:has(.mx) main,
+  body:has(.mx) #topbar {
+    max-width: none;
+  }
+  body:has(.mx).sheet-open .money {
+    margin-right: min(540px, 41vw);
+  }
+  body:has(.mx) .sheet-body {
+    box-shadow: -12px 0 40px rgba(var(--mx-shade), 0.18);
+  }
+  body:has(.mx) .money-entries .list > li.item:nth-child(even) {
+    background: rgba(var(--mx-shade), 0.02);
+  }
+  body:has(.mx) .money-entries .list > li.item:hover,
+  body:has(.mx) .money-entries .list > li.item.on {
+    background: var(--mx-mint);
+  }
+}
+/* Report buttons: their own row of small pills, never squashed */
+body:has(.mx) .money-rp-actions {
+  flex: 1 1 100%;
+  justify-content: flex-start;
+}
+body:has(.mx) .money-rp-actions > button {
+  flex: 0 0 auto;
+  min-height: 36px;
+  padding: 6px 14px;
+  border-radius: 99px;
+  font-size: 0.85rem;
+}
+body:has(.mx) .money-rp-main > .row > h2 {
+  flex: 1 1 auto;
+}
+@media (min-width: 1100px) {
+  body:has(.mx) .money-rp-actions {
+    flex: 0 0 auto;
+  }
+}
+/* the period before, on its own line under a report's total */
+.money-rp-before {
+  display: block;
+  font-size: 0.85rem;
+  font-weight: 400;
+  margin-top: 2px;
+}
+/* Home: + Entry and + Account the same size */
+.mx .money-main > .row > button {
+  min-height: 44px;
+  margin: 0;
+  border-radius: 14px;
+}
+
+/* Money: compact controls (buttons, fields, ticks) */
+.mx .money-main,
+body:has(.mx) .sheet-body {
+  font-size: 0.94rem;
+}
+.mx .money-main button,
+body:has(.mx) .sheet-body button {
+  min-height: 38px;
+  padding: 7px 14px;
+  border-radius: 11px;
+}
+.mx .money-main button.link,
+body:has(.mx) .sheet-body button.link {
+  min-height: 0;
+  padding: 4px 0;
+}
+.mx .money-main button.mx-act {
+  min-height: 0;
+  padding: 0;
+}
+.mx .money-main input:not([type="checkbox"]):not([type="radio"]),
+.mx .money-main select,
+body:has(.mx) .sheet-body input:not([type="checkbox"]):not([type="radio"]),
+body:has(.mx) .sheet-body select {
+  min-height: 40px;
+  padding: 8px 12px;
+  border-radius: 11px;
+}
+body:has(.mx) .check {
+  margin: 8px 0;
+  font-size: 0.94rem;
+}
+body:has(.mx) .check input {
+  width: 18px;
+  height: 18px;
+  min-height: 18px;
+  accent-color: var(--mx-g2);
+}
+body:has(.mx) .money-big {
+  font-size: 1.6rem;
+}
+.mx .money-main > .row > button,
+.mx .money-main .money-add {
+  min-height: 40px;
+  width: auto;
+}
+/* Settings → Set up rows */
+.mx-setup .mx-row {
+  all: unset;
+  box-sizing: border-box;
+  cursor: pointer;
+  width: 100%;
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  padding: 10px 4px;
+  border-top: 1px solid var(--line);
+  color: var(--mx-g2);
+}
+.mx-setup .mx-row:first-of-type {
+  border-top: 0;
+}
+.mx-setup .mx-row > span:nth-child(2) {
+  flex: 1;
+  display: flex;
+  flex-direction: column;
+  color: var(--paper);
+}
+.mx-setup .mx-row small {
+  color: var(--muted);
+}
+.mx-setup .mx-row:hover {
+  background: rgba(var(--mx-shade), 0.03);
+}
+.mx-setup .mx-row:focus-visible {
+  outline: 2px solid var(--mx-g2);
+}
+.mx-chev {
+  color: var(--muted);
+  font-size: 1.3rem;
+}
+/* the rail stays in place while the page scrolls */
+@media (min-width: 900px) {
+  .mx-rail {
+    position: fixed;
+    left: 0;
+    top: 0;
+    width: 84px;
+    z-index: 5;
+    padding-top: 14px;
+  }
+  .mx-main {
+    grid-column: 2;
+  }
+  .mx-rail button {
+    padding: 7px 0;
+    gap: 4px;
+  }
+}
+/* a file picker that looks like a button */
+.money-filebtn {
+  margin: 0;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  min-height: 38px;
+  padding: 7px 14px;
+  border-radius: 11px;
+  background: var(--mx-g2, var(--sig));
+  color: var(--mx-on, var(--on));
+  font-weight: 600;
+  cursor: pointer;
+}
+.money-filebtn input {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  opacity: 0;
+}
+.money-filebtn:focus-within {
+  outline: 2px solid var(--mx-g2, var(--sig));
+  outline-offset: 2px;
 }
 
 /* Laptops: the app's tabs run down the left instead of along the bottom (phones keep the bottom bar) */
@@ -2238,12 +4241,635 @@ li.menu-special textarea {
   main {
     padding-bottom: 32px;
   }
+  /* in Money, its own rail sits just right of the app's tabs */
+  body:has(.mx) #tabs {
+    background: var(--mx-side);
+    border-right-color: rgba(var(--mx-rc), 0.08);
+  }
+  body:has(.mx) #tabs button {
+    color: rgba(var(--mx-rc), 0.62);
+  }
+  body:has(.mx) #tabs button[aria-current="page"] {
+    color: rgb(var(--mx-rc));
+  }
+  .mx-rail {
+    left: var(--side);
+    height: 100dvh;
+  }
+  body:has(.mx) main {
+    padding-bottom: 24px;
+  }
 }
 
+/* Quick add: Account and When side by side under the type buttons */
+.money-qa-where {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 0 16px;
+}
+@media (min-width: 560px) {
+  .money-qa-where {
+    grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
+  }
+}
+/* the save buttons: a solid bar fixed to the bottom of the form */
+.money-save {
+  background: var(--sheet, var(--ink2));
+  margin: 8px -16px -16px;
+  padding: 10px 16px calc(10px + env(safe-area-inset-bottom));
+  border-top: 1px solid var(--line);
+  box-shadow: 0 -8px 16px rgba(0, 0, 0, 0.06);
+  z-index: 2;
+}
+/* lookups (category, tags) */
+.money-lookup-in {
+  position: relative;
+}
+.money-lookup-list {
+  list-style: none;
+  margin: 4px 0 0;
+  padding: 4px;
+  position: absolute;
+  left: 0;
+  right: 0;
+  top: 100%;
+  z-index: 5;
+  background: var(--sheet, var(--ink2));
+  border: 1px solid var(--line);
+  border-radius: 12px;
+  box-shadow: 0 10px 24px rgba(0, 0, 0, 0.14);
+  max-height: 280px;
+  overflow: auto;
+}
+.money-lookup-list[hidden] {
+  display: none;
+}
+.money-lookup-list li.muted {
+  padding: 8px 10px;
+}
+.money-lookup-list button {
+  all: unset;
+  box-sizing: border-box;
+  cursor: pointer;
+  width: 100%;
+  display: flex;
+  gap: 10px;
+  align-items: center;
+  padding: 8px 10px;
+  border-radius: 8px;
+}
+.money-lookup-list button:hover,
+.money-lookup-list button:focus-visible {
+  background: var(--mx-mint, rgba(255, 255, 255, 0.08));
+}
+.money-lookup-list button.new {
+  color: var(--sig);
+  font-weight: 600;
+}
+.money-lookup .money-chips {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+.money-lookup .money-chips:not(:empty) {
+  margin: 4px 0 6px;
+}
+.money-lookup .chip {
+  min-height: 32px;
+  padding: 4px 12px;
+  font-size: 0.88rem;
+}
+.money-lookup .chip.on {
+  background: var(--mx-g1, var(--sig));
+  border-color: var(--mx-g1, var(--sig));
+  color: var(--mx-on, var(--on));
+}
+.money-quick:not(:empty) {
+  margin-top: 8px;
+}
+.sheet-body > .money-save {
+  bottom: -24px;
+  margin-bottom: -24px;
+  padding-bottom: calc(14px + env(safe-area-inset-bottom));
+}
+/* the save bar sits on the very bottom edge of the form, on phones and in the laptop panel */
+.sheet-body:has(> .money-save) {
+  padding-bottom: 0 !important;
+}
+.sheet-body > .money-save {
+  position: sticky;
+  bottom: 0;
+  margin-bottom: 0;
+  padding-bottom: calc(14px + env(safe-area-inset-bottom));
+}
+/* When: Today, Yesterday and the date on one line */
+.money-qa-where > div:last-child {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px;
+}
+.money-qa-where > div:last-child > label {
+  flex: 0 0 100%;
+}
+.money-qa-where > div:last-child > .money-date {
+  flex: 1 1 140px;
+  width: auto;
+  margin: 0;
+}
+.money-qa-where {
+  align-items: start;
+}
+.money-qa-where > div:last-child {
+  align-content: flex-start;
+}
+
+/* Money: every tick box and radio small, wherever it sits (some forms don't wrap them in a label) */
+body:has(.mx) input[type="checkbox"],
+body:has(.mx) input[type="radio"] {
+  width: 18px;
+  height: 18px;
+  min-height: 18px;
+  flex: 0 0 18px;
+  padding: 0;
+  margin: 0 8px 0 0;
+  accent-color: var(--mx-g2);
+  vertical-align: middle;
+  border-radius: 4px;
+}
+/* fields inside a row size to their content instead of stretching */
+body:has(.mx) .sheet-body .row > select,
+.mx .money-main .row > select {
+  flex: 0 1 auto;
+  width: auto;
+  max-width: 60%;
+}
+.mx .money-main .money-thead button:not(.primary):not(.link):not(.mx-act):not(.chip) {
+  min-height: 0;
+  padding: 2px 0;
+  border: 0;
+  background: none;
+  border-radius: 0;
+}
+
+/* Two adults at once: both versions, side by side, at the top of the open form */
+.money-clash {
+  border: 1px solid var(--mx-g2, var(--sig));
+  border-radius: 14px;
+  padding: 12px 14px;
+  margin: 8px 0 14px;
+  background: var(--mx-mint, transparent);
+}
+.money-clash:focus {
+  outline: none;
+}
+.money-clash h2 {
+  margin: 0 0 2px;
+}
+.money-clash strong {
+  display: block;
+  margin-top: 10px;
+  font-size: 0.85rem;
+}
+.money-clash-pick {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
+  gap: 8px;
+  margin: 4px 0 8px;
+}
+.money-clash-pick button {
+  display: grid;
+  align-content: start;
+  gap: 2px;
+  text-align: left;
+  padding: 8px 12px;
+  background: var(--sheet, #fff);
+  border: 1px solid var(--line);
+  border-radius: 10px;
+  color: inherit;
+  overflow-wrap: anywhere;
+}
+.money-clash-pick button[aria-checked="true"] {
+  border-color: var(--mx-g2, var(--sig));
+  box-shadow: inset 0 0 0 1px var(--mx-g2, var(--sig));
+}
+.money-clash-pick small {
+  color: var(--muted);
+}
+.money-newer {
+  display: block;
+  width: 100%;
+  margin: 0 0 12px;
+  padding: 8px 14px;
+  border: 0;
+  border-radius: 12px;
+  background: var(--mx-mint, var(--ink2));
+  color: var(--mx-g2, var(--sig));
+  font-weight: 600;
+}
+
+/* The full entry form: two fields to a line where there's room */
+.money-form {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 150px), 1fr));
+  gap: 0 14px;
+  align-items: start;
+}
+.money-form > div {
+  min-width: 0;
+}
+.money-form > [hidden] {
+  display: none;
+}
+.money-form-acts {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  margin: 14px 0 4px;
+}
+body:has(.mx) .money-form-acts select,
+body:has(.mx) .money-form-acts button {
+  flex: 0 1 auto;
+  width: auto;
+  min-height: 34px;
+  margin: 0;
+  padding: 5px 12px;
+  font-size: 0.85rem;
+}
+body:has(.mx) .money-form .money-amount-input {
+  font-size: 1.1rem;
+  font-weight: 600;
+  padding: 7px 12px;
+}
+/* four kinds of entry fit across a phone */
+@media (max-width: 559px) {
+  body:has(.mx) .sheet-body .money-types:not(.three) button {
+    flex: 1 1 0;
+    min-width: 0;
+    padding: 6px 4px;
+    font-size: 0.82rem;
+  }
+}
+@media (min-width: 900px) {
+  .mx .money-main .money-thead {
+    align-items: center;
+    margin-top: 6px;
+  }
+}
+.money-teach input {
+  flex: 1 1 8em;
+  min-width: 0;
+}
+.money-grid tfoot td,
+.money-grid tfoot th {
+  font-weight: 700;
+  border-top: 2px solid var(--line);
+}
+/* Money: the chosen tab reads as chosen, and figures sit on the right */
+.mx .money-main .money-tabs button[aria-selected="true"]:not(.primary):not(.link) {
+  background: var(--mx-g2);
+  border-color: transparent;
+  color: var(--mx-on);
+}
+.mx .money-lines .row > *,
+.mx .money-list li.row > *,
+.mx .money-list li > .row:not(.money-owed-actions) > strong,
+.mx .money-list li > .row:not(.money-owed-actions) > span {
+  flex: 1 1 0;
+  min-width: 0;
+}
+.mx .money-lines .row > :last-child:not(:first-child),
+.mx .money-list li.row > :last-child:not(:first-child),
+.mx .money-list li > .row:not(.money-owed-actions) > span:last-child:not(:first-child) {
+  flex: 0 0 auto;
+  text-align: right;
+  font-variant-numeric: tabular-nums;
+}
+.mx .money-list .row.money-owed-actions {
+  justify-content: flex-start;
+}
+.mx .money-owed-actions > button {
+  flex: 0 0 auto;
+}
+.mx .money-owed-actions > span.muted {
+  flex: 1 1 auto;
+  align-self: center;
+}
+.mx .money-period {
+  align-items: center;
+}
+.mx .money-period > h2 {
+  margin: 0;
+}
+@media (min-width: 900px) {
+  .money-tabs {
+    flex-wrap: wrap;
+    overflow: visible;
+  }
+}
+/* the plan and close tables: names left, slim fields */
+body:has(.mx) .sheet-body .money-table input,
+body:has(.mx) .sheet-body .money-table select {
+  margin: 0;
+  width: 100%;
+  min-width: 0;
+}
+body:has(.mx) .sheet-body .money-table input {
+  text-align: right;
+}
+body:has(.mx) .sheet-body label > input,
+body:has(.mx) .sheet-body label > select,
+.mx .money-main label > input,
+.mx .money-main label > select {
+  color: var(--paper);
+}
+.mx .money-plan > div:last-child {
+  row-gap: 14px;
+}
+@media (min-width: 900px) {
+  .mx .money-main .money-tabs button:not(.primary):not(.link) {
+    min-height: 32px;
+    padding: 4px 12px;
+    border-radius: 9px;
+    font-size: 0.85rem;
+  }
+  body:has(.mx) .sheet-body .money-table input,
+  body:has(.mx) .sheet-body .money-table select {
+    min-height: 32px;
+    height: 32px;
+    padding-block: 2px;
+    border-radius: 8px;
+    font-size: 0.88rem;
+  }
+}
+@media (min-width: 900px) {
+  .mx .money-main .money-preview + button.primary {
+    width: auto;
+    min-width: 120px;
+    margin-top: 10px;
+  }
+  .mx .money-grid thead th:not(:first-child),
+  .mx .money-table th.num {
+    text-align: right;
+  }
+  /* one field on a wide card doesn't need the whole width */
+  .mx .money-main .card > label:not(.check),
+  .mx .money-main .card > label + button.primary {
+    max-width: 420px;
+  }
+}
+/* Home on a laptop: the menu on the left already has these, so each is there once */
+.money-repeat-next {
+  display: none;
+}
+.money-repeat-set > summary {
+  display: none;
+}
+@media (min-width: 900px) {
+  .mx-home .mx-add,
+  .mx-lock,
+  .mx-act.in-menu,
+  .mx .money-net.said,
+  .mx .money-adds > .primary {
+    display: none;
+  }
+  .money-repeat-next {
+    display: inline;
+  }
+  .money-repeat-set > summary {
+    display: list-item;
+    width: max-content;
+    cursor: pointer;
+    font-size: 0.85rem;
+    color: var(--muted);
+  }
+}
+.money-relock {
+  margin-bottom: 14px;
+}
+/* The lock looks like the rest of Money */
+.mx.mx-locked {
+  display: block;
+  min-height: 60vh;
+  padding: 72px 16px 32px;
+  background: var(--mx-lock) no-repeat top / 100% 190px;
+}
+body:has(.mx) .mx-locked .money-lock {
+  max-width: 420px;
+  margin: 0 auto;
+  padding: 20px;
+  border-radius: 18px;
+  box-shadow: 0 10px 30px rgba(var(--mx-shade), 0.12);
+}
+body:has(.mx) .mx-locked .money-setup {
+  max-width: 560px;
+  text-align: left;
+}
+/* Search boxes among the filters and in the bulk bar, the size of the drop-downs beside them */
+.money-pick {
+  min-width: 0;
+}
+.money-pick input {
+  margin: 0;
+}
+.money-bulkbar .money-pick {
+  flex: 0 1 150px;
+}
+.money-bulkbar .money-lookup-list {
+  min-width: 220px;
+}
+/* Just above the list, and in view while it scrolls (clip, unlike hidden, lets it stick) */
+body:has(.mx) {
+  overflow-x: clip;
+}
+body:has(.mx) main,
+.mx .money-entries {
+  overflow: clip;
+}
+.mx .money-bulkbar {
+  top: env(safe-area-inset-top);
+  bottom: auto;
+  margin: 6px 0;
+  background: var(--mx-mint);
+  box-shadow: none;
+}
+.mx .money-bulkbar[hidden] {
+  display: none;
+}
+body:has(.mx) .money-lookup-list button:not(.primary):not(.link):not(.chip):not(.mx-act) {
+  border: 0;
+  min-height: 0;
+}
+/* Repeats: a line between them */
+.mx .money-list > li:has(.money-repeat-set) {
+  padding: 8px 0;
+  border-bottom: 1px solid var(--line);
+}
+.mx .money-list > li:has(.money-repeat-set):last-child {
+  border-bottom: 0;
+}
+.money-tabs {
+  scrollbar-width: none;
+}
+.money-tabs::-webkit-scrollbar {
+  display: none;
+}
+@media (max-width: 899px) {
+  .mx .money-repeat-set .money-owed-actions > span.muted {
+    flex: 0 0 100%;
+  }
+  .mx .money-repeat-set .money-owed-actions > button {
+    flex: 1 1 0;
+  }
+}
+@media (min-width: 900px) {
+  /* "Change" at the end of the line that says when it's next */
+  .money-repeat-next {
+    display: block;
+    line-height: 22px;
+    margin-right: 80px;
+  }
+  .money-repeat-set {
+    margin-top: -22px;
+  }
+  .money-repeat-set > summary {
+    margin-left: auto;
+    line-height: 22px;
+  }
+  .mx .money-repeat-set .money-owed-actions > span.muted {
+    display: none; /* the line above says it */
+  }
+  .mx .money-main .money-filters :is(select, input),
+  .mx .money-main .money-bulkbar :is(select, input, button.danger) {
+    height: 34px;
+    min-height: 34px;
+    padding-block: 2px;
+    margin: 0;
+    border-radius: 9px;
+    font-size: 0.88rem;
+  }
+  .mx .money-main .money-bulkbar input[type="search"] {
+    width: 100%;
+  }
+  .mx .money-bulkbar .money-pick {
+    flex: 1 1 100px;
+  }
+  .mx .money-bulkbar select {
+    flex: 0 1 104px;
+    min-width: 0;
+  }
+  .money-filters {
+    align-items: center;
+  }
+  .money-filters > label {
+    text-align: right;
+    margin: 0;
+  }
+  /* ‹ 2026 › together, one slim row */
+  .mx .money-main .money-period > button:not(.primary):not(.link):not(.mx-act):not(.chip) {
+    min-width: 32px;
+    min-height: 32px;
+    height: 32px;
+    padding: 0;
+    border-radius: 9px;
+  }
+  .mx .money-main .money-period > select {
+    min-height: 32px;
+    height: 32px;
+    padding-block: 2px;
+    margin: 0 0 0 auto;
+    font-size: 0.88rem;
+  }
+  .mx .money-main .money-period > h2 {
+    flex: 0 0 auto;
+    min-width: 64px;
+  }
+}
 /* "Undo" in the pop-up reads in every theme */
-#toast button {
+#toast button,
+body:has(.mx) #toast button {
   color: inherit;
   font-weight: 700;
   text-decoration: underline;
   text-underline-offset: 3px;
+}
+/* On a phone the bulk bar is three short rows, not half the screen */
+@media (max-width: 899px) {
+  .mx .money-bulkbar:not([hidden]) {
+    display: grid;
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+  }
+  .mx .money-main .money-bulkbar :is(select, input, button.danger) {
+    width: 100%;
+    height: 38px;
+    min-height: 38px;
+    margin: 0;
+    padding: 2px 10px;
+    font-size: 0.88rem;
+  }
+  /* 16px while typing, or iPhones zoom in on the page */
+  .mx .money-main .money-bulkbar input:focus {
+    font-size: 16px;
+  }
+  .money-bulkbar .money-lookup-list {
+    left: auto;
+    right: 0;
+  }
+  .money-bulkbar .money-pick:nth-child(3n + 1) .money-lookup-list {
+    left: 0;
+    right: auto;
+  }
+}
+.money-filters {
+  align-items: center;
+}
+.money-pick .money-chips:empty {
+  display: none;
+}
+.money-pick,
+.money-pick .money-chips {
+  margin: 0;
+}
+@media (max-width: 899px) {
+  .mx .money-main .money-bulkbar input {
+    padding: 2px 8px;
+    font-size: 0.84rem;
+  }
+  .money-bulkbar input::-webkit-search-cancel-button {
+    display: none;
+  }
+}
+/* The calendar: seven days fit a phone, and the more a day spent the stronger its colour */
+.mx .money-main button.money-cal-cell:not(.primary):not(.link):not(.mx-act):not(.chip) {
+  min-height: 52px;
+  padding: 4px;
+  overflow: hidden;
+  background: color-mix(in srgb, var(--sig) calc(var(--shade, 0) * 32%), var(--mx-surface));
+}
+.money-cal-cell .short {
+  display: none;
+}
+@media (max-width: 699px) {
+  .money-cal-cell .full {
+    display: none;
+  }
+  .money-cal-cell .short {
+    display: inline;
+    font-size: 0.72rem;
+  }
+}
+/* The chosen one of a few buttons (Expense, Income…) shows as chosen */
+body:has(.mx)
+  :is(.sheet-body, .money-main)
+  button[aria-pressed="true"]:not(.primary):not(.link):not(.chip):not(.mx-act) {
+  background: var(--mx-g2);
+  border-color: var(--mx-g2);
+  color: var(--mx-on);
+}
+/* Save buttons side by side are the same height */
+.money-save.row {
+  align-items: stretch;
+}
+.money-save.row > button {
+  margin: 0;
 }

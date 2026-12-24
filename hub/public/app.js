@@ -38,6 +38,23 @@ const state = { tab: "today", household: null, me: null, refreshTimer: 0 };
 // ---------- DOM helper ----------
 
 /** h("div.item", {onclick}, child, "text") */
+/** A form being saved ignores more taps on Save, so a double tap never adds a thing twice. */
+function once(form, save) {
+  let busy = false;
+  return async (ev) => {
+    ev.preventDefault();
+    if (busy) return;
+    busy = true;
+    form.setAttribute("aria-busy", "true");
+    try {
+      await save(ev);
+    } finally {
+      busy = false;
+      form.removeAttribute("aria-busy");
+    }
+  };
+}
+
 function h(tag, attrs, ...children) {
   const [name, ...classes] = tag.split(".");
   const el = document.createElement(name || "div");
@@ -48,7 +65,8 @@ function h(tag, attrs, ...children) {
   }
   for (const [k, v] of Object.entries(attrs || {})) {
     if (v === undefined || v === null || v === false) continue;
-    if (k.startsWith("on")) el.addEventListener(k.slice(2), v);
+    if (k === "onsubmit") el.addEventListener("submit", once(el, v));
+    else if (k.startsWith("on")) el.addEventListener(k.slice(2), v);
     else if (k === "style" && typeof v === "object") Object.assign(el.style, v);
     else if (v === true) el.setAttribute(k, "");
     else el.setAttribute(k, String(v));
@@ -83,11 +101,27 @@ function render(...nodes) {
   );
 }
 
-function toast(message) {
+/** A short message at the bottom; with `undo`, a button that takes the thing back. */
+function toast(message, undo) {
   toastEl.textContent = message;
+  if (undo)
+    toastEl.append(
+      " ",
+      h(
+        "button.link",
+        {
+          type: "button",
+          onclick: async () => {
+            toastEl.hidden = true;
+            await undo();
+          },
+        },
+        "Undo",
+      ),
+    );
   toastEl.hidden = false;
   clearTimeout(toast.timer);
-  toast.timer = setTimeout(() => (toastEl.hidden = true), 3000);
+  toast.timer = setTimeout(() => (toastEl.hidden = true), undo ? 6000 : 3000);
 }
 
 // ---------- API ----------
@@ -346,7 +380,11 @@ function choreItem(c) {
           if (at) q.set("shop", at);
           if (c.recurrence && c.due_on) q.set("due", c.due_on);
           await api("POST", `chores/${c.id}/complete${String(q) && `?${q}`}`);
-          toast(c.recurrence ? "Done. See you next time." : "Done!");
+          toast(c.recurrence ? "Done. See you next time." : "Done!", async () => {
+            const back = c.recurrence && c.due_on ? `?due=${c.due_on}` : "";
+            await api("POST", `chores/${c.id}/reopen${back}`);
+            refresh();
+          });
           refresh();
         } catch (err) {
           tick.disabled = false;
@@ -420,7 +458,9 @@ async function boot() {
   else if (q.has("capture")) {
     history.replaceState(null, "", "/");
     openCaptureSheet();
-  } else checkInbox();
+  } else if (q.has("money"))
+    openMoneyFrom({ [q.get("money") === "scan" ? "scan" : "type"]: q.get("money") || "expense" });
+  else checkInbox();
 }
 
 async function loadHousehold() {
@@ -680,6 +720,9 @@ function tabFromHash() {
 
 function showApp() {
   tabs.hidden = false;
+  // Money is only for the adults' own phones: children never see the tab (the hub refuses too).
+  const adult = peopleById().get(state.me?.person_id)?.role === "adult";
+  tabs.querySelector('[data-tab="money"]').hidden = !adult;
   state.tab = tabFromHash() || state.tab;
   refresh();
   clearInterval(state.refreshTimer);
@@ -710,8 +753,9 @@ document.addEventListener("visibilitychange", () => {
 
 /** A refresh you didn't ask for (every minute, back to the app): stay where you were on the page. */
 async function quietRefresh() {
+  // Money looks for changes by itself (money.js) and redraws only when there are some.
   // Family is settings and tests: it's redrawn when opened, not while it's being used.
-  if (state.tab === "family") return;
+  if (state.tab === "money" || state.tab === "family") return;
   // Never redraw under someone's fingers: a half-typed item or an open picker would go.
   const at = document.activeElement;
   if (app.contains(at) && at.matches("input:not([type=checkbox]), textarea, select")) return;
@@ -740,6 +784,7 @@ async function refresh() {
     week: renderWeek,
     chores: renderChores,
     library: renderLibrary,
+    money: renderMoneyTab,
     family: renderFamily,
   }[tab];
   try {
@@ -750,6 +795,23 @@ async function refresh() {
     if (state.tab === tab && err.message !== "Signed out")
       render(h("p.error", err.message), h("button.primary", { onclick: refresh }, "Try again"));
   }
+}
+
+/** The Money tab's code loads only when an adult opens it. */
+/** A Home Screen shortcut or a shared receipt: opens Money's quick add (after unlocking). */
+async function openMoneyFrom(preset) {
+  history.replaceState(null, "", "/#money");
+  if (peopleById().get(state.me?.person_id)?.role !== "adult")
+    return toast("Money is only on the adults' own phones.");
+  state.tab = "money";
+  await refresh();
+  const { quickAddFrom } = await import("/money.js");
+  quickAddFrom(preset);
+}
+
+async function renderMoneyTab() {
+  const { renderMoney } = await import("/money.js");
+  await renderMoney({ h, render, toast, openSheet, closeSheet, token, tappable, touched });
 }
 
 /**
@@ -807,6 +869,45 @@ function fab(onclick, label) {
   return wrap;
 }
 
+/**
+ * "Spent this month" on Today: only an adult's own phone, and only while Money is unlocked on
+ * it (a locked phone, or anyone else's screen, shows nothing). Tapping opens Money.
+ */
+async function spentLine(box) {
+  const session = sessionStorage.getItem("openbaya.money.session");
+  if (!session) return;
+  try {
+    const res = await fetch("/api/v0/money/pulse", {
+      headers: { authorization: `Bearer ${token()}`, "x-money-session": session },
+    });
+    if (!res.ok) return;
+    const p = await res.json();
+    const f = (m) =>
+      new Intl.NumberFormat(undefined, { style: "currency", currency: p.currency }).format(m / 100);
+    box.replaceChildren(
+      h(
+        "button.card.today-money",
+        {
+          type: "button",
+          onclick: () => tabs.querySelector('[data-tab="money"]')?.click(),
+        },
+        h("span.muted", "Spent this month "),
+        h("b", f(p.spent_minor)),
+        p.plan
+          ? h(
+              "span.muted",
+              p.plan.left_minor < 0
+                ? ` · ${f(-p.plan.left_minor)} over the plan`
+                : ` · ${f(p.plan.left_minor)} left`,
+            )
+          : null,
+      ),
+    );
+  } catch {
+    /* Money unreachable: Today carries on without it */
+  }
+}
+
 async function renderToday() {
   const [agenda, coming, running, daily] = await Promise.all([
     api("GET", `agenda?from=${localDate()}&days=1`),
@@ -824,6 +925,8 @@ async function renderToday() {
         : "Good evening";
   const me = peopleById().get(state.me.person_id);
   const status = eventStatuses(day.events, now);
+  const moneyLine = h("div");
+  if (me?.role === "adult") spentLine(moneyLine);
 
   render(
     h("h1", `${greeting}${me ? `, ${me.display_name}` : ""}`),
@@ -863,6 +966,7 @@ async function renderToday() {
           ),
         )
       : null,
+    moneyLine,
     personCards(day, now),
     h(
       "div.cards",
@@ -4095,8 +4199,8 @@ window.addEventListener("popstate", () => {
   closeSheet({ fromHistory: true });
 });
 
-// Something typed isn't lost to a stray tap outside it, the Escape key or going back. A search
-// box doesn't count.
+// Something typed isn't lost to a stray tap outside it, the Escape key or going back. Money's
+// screens aren't <form>s, so there any field counts; a search box never does.
 let typed = false;
 const touched = () => {
   if (sheetOpen()) typed = true;
@@ -4104,8 +4208,8 @@ const touched = () => {
 sheetBody.addEventListener("input", (ev) => {
   if (
     ev.isTrusted &&
-    ev.target.form &&
-    ev.target.matches("textarea, input:not([type=checkbox], [type=search])")
+    (ev.target.form || document.querySelector(".money")) &&
+    ev.target.matches("textarea, input:not([type=checkbox], [type=search], [data-look])")
   )
     touched();
 });
@@ -5763,6 +5867,21 @@ async function takeShared() {
     const blob = file ? await (await cache.match("/share/file"))?.blob() : null;
     await caches.delete("openbaya-share");
     const f = blob ? new File([blob], file.name, { type: file.type }) : null;
+    // A photo could be a receipt: adults choose where it goes.
+    if (f && f.type.startsWith("image/") && peopleById().get(state.me?.person_id)?.role === "adult")
+      return openSheet(
+        h("h1", "What is it?"),
+        h(
+          "button.primary",
+          { type: "button", onclick: () => (closeSheet(), openCaptureSheet({ text, file: f })) },
+          "📅 Something for the family's days",
+        ),
+        h(
+          "button",
+          { type: "button", onclick: () => (closeSheet(), openMoneyFrom({ scan: true, file: f })) },
+          "🧾 A receipt for Money",
+        ),
+      );
     openCaptureSheet({ text, file: f });
   } catch {
     toast("Couldn't open what was shared. Try copy and paste.");
@@ -6022,11 +6141,16 @@ function copyDraft(e) {
 
 function openEventSheet(existing, draft) {
   const isEdit = Boolean(existing);
+  // A new event starts at the next full hour today, never at a time that has gone.
+  const nextHour = Number(clock24(Date.now()).slice(0, 2)) + 1;
+  const late = nextHour > 22;
+  const usualStart = (day) =>
+    day === localDate() && !late ? `${String(nextHour).padStart(2, "0")}:00` : "09:00";
   const startDate = existing
     ? existing.all_day
       ? existing.starts_at.slice(0, 10)
       : localDate(existing.starts_at)
-    : draft?.date || localDate();
+    : draft?.date || (late ? addDays(localDate(), 1) : localDate());
   const title = h("input", {
     value: existing?.title || draft?.title || "",
     maxlength: 200,
@@ -6061,7 +6185,9 @@ function openEventSheet(existing, draft) {
   const start = h("input", {
     type: "time",
     value:
-      existing && !existing.all_day ? clock24(existing.starts_at) : draft?.start_time || "09:00",
+      existing && !existing.all_day
+        ? clock24(existing.starts_at)
+        : draft?.start_time || usualStart(startDate),
     id: "estart",
   });
   const durations = [
@@ -6164,6 +6290,28 @@ function openEventSheet(existing, draft) {
   repeat.addEventListener("change", () => (untilBox.hidden = repeat.value === "none"));
   if (!existing && draft?.kind === "birthday") repeat.value = "yearly";
   untilBox.hidden = repeat.value === "none";
+  let startChosen = Boolean(existing || draft?.start_time);
+  const gone = h("p.warn", { role: "status" });
+  const showGone = () =>
+    (gone.textContent =
+      !isEdit &&
+      repeat.value === "none" &&
+      date.value &&
+      (allDay.checked
+        ? untilDay.value < localDate()
+        : start.value && Date.parse(zonedInstant(date.value, start.value)) < Date.now())
+        ? "That time has already passed, so no reminder will come."
+        : "");
+  start.addEventListener("change", () => {
+    startChosen = true;
+    showGone();
+  });
+  date.addEventListener("change", () => {
+    if (!startChosen && date.value) start.value = usualStart(date.value);
+    showGone();
+  });
+  for (const box of [untilDay, allDay, repeat]) box.addEventListener("change", showGone);
+  showGone();
   // Remind me: any of these, per event.
   const remindPicked = new Set(
     existing?.remind ?? draft?.remind ?? (draft?.kind === "birthday" ? ["eve", "morning"] : []),
@@ -6370,6 +6518,7 @@ function openEventSheet(existing, draft) {
       h("label.check", allDay, "All day"),
       untilRow,
       timeRow,
+      gone,
       isEdit ? null : h("label", { for: "erepeat" }, "Repeats"),
       isEdit ? null : repeat,
       isEdit ? null : untilBox,

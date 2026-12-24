@@ -26,7 +26,7 @@ capture, lists, the TV and Alexa.
 | **A family member reading another's private items**          | Private items are filtered on the hub, not just hidden on screen: other devices never receive them, and Alexa only reads family items.                                                                                                                                                                                                                     | Hub owners can read the database (see below).                                                                                                                                 |
 | **Fake Alexa requests**                                      | The `/alexa/<token>` endpoint checks Amazon's certificate URL, the certificate's dates and name, the RSA signature over the exact body, a 150-second timestamp window, and optionally the skill ID (`ALEXA_SKILL_ID`). The token in the path is a removable `speaker` device.                                                                              | The endpoint address is a secret: anyone who has it **and** a valid Amazon signature (i.e. another skill pointed at it) could use it, unless `ALEXA_SKILL_ID` is set. Set it. |
 | **Malicious content in a captured message or calendar feed** | Text is shown with `textContent`, never as HTML; feeds are parsed as data; fetched feeds have size and time limits.                                                                                                                                                                                                                                        | A feed can still add misleading events; remove the feed in Family → Calendars.                                                                                                |
-| **Capture sending family messages elsewhere**                | Readers (chrono, Tesseract, pdf.js) run in the phone's browser and are served by the hub itself. No AI service.                                                                                                                                                                                                                                            | None known. The phone's own OS and keyboard are outside our control.                                                                                                          |
+| **Capture sending family messages elsewhere**                | Readers (chrono, Tesseract, pdf.js, and PaddleOCR PP-OCRv5 on ONNX Runtime for receipts) run in the phone's browser and are served by the hub itself. No AI service. The PP-OCRv5 model files are fetched at build time and refused unless their SHA-256 matches the hashes pinned in `scripts/copy-vendor.mjs`.                                           | None known. The phone's own OS and keyboard are outside our control.                                                                                                          |
 | **A web page or injected script attacking the app**          | Every page is sent with a strict Content-Security-Policy: scripts only from the hub itself (no inline scripts, no outside hosts), no plug-ins, no framing (`frame-ancestors 'none'`, `X-Frame-Options: DENY`), no MIME sniffing, no referrer, HTTPS only (HSTS), camera and microphone only for the hub, location off. API answers carry the same headers. | The device token lives in the browser's storage; the policy and `textContent` rendering are what keep scripts away from it.                                                   |
 | **The iPhone Share menu link**                               | Each link belongs to one person, can only _send_, is stored as a hash, and is replaced when a new one is made. Items wait at most an hour, at most a few at once, 15 MB each, and only that person's phone can take them.                                                                                                                                  | Anyone who copies the link could send that person junk to review; make a new link to cut it off.                                                                              |
 | **A critical alert's "Got it" link**                         | Each alert has its own random key, checked in constant time; it can only stop that alert, nothing else.                                                                                                                                                                                                                                                    | None beyond stopping that one alert early.                                                                                                                                    |
@@ -46,6 +46,25 @@ Nothing is sent to OpenBaya's authors: there is no central service.
 
 ## Decisions and known gaps
 
+- **Money is for the adults' own phones, behind its own lock.** The hub checks on every Money
+  request that it comes from a phone belonging to an adult, and that Money is unlocked on it: a
+  passkey checked with the phone's own fingerprint or face, or a PIN (stored salted and slowly
+  hashed, locked for 15 minutes after 5 wrong tries). The unlock is kept only in that browser tab
+  and ends after a few quiet minutes, when the phone is given to someone else, or when it's
+  removed. Only an adult's phone can make someone an adult or pair a phone for an adult; the one
+  other way is the setup key, below. Every
+  change is recorded with who made it, and can be undone. Imported files are read on the device; the hub only gets entries, checks every account, payee, category and tag belongs to the family (and refuses another adult's private account), and limits each request. Export leaves out another adult's private accounts. Budgets, goals, round-ups and plans check every account, category, tag and person they name belongs to the family; summaries leave out another adult's private accounts. Repeats only add themselves when an adult opens Money, never on their own in the background. Money reminders go only to the adult's own Money phones (not the TV, guest TVs or the Echos, which notifyPerson would reach), are worked out from what that adult may see, and say only how many things there are on the lock screen unless the adult turns on names and amounts; the hub keeps which reminders went (a key and a date, no figures) for 60 days so each goes once. Owed and owing keeps only a name for the other person (outside the household), never their contact details; a private account's lending goes to a private holding account the other adult can't see. Reports count only accounts this adult may see; saved reports keep their settings, never figures; a report's text filter is bound as a value, never built into the query. TVs, guest TVs and Alexa get nothing,
+  except two things an adult can switch on: one "spent this month" line on the home TVs, and
+  Alexa answers (balances need their own switch). Anyone in the room can hear Alexa.
+  Receipt photos are kept in the family's own database (JPEG, PNG or WebP only, at most 1.5 MB
+  each, inside a family limit) and are served only to an unlocked adult. A deleted entry's receipts are set aside for Undo, count towards that limit, and go for good with it in Housekeeping. A receipt record (what
+  was read) is JSON of a fixed shape, at most 32 KB, checked by the hub; it is never stored or
+  shown as HTML: the app builds the page from it as text, so a crafted receipt can't inject markup. Receipts and speech are
+  read on the phone itself. Online exchange rates are off unless an adult turns them on; then the
+  hub asks frankfurter.app for the day's rates, sending only currency codes. Reconciled entries are
+  refused edits until set back to Cleared, and bulk changes and merges are undone as one, refused
+  if anything was changed since.
+
 - **No per-person accounts.** Devices belong to the household; any paired adult device can see
   family items and change settings. Children's phones should be paired as shared devices only if
   that's acceptable.
@@ -62,7 +81,13 @@ Nothing is sent to OpenBaya's authors: there is no central service.
 - **Secrets in addresses:** the Alexa endpoint and the Share menu link carry their token in the
   path, which Cloudflare's request logs can show. Don't share log access.
 - **The setup key** protects first setup and recovering the primary phone (locked for an hour after
-  repeated wrong keys). Use a long random one and keep it somewhere safe.
+  repeated wrong keys, counted before each check so tries sent together can't pass the limit).
+  A phone recovered with it counts as an adult's phone, unless it is set up for a child, and so can
+  be given a new Money PIN or passkey: whoever holds the setup key can reach Money. Use a long
+  random one and keep it somewhere safe.
+- **Removed Money items** stay in the history, so they can be put back, until an adult removes them
+  for good in Money → Settings → Housekeeping. That can't be undone, and never touches the other
+  adult's private ones.
 - **Backups** are the owner's job: `npx wrangler d1 export openbaya --remote`.
 - **Deleting everything:** delete the D1 database and the Worker in Cloudflare.
 

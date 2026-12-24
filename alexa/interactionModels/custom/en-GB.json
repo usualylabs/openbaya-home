@@ -250,6 +250,28 @@
           ]
         },
         {
+          "name": "SpentIntent",
+          "slots": [],
+          "samples": [
+            "how much have we spent this month",
+            "how much have we spent",
+            "what have we spent this month",
+            "what's our spending this month",
+            "how much did we spend this month"
+          ]
+        },
+        {
+          "name": "BalanceIntent",
+          "slots": [],
+          "samples": [
+            "what are our balances",
+            "what's our balance",
+            "how much is in our accounts",
+            "read our account balances",
+            "what's in the bank"
+          ]
+        },
+        {
           "name": "MissedIntent",
           "slots": [],
           "samples": [

@@ -42,7 +42,7 @@ What is planned next, milestone by milestone.
 - **One parser, three doors.** One shared parsing module (plain TypeScript, no AI) turns text into a _draft_. The phone runs it after reading a PDF or photo; the hub runs it on Alexa's sentences, which are short enough for the free CPU limit. `POST /api/v0/capture` saves a confirmed draft: event fields, kind, who it's for, and suggested prep tasks with due dates. Nothing is saved until a person confirms. The paste box, the share target and Alexa all use it.
 - **Free packages, no paid AI.** Capture is built from open-source JavaScript packages that run **in the phone's browser** (Cloudflare's free tier allows only ~10 ms of CPU per request, too little for PDF or image work in the hub):
   - **PDF text:** `pdfjs-dist` (Mozilla's PDF.js) reads text from council bin calendars, school letters, renewal letters and diet plans.
-  - **Photos and scanned PDFs:** `tesseract.js` (open-source OCR on the phone; the English language file downloads once and is cached).
+  - **Photos and scanned PDFs:** `tesseract.js` (open-source OCR on the phone; the English language file downloads once and is cached). Money's receipts use PaddleOCR's PP-OCRv5 mobile models on ONNX Runtime Web, also on the phone.
   - **Dates and times in sentences:** `chrono-node` turns "next Tuesday at 10" or "Sat 14th Dec 2–4pm" into real dates, set to UK date order.
   - **Everything else:** our own rules on top: title from the first line, place from address and postcode patterns, kind from keywords (party/birthday, GP/dentist, school/INSET/uniform, bin/recycling/garden waste, renew/policy/premium), £ amounts for renewals, bin colour and type from table rows.
   - **Calendar files:** `ical.js` (already used) for `.ics` attachments and feeds.

@@ -12,3 +12,5 @@ openbaya-keys.txt
 hub/.setup-secrets.json
 .claude/
 hub/public/vendor/qr/
+hub/public/vendor/paddle/
+hub/.cache/

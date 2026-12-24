@@ -54,4 +54,24 @@ describe("themes", () => {
         expect(contrast(c[k], bg), `${k} on ${bg}`).toBeGreaterThanOrEqual(4.5);
     expect(contrast(c["--on"], c["--sig"]), "text on the accent").toBeGreaterThanOrEqual(4.5);
   });
+
+  it.each([...THEMES])("Money can be read with %s", (t) => {
+    const c = tokens(
+      css,
+      (s) => s === "body:has(.mx)" || s === `[data-theme="${t}"] body:has(.mx)`,
+    );
+    for (const bg of [c["--mx-surface"], c["--mx-tint"]])
+      for (const k of [
+        "--paper",
+        "--muted",
+        "--mx-g2",
+        "--mx-neg",
+        "--mx-warn",
+        "--mx-pos",
+        "--bad",
+      ])
+        expect(contrast(c[k], bg), `${k} on ${bg}`).toBeGreaterThanOrEqual(4.5);
+    for (const k of ["--mx-g1", "--mx-g2"])
+      expect(contrast(c["--mx-on"], c[k]), `text on ${k}`).toBeGreaterThanOrEqual(4.5);
+  });
 });

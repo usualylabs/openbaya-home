@@ -14,6 +14,8 @@ export class HttpError extends Error {
     readonly status: number,
     readonly code: string,
     message?: string,
+    /** More for the app to show, sent beside the error. */
+    readonly extra?: Record<string, unknown>,
   ) {
     super(message ?? code);
   }

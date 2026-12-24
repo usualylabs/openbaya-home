@@ -3,6 +3,7 @@
 // from Family > Add Alexa, so the household link is a normal, revocable device.
 import { parseCapture, type Draft } from "../capture";
 import { completeChore, createChore } from "../chores";
+import { readSettings, spentThisMonth } from "../money/model";
 import type { Env } from "../env";
 import {
   createEvent,
@@ -145,6 +146,10 @@ async function respond(body: AlexaRequest, ctx: Ctx): Promise<Response> {
         }`,
       );
     }
+    case "SpentIntent":
+      return say(await moneySpent(ctx));
+    case "BalanceIntent":
+      return say(await moneyBalances(ctx));
     case "MissedIntent":
       return say(await missed(ctx.env, ctx.householdId));
     case "GiftIdeaIntent":
@@ -648,4 +653,41 @@ async function rememberUser(env: Env, householdId: string, body: AlexaRequest): 
       new Date().toISOString(),
     )
     .run();
+}
+
+// ---- Money: only what an adult has turned on in Money's settings ----
+
+function spokenAmount(minor: number, currency: string): string {
+  try {
+    return new Intl.NumberFormat("en-GB", { style: "currency", currency }).format(minor / 100);
+  } catch {
+    return `${(minor / 100).toFixed(2)} ${currency}`;
+  }
+}
+
+async function moneySpent(ctx: Ctx): Promise<string> {
+  const settings = await readSettings(ctx);
+  if (!settings.alexa_money)
+    return "Money questions are switched off. An adult can turn them on in Money's settings.";
+  const s = await spentThisMonth(ctx);
+  return `So far this month, the family has spent ${spokenAmount(s.minor, s.currency)} from shared accounts.`;
+}
+
+async function moneyBalances(ctx: Ctx): Promise<string> {
+  const settings = await readSettings(ctx);
+  if (!settings.alexa_money || !settings.alexa_balances)
+    return "Balances aren't read out loud. An adult can turn that on in Money's settings.";
+  const { results } = await ctx.env.DB.prepare(
+    `SELECT name, opening_minor + moved_minor AS balance FROM money_account
+      WHERE household_id = ? AND owner_id IS NULL AND archived = 0 AND currency = ?
+      ORDER BY sort, name LIMIT 6`,
+  )
+    .bind(ctx.householdId, settings.base_currency)
+    .all<{ name: string; balance: number }>();
+  if (!results.length) return "There are no shared accounts in Money yet.";
+  return (
+    results
+      .map((a) => `${a.name}: ${spokenAmount(a.balance, String(settings.base_currency))}`)
+      .join(". ") + "."
+  );
 }

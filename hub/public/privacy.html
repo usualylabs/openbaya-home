@@ -19,8 +19,9 @@
       <h2>It's read on your phone</h2>
       <p>
         When you paste a message, pick a photo or PDF, or share something to OpenBaya, your phone
-        does the reading. Dates come from a small date reader, photos from a text reader
-        (Tesseract), and PDFs from Mozilla's PDF reader. All of them run inside the app.
+        does the reading. Dates come from a small date reader, photos from a text reader (Tesseract;
+        receipts in Money use PaddleOCR's PP-OCRv5 reader), and PDFs from Mozilla's PDF reader. All
+        of them run inside the app.
       </p>
       <p>
         Nothing is sent to an AI service or any other company to be read. The reader files come from
@@ -85,6 +86,38 @@
         read out. The yellow-light Alexa notifications carry no text: Amazon only gets a count ("N
         unread messages from Family board"), and the words are read out only when you ask "what did
         I miss".
+      </p>
+
+      <h2>Money</h2>
+      <p>
+        Money is only for the adults' own phones, and has its own lock (a passkey or a PIN) on top
+        of the phone's. Everything stays on your own hub: no bank is connected and nothing is sent
+        anywhere else. Children's phones, TVs and guest TVs can't open it. Every change is kept with
+        who made it, so it can be undone. An account marked private is seen only by the adult who
+        owns it. Two things are off unless an adult turns them on: a "spent this month" line on the
+        home TVs, and Alexa saying what's been spent or, separately, the shared balances. What you
+        ask Alexa goes to Amazon, like any Alexa question. Deleted items stay in the history so they
+        can be put back, until an adult removes them for good in Money's Settings, under
+        Housekeeping. A deleted entry's receipts are kept with it until then.
+      </p>
+      <p>
+        Receipts you scan and entries you speak are read on your phone. The photo is cleaned on the
+        phone too, and the hub keeps a small record of what was read (shop, date, items, total); the
+        cleaned photo is kept as well only if you tick "Keep the photo too". Speaking uses your
+        phone's own speech recognition, as typing with your keyboard's microphone does. Exchange
+        rates are yours to enter; if an adult turns on online rates, the hub asks frankfurter.app
+        (the European Central Bank's published rates) for them, sending only currency codes such as
+        EUR and GBP, nothing about your money. Statements and other apps' files you import are read
+        on your phone or laptop; only the entries are sent to your hub. Export makes the file on
+        your device from your hub. Budgets, goals, forecasts and the rest of planning are worked out
+        on your hub from your own entries; nothing is sent anywhere else.
+      </p>
+      <p>
+        Money reminders come only once notifications are on for your phone, you choose which ones,
+        and they go only to your own Money phones. Like every OpenBaya notification they travel
+        encrypted through your phone maker's push service (Apple or Google), which can't read them.
+        On the lock screen they say only how many things there are to look at, unless you turn on
+        names and amounts.
       </p>
 
       <h2>The Library</h2>

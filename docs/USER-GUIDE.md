@@ -2,7 +2,7 @@
 
 A tour of every screen. Pictures and a video: https://usualylabs.github.io/openbaya/guide.html
 
-The app has five tabs (**Today**, **Week**, **Lists**, **Library**, **Family**), at the bottom on a
+The app has five tabs (**Today**, **Week**, **Lists**, **Library**, **Family**), and **Money** on adults' own phones, at the bottom on a
 phone and down the left on a laptop, a theme picker and a **↻ refresh** button at the top, and a **+** button on most screens.
 
 ## The + button
@@ -25,7 +25,7 @@ Shortcut on Family → This device).
 
 - **Person cards:** each person's events and chores today, and what they're doing now.
 - **Calendar:** today's events, colour-coded by who they're for. Tap one to edit.
-- **Chores** due today and overdue: tap the circle to tick off. Repeating chores come back.
+- **Chores** due today and overdue: tap the circle to tick off, and **Undo** if it was a mistake. Repeating chores come back.
 - **Meals** planned for today.
 - **Coming up:** birthdays (with "turns 8"), renewals, festivals and school dates ahead, with
   prep items ("buy a card").
@@ -115,6 +115,31 @@ this card**.
 - **Practice today** on Today lists the day's items; tick one and the 🔥 streak counts.
 - **Plans**: when capturing a PDF or photo, **Keep the original in Library → Plans** keeps it.
 - Children's phones show only the children's and everyone's cards, and can't add or change them.
+
+## Money
+
+Only adults see this tab, on their own phones and laptops. Children's phones, TVs and guests can't
+open it. The first time, choose your currency, the day your month starts (pay day works well), your
+accounts and what's in them. Then set a lock: a **passkey** (Face ID, fingerprint or Windows Hello) or a
+**PIN**. It locks itself after 5 quiet minutes, which you can change.
+
+|                     |                                                                                                                                                                                  |
+| ------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| **Add**             | A keypad that also does sums (12+3.50), with suggestions from what you usually spend. Or tap **Say it**, or photograph a **Receipt**: it's read on your phone, and you check it. |
+| **Entries**         | Search and filter everything. Tick several to change or delete them together, with one Undo.                                                                                     |
+| **Plan**            | A budget for each period, repeats and bills, subscriptions, a forecast, savings goals, cards, loans and a debt plan.                                                             |
+| **Reports**         | Ready-made reports, or your own. Save them, print them, or take them to Excel or CSV.                                                                                            |
+| **Owed**            | Split a bill equally, by shares or by amounts. Track what you lent, borrowed and are owed.                                                                                       |
+| **Returns**         | What can still go back to the shop, until when, and warranties still running.                                                                                                    |
+| **Import**          | A bank statement (CSV, Excel, OFX, QFX, QIF, CAMT.053 or MT940) or another money app's export. You see everything before it's added; what's already there is skipped.            |
+| **History**         | Every change, who made it, and Undo.                                                                                                                                             |
+| **Settings**        | The lock, reminders, categories, payees, currencies, exports, and Housekeeping for deleted items.                                                                                |
+| **Private account** | Only its owner sees it and what's in it. The other adult sees nothing of it, or "Private transfer" where shared money moved.                                                     |
+
+Off until an adult turns them on: a "spent this month" line on the home TVs, Alexa answering what's
+been spent, Alexa saying balances, online exchange rates, and names and amounts in reminders.
+
+No bank is ever connected. Money helps you keep track; it isn't financial advice.
 
 ## Family
 

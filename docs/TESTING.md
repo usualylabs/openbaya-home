@@ -150,7 +150,7 @@ In the demo hub (`npm run dev` in `hub`, port 8800, with a demo family and **inv
 - [ ] Add a device with the six-digit code, with the QR code, and with a `/#join=CODE` link (the link fills in the code).
 - [ ] Roles: an adult can manage the family, a child can't, and only the primary device can do primary-only actions.
 - [ ] Make another device primary; remove a device, after which its token stops working.
-- [ ] **Recover a lost primary phone** with the setup key; 5 wrong keys lock recovery for an hour; a right key resets the count.
+- [ ] **Recover a lost primary phone** with the setup key (an adult's new phone can open Money, a child's can't); 5 wrong keys lock recovery for an hour; a right key resets the count.
 - [ ] Pair a TV with its code; the TV can read and can't change anything.
 - [ ] Rename the family.
 - [ ] **A person's phones**: in Family, tap a person, tick any paired phone to make it theirs (it moves from whoever had it), untick to make it shared. Each shows whether its notifications are on. **‼️ Rings for critical alerts** per phone: off means that phone gets normal notifications but not critical ones; a person with no phone ringing for them is covered by the adults.
@@ -195,6 +195,12 @@ In the demo hub (`npm run dev` in `hub`, port 8800, with a demo family and **inv
 - [ ] **Critical** to-do: ‼️ shows on it; alerts start on its due day (or at once when undated) to the assignee, else the adults; ticking it done or unticking Critical stops them.
 - [ ] Shopping: add, shops, "bought at this shop", clear bought.
 - [ ] Car park and gifts.
+- [ ] Edit a chore: Repeats can be added, changed and taken off; a new pattern starts from its first day on or after today. Ticking the same repeating chore on two phones moves it on once (automated: chores.test.ts).
+- [ ] A private to-do is listed for, alerts and is said to its owner only (automated: reliability.test.ts).
+- [ ] Tap Add or Save three times quickly (event, chore, Money entry): one thing is added.
+- [ ] Tick a chore, then Undo in the message: a once-only one comes back, a repeating one returns to the day that was ticked (automated: chores.test.ts).
+- [ ] New event in the evening: it starts at the next full hour; choosing yesterday says no reminder will come; choosing another day offers 09:00 until a time is picked.
+- [ ] Money → Reports on a phone: the chart shows without scrolling past the settings; the settings stay open while they're being changed.
 - [ ] **(I)** Chores show on Today, person cards, the TV and Alexa.
 
 ### MEAL: meals
@@ -234,17 +240,10 @@ In the demo hub (`npm run dev` in `hub`, port 8800, with a demo family and **inv
 - [ ] Today: the red banner lists running critical alerts with Got it, and goes when acknowledged. It says whose phone is being alerted.
 - [ ] The Critical tick box says whose phone will ring, and warns when someone it is for has no paired phone with notifications on (the adults get it instead).
 - [ ] Themes, light and dark; small phone (375 px), tablet and desktop widths.
-- [ ] All ten themes are in the picker and in Family → TV theme; each reads well on Today, Week, Lists, Library, Family and the forms (automated for the main colours: themes.test.ts).
+- [ ] All ten themes are in the picker and in Family → TV theme; each reads well on Today, Week, Lists, Library, Family, Money and the forms (automated for the main colours: themes.test.ts).
 - [ ] Editorial themes: headings show in Bodoni, also offline after the first visit.
-- [ ] iPhone, a light theme: the clock and battery at the top can be read.
+- [ ] iPhone, a light theme and Money: the clock and battery at the top can be read.
 - [ ] TV in a light theme: the date, the chosen view, Library cards and the key hints can be read.
-- [ ] Laptop: the tabs run down the left on every screen; on a phone they stay at the bottom.
-- [ ] Type in any form, then Esc or tap outside: it asks before closing. With nothing typed it just closes.
-- [ ] Edit a chore: Repeats can be added, changed and taken off. Ticking the same repeating chore on two phones moves it on once (automated: chores.test.ts).
-- [ ] A private to-do is listed for, alerts and is said to its owner only (automated: reliability.test.ts).
-- [ ] Paste "Party Saturday at 2" and "Swimming Tuesday at half past 4": 14:00 and 16:30 (automated: capture.test.ts).
-- [ ] An event's Notes save and show; Make a copy keeps notes, birth year and critical.
-- [ ] TV: from 5 pm it opens on Tomorrow and goes back to Today after midnight; after a power cut it keeps trying until the hub answers.
 - [ ] Offline: shows the last data with a note; no data is lost.
 - [ ] Refresh (↻) and the service worker pick up a new version.
 - [ ] **Family → Reminders stays put while editing**: change a time with the scrolling picker, a day, and a value in How far ahead. The picker isn't closed mid-scroll, the panel stays open, the page doesn't jump, and a Saved message shows. Turning a reminder off and on redraws only that row.
@@ -258,6 +257,130 @@ In the demo hub (`npm run dev` in `hub`, port 8800, with a demo family and **inv
 - [ ] **iPhone share → notification**: share a photo or text with Add to OpenBaya. The Shortcut says Sent ✓, an OpenBaya notification follows, and tapping it opens the Home Screen app with the capture sheet ready. With notifications off, the Shortcut says to open OpenBaya from the Home Screen.
 - [ ] **Family → Testing** (just above the reset area), each giving a plain ✅ or ❌ line: check the hub; send a test to each phone (refused clearly when its notifications are off); send to each person's phones; start a test critical alert to a person or the adults (it repeats until Got it); test the Echos; TV and speakers show when they last checked in.
 - [ ] Accessibility: buttons have labels, keyboard Enter works on items, contrast is readable.
+- [ ] Family: + Add a person adds a new one (it does not open an edit); Rename opens a form with Cancel and Save.
+- [ ] Type in any form, then Esc or tap outside: it asks before closing. With nothing typed it just closes.
+- [ ] An event's Notes save and show; Make a copy keeps notes, birth year and critical.
+- [ ] Today: "Show or hide kinds" is folded, says how many are hidden, and stays as left after a reload.
+- [ ] Tapping a notification about a chore opens Lists.
+- [ ] All ten themes are in the picker and in Family → TV theme; each reads well on Today, Week, Lists, Library, Family and the forms (automated for the main colours: themes.test.ts).
+- [ ] iPhone, a light theme: the clock and battery at the top can be read.
+- [ ] Laptop: the tabs run down the left on every screen; on a phone they stay at the bottom.
+- [ ] Edit a chore: Repeats can be added, changed and taken off. Ticking the same repeating chore on two phones moves it on once (automated: chores.test.ts).
+- [ ] TV: from 5 pm it opens on Tomorrow and goes back to Today after midnight; after a power cut it keeps trying until the hub answers.
+
+### MON: Money (adults only)
+
+- [ ] A child's phone shows no Money tab; a TV, a guest TV and Alexa get nothing from any Money route (automated: money.test.ts).
+- [ ] First open asks to lock Money: a passkey on the phone, or a 6 to 12 digit PIN (an easy one like 123456 is refused). It locks itself after the chosen quiet minutes; the lock button locks it at once; 5 wrong PINs lock it for 15 minutes.
+- [ ] Setup: currency, pay day, accounts with balances (a minus for a card), tapping categories and tags hides them. Net worth adds up, and an account in another currency is left out with a note.
+- [ ] Entries: add an expense with a payee and category, a split (the parts must add up), a transfer, an adjustment; the balances change at once, Undo in the message puts it back.
+- [ ] History lists who changed what and from which phone; Undo works, and is refused after someone changed the same thing since. Setting up Money has no Undo.
+- [ ] A private account is seen only by its owner (not in the other adult's accounts, entries or history).
+- [ ] Settings: "spent this month" shows on the home TVs' morning view only when on, never on a guest TV. Alexa says nothing about money until switched on, and balances need their own switch.
+- [ ] Giving a phone to someone else, or removing it, ends its Money unlock.
+- [ ] Laptop (900 px and wider): side menu and two columns; phone: the menu scrolls across the top.
+- [ ] Demo: `node scripts/money-demo.mjs` (and `--large`) fills the local demo hub with invented money; balances match "Check every balance again".
+- [ ] Quick add (M12): + Entry or Ctrl/Cmd + N opens it; suggestions show; tapping one fills payee, category, account and its last amount; the keypad and the keyboard both type, 12+3.5 shows £15.50; Enter saves; the balance moves and Undo puts it back. Three taps for a usual entry (suggestion, Save).
+- [ ] Quick add: picking a payee shows its past amounts; a new category can be made on the spot (Parent › Child); Yesterday sets the date; Save and add another keeps the account and date; a second identical amount within 2 days shows "Possible duplicate" but still saves.
+- [ ] Speak an entry (a phone with speech): "twelve pounds fifty at the bakery for groceries yesterday" fills £12.50, the payee, category and yesterday; Teach a word makes a misheard word map next time. A browser without speech says so.
+- [ ] Scan a receipt (an invented receipt photo): the shop, total and items are boxed; tapping another line changes the total and the next receipt from that shop uses it; items with categories save as a split; a "return within N days" line adds a return-by date; the photo shows on the entry.
+- [ ] To finish: a quick one saved with no amount (tick Keep it to finish later, or 📷 Photo only) shows on Accounts and in To finish; finishing it on a laptop (amount and category) clears it.
+- [ ] Full entry form: every field (return by, warranty, item prices, statement wording, foreign amount, split equally, person, tags, status, receipts) saves and comes back on edit; Copy as new and Make it repeat work.
+- [ ] Transfers: pay the credit card, a loan instalment with interest, withdraw cash with a fee, and pounds to euros with a received amount; each balance is right and one Undo takes back a whole shortcut.
+- [ ] Entries: search finds by payee, another name, note, amount (4.50), category and tag; filters narrow it; tick several, set a category, tags or account, then Undo puts them all back; Delete with Undo brings them back with their parts. Undo is refused if one was changed since.
+- [ ] Merge a category (entries, parts, sub-categories and rules move) and a payee (its name becomes another name); Undo puts each back.
+- [ ] Payee rules: wording containing the rule's words gives the payee and category on a new entry.
+- [ ] Calendar: phone and laptop; shading, • ◦ ? ✓ marks; tapping a day lists its entries and its bills (Add now).
+- [ ] Account detail: the line of the last 12 months, coming up, card use, loan progress; ↑ ↓ reorders accounts.
+- [ ] Reconcile: Finish stays off until the difference is 0.00; afterwards those entries are Reconciled and editing one is refused until set back to Cleared; the next reconcile starts from that closing balance.
+- [ ] Currencies: without a rate a foreign account is named and left out of net worth; adding a rate (or CSV) includes it at that rate; switching the main currency recomputes; online rates are off until ticked and then send only currency codes.
+- [ ] Due repeats show on Accounts with Add and Skip; Add moves the next date on; Undo puts it back.
+- [ ] Home Screen shortcuts (Android, iPhone): Add expense, Add income, Transfer and Scan a receipt open Money's quick add (after unlocking); a child's phone gets "Money is only on the adults' own phones". Sharing a photo to OpenBaya on an adult's phone asks: family's days, or a receipt for Money.
+- [ ] Receipt reader (PP-OCRv5): first scan on a phone says "Getting the receipt reader ready…" then "Reading… N%" and the page stays usable; the second scan starts at once (cached, also offline); on a phone where it can't run, the scan still works (Tesseract). An invented receipt with the total printed before its label, a smudged second TOTAL line and the date run into the time ("14-Apr-202619:44") gets total and date right; a known shop with a letter wrong on the logo is still that shop.
+- [ ] Receipt cleaning and records (an invented receipt photo, tilted, in a shadow): the check screen shows it black and white and straight, with "Kept as a receipt record (N KB). Photo: X taken, Y cleaned"; saving without "Keep the photo too" shows the record on the entry (shop, date, items, total, Every line read) and no photo; ticking it keeps the cleaned photo beside the record; "+ Receipt photo" on an entry also keeps a cleaned photo.
+- [ ] Receipts stay inside the receipt space limit (Settings); a full limit says so and the entry still saves.
+
+- [ ] Import a bank CSV with a header above and a footer below: the columns are guessed, the preview shows the rows, problems are listed and left out; day-first and month-first both fitting asks which. The format is remembered: the same bank's next file goes straight through (automated: money-import-read.test.ts).
+- [ ] Import the same statement again: everything is skipped as already imported. An overlapping one adds only the new rows; two equal coffees on one day both stay. An entry typed by hand is skipped as already entered, and can be ticked to add anyway. A due bill is marked as paid (automated: money-import.test.ts).
+- [ ] Import OFX/QFX, QIF (several accounts, transfers, splits), CAMT.053, MT940 and an .xlsx; an old .xls says to save it as .xlsx. Another app's export (YNAB, Wallet, Money Manager…) is recognised by name; new accounts and categories are made.
+- [ ] Undo an import from Earlier imports or History: balances are exactly as before and what it made is gone; refused if one of its entries was changed since.
+- [ ] Export everything, import the zip into copies: same balances, notes, repeats and rules. "Download these as CSV" on Entries gives only the filtered entries.
+
+- [ ] Plan → Budget: Plan this period, Fill from each method, income shows what's left to give a job (red when over); Save; lines show spent, left, a day's allowance and amber at 80% / red at 100%; sub-category spending counts to its parent; ‹ › moves between periods; carry over shows in the next period. Undo in History takes a plan back (automated: money-plan.test.ts, money-planning.test.ts).
+- [ ] Review and plan next: keep, use what was spent and change by % make the next period's lines.
+- [ ] Plan → Year on a laptop: type in a cell, arrow keys and Enter move, paste a block copied from a spreadsheet, Save; Actual shows what was spent.
+- [ ] Repeats: change how often (every 2 weeks, last working day) and the mode; one set to "Add it by itself" is added when Money opens, once, and Undo takes it back. A repeat on the 31st lands on the 30th in short months and back on the 31st after.
+- [ ] Spotted regular payments: a monthly payment seen several times is listed; Schedule, It's a subscription, Ignore and Not recurring each take it off the list.
+- [ ] Subscriptions: monthly and yearly totals; Price changed shows the old and new price; a trial ending within a week is flagged.
+- [ ] Forecast: a big repeat in the next 30 days that takes an account below its low mark (or a card past its limit) warns on the Plan card and the Forecast tab.
+- [ ] Goals: + Goal with a monthly transfer makes a repeat that adds itself; progress counts it; Pause stops the repeat, Start again resumes it; Remove leaves the entries.
+- [ ] Round-ups: turned on for an account, a £1.97 spend sets 3p aside; Move to savings (and to a goal) moves the total and counts towards the goal.
+- [ ] Bills pot: yearly and quarterly bills make a monthly amount; choosing the pot's account shows when it would be short.
+- [ ] No-spend days: a day with only a fixed-cost or bill entry still counts; the gentle challenge number shows.
+- [ ] A card's account: Terms (statement and due day, limit) give the statement, minimum and due date. A loan's Terms give the schedule, and What if I pay extra shows the new end and interest saved.
+- [ ] Passkeys on an iPhone and an iPad (Safari and the Home Screen app): first setup, Add a passkey in Settings, and Unlock with passkey each ask for Face ID or Touch ID on the first tap; cancelling says Passkey cancelled. Also on Android and a laptop.
+- [ ] Laptop (1100 px and wider): Money fills the width; opening an entry, account or anything else shows a panel on the right and the list behind still works (click another to switch, Esc or ‹ Back closes); Entries shows as a table, headings sort, ↑ ↓ move between rows, Enter opens; with the panel open the note column hides and amounts stay in view. Phones look as before.
+- [ ] Reports: every ready-made report opens without an error; changing any setting redraws; compare shows Before and Change; budget columns only when every month in the dates has a plan; a foreign account without a rate is named as not counted (automated: money-reports.test.ts).
+- [ ] Reports: clicking a bar, slice, line point, block, heat-map day or table row lists its entries (in the side panel on a laptop); balances have no entries to show.
+- [ ] Reports: Save as…, then reopen from the list; Pin to home shows it on Money's home with its total; a saved "This month" report moves on with the month; Remove, and Undo in History brings it back.
+- [ ] Reports: CSV opens in a spreadsheet with the right figures; Print or PDF prints only the report, on white, with its name, dates and grouping.
+- [ ] A second device for the same adult, when their passkey is on the first and no PIN is set, shows "Money is locked on your other device" with the steps; after setting a PIN on the first, Check again offers the PIN; once unlocked, Settings adds this device's passkey (automated: money.test.ts).
+- [ ] Phone sizing (iPhone, about 375px wide): every tab fits with nothing running off the side except tab strips; Money date ranges sit on one line ("25 Nov – 24 Dec 2026") between small arrows; typing in a box does not zoom the page; laptop layout unchanged.
+- [ ] Split a bill (entry → Split this bill): equally, by shares and by amounts; the shares add up to the total; your share stays spending, the rest is in "Owed to me" and the bank balance is unchanged (automated: money-family.test.ts).
+- [ ] Owed tab: + Lent, + Borrowed, + Work claim; Got paid in part and in full; Claimed; Share sends a readable message; Write off turns what's left into spending (or income when you were let off); a nudge shows after two weeks (30 days for claims); Undo works for each.
+- [ ] Claim it from work (from an expense): it leaves spending and Reports, and "Work claims" holds it until paid back.
+- [ ] A private account's lending goes to a private "Owed to me" that the other adult can't see.
+- [ ] Money reminders: Settings → Reminders shows the choices and a warning when this phone has no notifications on; changes save; with notifications on, a bill due tomorrow arrives once at the chosen hour on this adult's Money phone only, saying "1 thing to look at: a bill" (names and amounts only when that is ticked) (automated: money-reminders.test.ts).
+- [ ] Money's home pulse: spent this period, left or over the plan with a bar, and the pace against the same point last period (automated: money-home.test.ts).
+- [ ] Arrange this screen: move cards up and down, untick to hide, Save; Back to the usual resets; no overflow at 375px.
+- [ ] Today on an adult's phone with Money unlocked: Spent this month and what's left (or over); lock Money or use a shared screen and it is gone.
+- [ ] Returns tab: a purchase with a return date shows with days left and its receipt; Returned (with or without a refund) and Keep take it off; a returned item's warranty goes too; warranties still running show below (automated: money-shop.test.ts).
+- [ ] "Don't forget" on Money's home: returns due within three days, and owed money waiting two weeks or more; tapping goes to Returns or Owed.
+- [ ] Usual items: after two receipts with items from a shop, choosing it in quick add offers its usual items at the latest prices; untick, change a price, Add; the amount is their total and the saved entry keeps the items; ✕ hides an item for good, ☆ keeps one offered (automated: money-shop.test.ts).
+- [ ] Person budgets: Plan this period → Each adult's own spending; the line counts only entries where that adult is Who spent it (automated: money-shop.test.ts).
+- [ ] Insights on Money's home: at most three; ✕ hides one until next month; a rent or mortgage paid on the 1st isn't "higher than usual" mid-month (automated: money-insights.test.ts).
+- [ ] Monthly family summary (Reports → More, or the card on Money's home in the first week): figures match Spending by category for that month; ‹ Earlier and Later › move by a month; Print or PDF gives one clean page.
+- [ ] Item prices: items from scanned receipts are listed with lowest, highest, average and latest; a size in the name gives a price per litre, kilo or item; the cheapest shop only counts the last 90 days; CSV and Excel open with the same figures.
+- [ ] Excel: every report's Excel file opens in Excel, Numbers and Google Sheets with numbers that sum, and an About sheet with the dates. Share (on a phone) offers WhatsApp, email and Files.
+- [ ] New Money look, phone (375px): green header with spent, over/left of the plan and net worth; 8 icons in a 4×2 grid; ☰ opens the grouped menu and every item opens its screen; Lock works from the menu and the header; no screen scrolls sideways.
+- [ ] New Money look, laptop: icon rail on the left with every screen and Lock at the bottom (above the app tabs); home shows the plan ring, Each line (N over · N near counted from the data), Recent and Spending by month; Entries is a table and an entry opens in the right-hand panel.
+- [ ] Leaving Money (any other tab) brings back the family's chosen theme and the theme picker. Money is Emerald + Slate with the first six themes, and follows Graphite, Editorial and Editorial night.
+- [ ] Money → Calendar on a phone: Monday to Sunday all fit, whole pounds only; the day with the most spending has the strongest colour.
+- [ ] Quick add in every theme: the chosen Expense, Income or Transfer is filled in and its word can be read; Save and Save and add another are the same height.
+- [ ] Reports on a phone: Save / CSV / Excel / Print sit on their own row with full words; "Before:" is on its own line under the total.
+- [ ] Laptop: the app tabs run down the left on every tab and the bottom bar is gone; on a phone the bottom bar is unchanged. In Money the icon rail stays put while scrolling, with Lock visible.
+- [ ] Money → Settings → Set up opens Categories, Payees, Currencies and Import; the rail shows Settings as current there.
+- [ ] Money → Import → Categories and accounts: the example file previews categories, sub-categories and accounts; existing ones are skipped; bad amounts or dates are listed by line; Add saves them (automated: money-lists-import.test.ts).
+- [ ] Quick add: Account and When under the type buttons; typing in Category lists matches, picking shows a chip with ✕, + New "typed" makes it; Tags search the same way; the Save bar is solid and flush with the bottom on a phone and in the laptop panel, wherever the form is scrolled; When is Today, Yesterday and the date on one line; recent payees sit under Who was paid.
+- [ ] Money on a laptop: every tick box is small (receipt screen: Keep the photo too, the item ticks), drop-downs beside a label don't stretch, Entries headings are one slim line.
+- [ ] Two adults edit the same entry: different fields both stay; the same field asks which to keep; the other phone's screen follows within a minute (automated: money-together.test.ts).
+- [ ] Another adult's private account can't be read, changed, imported into or undone, even through a bulk change (automated: money-privacy.test.ts, money-figures.test.ts).
+- [ ] Settings → Housekeeping: deleted items are listed and can be removed for good, only after confirming; working every balance out again changes nothing when they are right (automated: money-together.test.ts).
+- [ ] Money home on a laptop: no empty spaces between cards; the ring's Spent equals "Spent this period" at the top, with "Not in the plan" for the rest.
+- [ ] Choosing a category in Entries also lists its sub-categories and split entries (automated: money-figures.test.ts).
+- [ ] Ten years of entries: every screen stays inside the free limits, also with a year of budgets that carry over, many cards and overdue repeats (automated: money-soak.test.ts).
+- [ ] A shared-to-private transfer: the other adult sees only its amount, as Private transfer in Reconcile, and nothing of it anywhere else (automated: money-review.test.ts).
+- [ ] Quick add: Save with no amount, or a transfer to a foreign account without Received: the form stays open and says what's missing; nothing says Saved.
+- [ ] Money locks itself with a form half filled in: Save shows the unlock at the top of the form; unlocking saves it, once.
+- [ ] Type or tap an amount in quick add, then ‹ Back, Esc, a tap outside or the phone's own Back: it asks first. With nothing entered it just closes.
+- [ ] Undo straight after adding each kind of thing (entry, entry with a repeat, account, category, goal, report…) takes it back; Undo again puts it back (automated: money-review.test.ts).
+- [ ] Delete an entry with a receipt, one at a time and in bulk, then Undo: the receipt is back (automated: money-review.test.ts).
+- [ ] Merge a category or payee used by a repeat and a budget: both follow it; Undo brings them back and leaves later edits alone (automated: money-review.test.ts).
+- [ ] More than ten repeats overdue: opening Money adds them all; one that can't be added is named in the Plan card (automated: money-review.test.ts).
+- [ ] With a pay day of the 25th, Plan → Year heads its columns 25 Jan, 25 Feb…, and a cell equals that period's budget (automated: money-review.test.ts).
+- [ ] Laptop Money home: Add, Receipt, Say it and Move only, no second + or Lock, no second net worth. Phone: all eight buttons as before.
+- [ ] Money → Import a statement of 1,000 or more entries: it is checked, added and can be undone (automated: money-soak.test.ts, money-round-two.test.ts).
+- [ ] A meal plan for a whole month saves with every meal and its ingredients (automated: money-round-two.test.ts).
+- [ ] Merge two categories or payees, then Undo: receipt items and ignored regular payments go across and come back (automated: money-round-two.test.ts).
+- [ ] Between midnight and 1am in summer, a new entry, a loan and the budget use the family's own date (automated: money-round-two.test.ts).
+- [ ] A goal fed from another adult's private account: your total leaves those entries out (automated: money-round-two.test.ts).
+- [ ] Laptop quick Add: Account is one small box; a click lists the accounts, typing narrows them, Enter picks, clicking away keeps the one there. Phone: account buttons as before.
+- [ ] Money → Entries: tick two entries far down the list; the bar stays in view, on one row (phone: three rows); Set category, type three letters, Enter; Undo in the pop-up can be read and works. Filter by category and by tag the same way.
+- [ ] Plan → Year on a laptop: slim arrows round the year. Plan → Repeats: Change at the end of the date line; on a phone Amount, Pause and Stop share a row, and no scroll bar covers the tabs.
+- [ ] Money lock, first-time lock and locked-on-another-device screens: green header, white card, no logo or theme picker, the last button in reach.
+- [ ] Arrange this screen → Groups of accounts opens the groups; there is no separate Arrange groups link.
+- [ ] Paste "Party Saturday at 2" and "Swimming Tuesday at half past 4": 14:00 and 16:30 (automated: capture.test.ts).
+- [ ] Debt plan: each order gives a debt-free date; less than the minimums says so; Make it my plan adds a Debt repayments line to this period's budget.
 
 ### TV: TV screen
 
@@ -269,6 +392,7 @@ In the demo hub (`npm run dev` in `hub`, port 8800, with a demo family and **inv
 - [ ] At 1280 x 720 and 3840 x 2160 no screen scrolls or is cut off.
 - [ ] Shown on the TV at 1920 x 1080, a picture, GIF, PDF page or video fills the screen keeping its shape (a small one is enlarged); an HTML page is laid out 1024 wide and enlarged to fill the screen (no black space round a fixed-size page), and the phone remote still scrolls and presses Space in it.
 - [ ] Offline: keeps the last screen with "Offline: showing the last update".
+- [ ] Start the TV page with the hub unreachable: it keeps trying and shows the calendar once the hub answers. Left on Tomorrow, it shows Today after midnight.
 - [ ] **(I)** Matches the phone's Today.
 
 ### OPS: release and hosting

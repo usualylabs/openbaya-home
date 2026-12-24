@@ -65,6 +65,7 @@ import {
   type Ctx,
 } from "./household";
 import { error, HttpError, json } from "./http";
+import { listDeleted, removeDeleted } from "./money/housekeeping";
 import {
   createMealPlan,
   deleteMeal,
@@ -110,6 +111,29 @@ import {
   updateResource,
   updateRoutine,
 } from "./routines";
+
+import { money } from "./money/access";
+import {
+  endSession,
+  listPasskeys,
+  lockStatus,
+  passkeyOptions,
+  passkeyRegister,
+  passkeyUnlock,
+  pinUnlock,
+  removePasskey,
+  setPin,
+} from "./money/lock";
+import * as E from "./money/everyday";
+import * as M from "./money/model";
+import * as IM from "./money/imports";
+import * as PL from "./money/planning";
+import * as RP from "./money/reports";
+import * as IN from "./money/insights";
+import * as FM from "./money/family";
+import * as SH from "./money/shop";
+import * as HM from "./money/home";
+import * as RM from "./money/reminders";
 
 /** A calendar change can move a routine's planned day; the owner hears about it (#79). */
 const replanning =
@@ -226,7 +250,7 @@ export const routes: [string, RegExp, Handler][] = [
   [
     "POST",
     new RegExp(`^chores/${ID}/reopen$`),
-    historied("chore", "reopened", (_r, c, p) => reopenChore(p[0]!, c)),
+    historied("chore", "reopened", (_r, c, p, u) => reopenChore(p[0]!, c, u)),
   ],
   [
     "PATCH",
@@ -273,6 +297,225 @@ export const routes: [string, RegExp, Handler][] = [
   ["PUT", /^library\/cast$/, (r, c) => startCast(r, c)],
   ["PATCH", /^library\/cast$/, (r, c, _p, u) => updateCast(r, c, u)],
   ["DELETE", /^library\/cast$/, (_r, c, _p, u) => stopCast(c, u)],
+  // Money: adults' own devices only, and unlocked (see src/money/access.ts).
+  ["GET", /^money\/lock$/, money((r, c) => lockStatus(r, c), { open: true })],
+  [
+    "POST",
+    /^money\/lock\/options$/,
+    money((r, c, _p, u) => passkeyOptions(r, c, u), { open: true }),
+  ],
+  [
+    "POST",
+    /^money\/lock\/register$/,
+    money((r, c, _p, u) => passkeyRegister(r, c, u), { open: true }),
+  ],
+  ["POST", /^money\/lock\/unlock$/, money((r, c, _p, u) => passkeyUnlock(r, c, u), { open: true })],
+  ["PUT", /^money\/lock\/pin$/, money((r, c) => setPin(r, c), { open: true })],
+  ["POST", /^money\/lock\/pin$/, money((r, c) => pinUnlock(r, c), { open: true })],
+  ["POST", /^money\/lock\/end$/, money((r, c) => endSession(r, c), { open: true })],
+  ["GET", /^money\/lock\/passkeys$/, money((r, c) => listPasskeys(r, c))],
+  [
+    "DELETE",
+    new RegExp(`^money/lock/passkeys/([A-Za-z0-9_-]{1,512})$`),
+    money((_r, c, p) => removePasskey(p[0]!, c)),
+  ],
+  ["GET", /^money\/starters$/, money(() => M.getStarters())],
+  ["POST", /^money\/setup$/, money((r, c) => M.setupMoney(r, c))],
+  ["GET", /^money\/overview$/, money((r, c) => M.getOverview(r, c))],
+  ["GET", /^money\/latest$/, money((_r, c) => M.getLatest(c), { quiet: true })],
+  ["PATCH", /^money\/settings$/, money((r, c) => M.updateSettings(r, c))],
+  ["POST", /^money\/accounts$/, money((r, c) => M.createAccount(r, c))],
+  ["PATCH", new RegExp(`^money/accounts/${ID}$`), money((r, c, p) => M.updateAccount(p[0]!, r, c))],
+  ["DELETE", new RegExp(`^money/accounts/${ID}$`), money((_r, c, p) => M.deleteAccount(p[0]!, c))],
+  ["POST", /^money\/groups$/, money((r, c) => M.createGroup(r, c))],
+  ["PATCH", new RegExp(`^money/groups/${ID}$`), money((r, c, p) => M.updateGroup(p[0]!, r, c))],
+  ["DELETE", new RegExp(`^money/groups/${ID}$`), money((_r, c, p) => M.deleteGroup(p[0]!, c))],
+  ["POST", /^money\/categories$/, money((r, c) => M.createCategory(r, c))],
+  [
+    "PATCH",
+    new RegExp(`^money/categories/${ID}$`),
+    money((r, c, p) => M.updateCategory(p[0]!, r, c)),
+  ],
+  [
+    "DELETE",
+    new RegExp(`^money/categories/${ID}$`),
+    money((_r, c, p) => M.deleteCategory(p[0]!, c)),
+  ],
+  ["POST", /^money\/tags$/, money((r, c) => M.createTag(r, c))],
+  ["PATCH", new RegExp(`^money/tags/${ID}$`), money((r, c, p) => M.updateTag(p[0]!, r, c))],
+  ["DELETE", new RegExp(`^money/tags/${ID}$`), money((_r, c, p) => M.deleteTag(p[0]!, c))],
+  ["POST", /^money\/payees$/, money((r, c) => M.createPayee(r, c))],
+  ["PATCH", new RegExp(`^money/payees/${ID}$`), money((r, c, p) => M.updatePayee(p[0]!, r, c))],
+  ["DELETE", new RegExp(`^money/payees/${ID}$`), money((_r, c, p) => M.deletePayee(p[0]!, c))],
+  ["GET", /^money\/txns$/, money((r, c, _p, u) => M.listTxns(r, c, u))],
+  ["POST", /^money\/txns$/, money((r, c) => M.createTxn(r, c))],
+  ["PATCH", new RegExp(`^money/txns/${ID}$`), money((r, c, p) => M.updateTxn(p[0]!, r, c))],
+  ["DELETE", new RegExp(`^money/txns/${ID}$`), money((_r, c, p) => M.deleteTxn(p[0]!, c))],
+  ["GET", /^money\/history$/, money((r, c, _p, u) => M.listHistory(r, c, u))],
+  [
+    "POST",
+    new RegExp(`^money/history/${ID}/undo$`),
+    money(async (_r, c, p) => {
+      const batch = await M.undoBatch(c, p[0]!);
+      return json({ batch_id: batch });
+    }),
+  ],
+  ["POST", /^money\/rebuild$/, money((r, c) => M.rebuildTotals(r, c))],
+  ["GET", /^money\/deleted$/, money((_r, c, _p, u) => listDeleted(c, u))],
+  ["POST", /^money\/deleted\/remove$/, money((r, c) => removeDeleted(r, c))],
+  // M12: everyday entry and accounts
+  ["GET", /^money\/suggest$/, money((r, c, _p, u) => E.suggest(r, c, u))],
+  ["GET", new RegExp(`^money/payees/${ID}/recent$`), money((_r, c, p) => E.payeeRecent(p[0]!, c))],
+  [
+    "PUT",
+    new RegExp(`^money/payees/${ID}/receipt-hint$`),
+    money((r, c, p) => E.setReceiptHint(p[0]!, r, c)),
+  ],
+  ["POST", new RegExp(`^money/payees/${ID}/merge$`), money((r, c, p) => E.mergePayee(p[0]!, r, c))],
+  [
+    "POST",
+    new RegExp(`^money/categories/${ID}/merge$`),
+    money((r, c, p) => E.mergeCategory(p[0]!, r, c)),
+  ],
+  ["POST", /^money\/txns\/batch$/, money((r, c) => E.createTxnBatch(r, c))],
+  ["POST", /^money\/txns\/bulk$/, money((r, c) => E.bulkTxns(r, c))],
+  ["POST", new RegExp(`^money/txns/${ID}/repeat$`), money((r, c, p) => E.repeatTxn(p[0]!, r, c))],
+  ["GET", new RegExp(`^money/txns/${ID}/receipts$`), money((_r, c, p) => E.listReceipts(p[0]!, c))],
+  [
+    "POST",
+    new RegExp(`^money/txns/${ID}/receipts$`),
+    money((r, c, p) => E.addReceipt(p[0]!, r, c)),
+  ],
+  ["GET", new RegExp(`^money/receipts/${ID}$`), money((_r, c, p) => E.getReceipt(p[0]!, c))],
+  ["DELETE", new RegExp(`^money/receipts/${ID}$`), money((_r, c, p) => E.deleteReceipt(p[0]!, c))],
+  ["GET", /^money\/calendar$/, money((r, c, _p, u) => E.calendar(r, c, u))],
+  [
+    "GET",
+    new RegExp(`^money/accounts/${ID}/trend$`),
+    money((_r, c, p) => E.accountTrend(p[0]!, c)),
+  ],
+  ["GET", /^money\/rules$/, money((r, c) => E.listRules(r, c))],
+  ["POST", /^money\/rules$/, money((r, c) => E.createRule(r, c))],
+  ["PATCH", new RegExp(`^money/rules/${ID}$`), money((r, c, p) => E.updateRule(p[0]!, r, c))],
+  ["DELETE", new RegExp(`^money/rules/${ID}$`), money((_r, c, p) => E.deleteRule(p[0]!, c))],
+  ["POST", /^money\/imports\/check$/, money((r, c) => IM.checkRows(r, c))],
+  ["GET", /^money\/imports$/, money((_r, c) => IM.listImports(c))],
+  ["POST", /^money\/imports$/, money((r, c) => IM.startImport(r, c))],
+  ["POST", new RegExp(`^money/imports/${ID}/rows$`), money((r, c, p) => IM.addRows(p[0]!, r, c))],
+  [
+    "POST",
+    new RegExp(`^money/imports/${ID}/finish$`),
+    money((r, c, p) => IM.finishImport(p[0]!, r, c)),
+  ],
+  ["DELETE", new RegExp(`^money/imports/${ID}$`), money((_r, c, p) => IM.deleteImport(p[0]!, c))],
+  ["GET", /^money\/import-formats$/, money((_r, c) => IM.listFormats(c))],
+  ["PUT", /^money\/import-formats$/, money((r, c) => IM.saveFormat(r, c))],
+  [
+    "DELETE",
+    new RegExp(`^money/import-formats/${ID}$`),
+    money((_r, c, p) => IM.deleteFormat(p[0]!, c)),
+  ],
+  ["GET", /^money\/export$/, money((_r, c) => IM.exportAll(c))],
+  ["GET", /^money\/reminders$/, money((_r, c) => RM.getReminders(c))],
+  ["PUT", /^money\/reminders$/, money((r, c) => RM.putReminders(r, c))],
+  ["GET", /^money\/pulse$/, money((r, c) => HM.getPulse(r, c))],
+  ["GET", /^money\/returns$/, money((r, c) => SH.listReturns(r, c))],
+  ["POST", new RegExp(`^money/txns/${ID}/return$`), money((r, c, p) => SH.setReturn(p[0]!, r, c))],
+  ["GET", new RegExp(`^money/payees/${ID}/usual$`), money((_r, c, p) => SH.usualItems(p[0]!, c))],
+  [
+    "PUT",
+    new RegExp(`^money/payees/${ID}/usual$`),
+    money((r, c, p) => SH.setUsualPref(p[0]!, r, c)),
+  ],
+  ["POST", /^money\/split$/, money((r, c) => FM.splitBill(r, c))],
+  ["GET", /^money\/ious$/, money((r, c) => FM.listIous(r, c))],
+  ["POST", /^money\/ious$/, money((r, c) => FM.createIou(r, c))],
+  ["POST", new RegExp(`^money/ious/${ID}/settle$`), money((r, c, p) => FM.settleIou(p[0]!, r, c))],
+  [
+    "POST",
+    new RegExp(`^money/ious/${ID}/claimed$`),
+    money((r, c, p) => FM.markClaimed(p[0]!, r, c)),
+  ],
+  [
+    "POST",
+    new RegExp(`^money/ious/${ID}/write-off$`),
+    money((r, c, p) => FM.writeOff(p[0]!, r, c)),
+  ],
+  ["GET", /^money\/insights$/, money((r, c) => IN.getInsights(r, c))],
+  ["GET", /^money\/items$/, money((r, c) => IN.getItems(r, c))],
+  ["POST", /^money\/report$/, money((r, c) => RP.runReport(r, c))],
+  ["POST", /^money\/report\/entries$/, money((r, c) => RP.reportEntries(r, c))],
+  ["GET", /^money\/reports$/, money((_r, c) => RP.listReports(c))],
+  ["POST", /^money\/reports$/, money((r, c) => RP.createReport(r, c))],
+  ["PATCH", new RegExp(`^money/reports/${ID}$`), money((r, c, p) => RP.updateReport(p[0]!, r, c))],
+  ["DELETE", new RegExp(`^money/reports/${ID}$`), money((_r, c, p) => RP.deleteReport(p[0]!, c))],
+  ["GET", /^money\/budget$/, money((r, c) => PL.getBudget(r, c))],
+  ["PUT", /^money\/budget$/, money((r, c) => PL.putBudget(r, c))],
+  ["GET", /^money\/budget\/prefill$/, money((r, c) => PL.prefillBudget(r, c))],
+  ["POST", /^money\/budget\/close$/, money((r, c) => PL.closePeriod(r, c))],
+  ["GET", /^money\/budget\/grid$/, money((r, c) => PL.getGrid(r, c))],
+  ["PUT", /^money\/budget\/grid$/, money((r, c) => PL.putGrid(r, c))],
+  ["POST", /^money\/recurring\/run$/, money((r, c) => PL.runRecurring(r, c))],
+  ["GET", /^money\/recurring\/detect$/, money((r, c) => PL.detect(r, c))],
+  ["POST", /^money\/recurring\/detect$/, money((r, c) => PL.decideDetected(r, c))],
+  [
+    "PATCH",
+    new RegExp(`^money/recurring/${ID}/plan$`),
+    money((r, c, p) => PL.planRecurring(p[0]!, r, c)),
+  ],
+  ["GET", /^money\/subscriptions$/, money((r, c) => PL.subscriptions(r, c))],
+  ["GET", /^money\/forecast$/, money((r, c) => PL.getForecast(r, c))],
+  ["GET", /^money\/goals$/, money((_r, c) => PL.listGoals(c))],
+  ["POST", /^money\/goals$/, money((r, c) => PL.createGoal(r, c))],
+  ["PATCH", new RegExp(`^money/goals/${ID}$`), money((r, c, p) => PL.updateGoal(p[0]!, r, c))],
+  ["DELETE", new RegExp(`^money/goals/${ID}$`), money((_r, c, p) => PL.deleteGoal(p[0]!, c))],
+  ["GET", /^money\/roundups$/, money((r, c) => PL.getRoundups(r, c))],
+  ["POST", /^money\/roundups\/sweep$/, money((r, c) => PL.sweepRoundups(r, c))],
+  ["GET", /^money\/pot$/, money((r, c) => PL.getPot(r, c))],
+  ["GET", /^money\/nospend$/, money((r, c) => PL.getNoSpend(r, c))],
+  [
+    "GET",
+    new RegExp(`^money/accounts/${ID}/plan$`),
+    money((r, c, p) => PL.accountPlan(p[0]!, r, c)),
+  ],
+  ["POST", /^money\/debt-plan$/, money((r, c) => PL.debtPlan(r, c))],
+  ["GET", /^money\/plan\/summary$/, money((r, c) => PL.planSummary(r, c))],
+  ["GET", /^money\/export\/txns$/, money((r, c) => IM.exportTxns(r, c))],
+  ["GET", /^money\/recurring$/, money((r, c) => E.listRecurring(r, c))],
+  [
+    "PATCH",
+    new RegExp(`^money/recurring/${ID}$`),
+    money((r, c, p) => E.updateRecurring(p[0]!, r, c)),
+  ],
+  [
+    "DELETE",
+    new RegExp(`^money/recurring/${ID}$`),
+    money((_r, c, p) => E.deleteRecurring(p[0]!, c)),
+  ],
+  [
+    "POST",
+    new RegExp(`^money/recurring/${ID}/add$`),
+    money((r, c, p) => E.addRecurring(p[0]!, r, c)),
+  ],
+  ["GET", /^money\/rates$/, money((r, c) => E.listRates(r, c))],
+  ["PUT", /^money\/rates$/, money((r, c) => E.putRates(r, c))],
+  ["DELETE", /^money\/rates$/, money((r, c, _p, u) => E.deleteRate(r, c, u))],
+  ["POST", /^money\/rates\/refresh$/, money((r, c) => E.refreshRates(r, c))],
+  [
+    "GET",
+    new RegExp(`^money/reconcile/${ID}$`),
+    money((_r, c, p, u) => E.reconcileStart(p[0]!, c, u)),
+  ],
+  [
+    "POST",
+    new RegExp(`^money/reconcile/${ID}$`),
+    money((r, c, p) => E.reconcileFinish(p[0]!, r, c)),
+  ],
+  ["GET", /^money\/words$/, money((r, c) => E.listWords(r, c))],
+  ["PUT", /^money\/words$/, money((r, c) => E.putWord(r, c))],
+  ["DELETE", /^money\/words$/, money((r, c, _p, u) => E.deleteWord(r, c, u))],
+  // The one line a home TV may show, when an adult has turned it on.
+  ["GET", /^money\/tv$/, (r, c) => M.tvLine(r, c)],
 ];
 
 export async function handleApi(request: Request, env: Env): Promise<Response> {
@@ -308,6 +551,8 @@ export async function handleApi(request: Request, env: Env): Promise<Response> {
     }
     return pathMatched ? error(405, "method_not_allowed") : error(404, "not_found");
   } catch (err) {
+    if (err instanceof HttpError && err.extra)
+      return json({ error: err.code, message: err.message, ...err.extra }, err.status);
     if (err instanceof HttpError)
       return error(err.status, err.code, err.message === err.code ? undefined : err.message);
     console.error("api error", err);

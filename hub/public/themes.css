@@ -1,4 +1,6 @@
-/* The newer themes. The first six are in app.css. Each one sets the app's colours on <html>. Checked for contrast by test/themes.test.ts. */
+/* The newer themes. The first six are in app.css; Money keeps its Emerald + Slate look with those,
+   and follows whichever of these is chosen. Each one sets the app's colours on <html>, then
+   Money's on <body>. Checked for contrast by test/themes.test.ts. */
 
 /* Bodoni Moda, SIL Open Font License (fonts/bodoni-moda-OFL.txt): headings and big figures only */
 @font-face {
@@ -9,7 +11,7 @@
   font-display: swap;
 }
 
-/* ---------- Emerald: white cards and deep green ---------- */
+/* ---------- Emerald: Money's look for the whole app ---------- */
 [data-theme="emerald"] {
   color-scheme: light;
   --ink: #f3f6f4;
@@ -55,6 +57,61 @@
   --glow: transparent;
   --logo: url(/brand/logo-graphite.svg);
 }
+[data-theme="graphite"] body:has(.mx) {
+  color-scheme: dark;
+  --ink: #0d0e10;
+  --ink2: #1b1d20;
+  --ink3: #1b1d20;
+  --paper: #ececee;
+  --muted: #9b9ea6;
+  --sig: #ececee;
+  --on: #0d0e10;
+  --ok: #6fcf97;
+  --bad: #ff8d7f;
+  --warn-text: #e5b567;
+  --line: rgba(236, 236, 238, 0.1);
+  --card: #151619;
+  --sheet: #151619;
+  --nav: rgba(13, 14, 16, 0.96);
+  --bg1: #0d0e10;
+  --bg2: #0d0e10;
+  --mx-g0: #ececee;
+  --mx-g1: #ececee;
+  --mx-g2: #ececee;
+  --mx-g3: #cfd0d4;
+  --mx-on: #0d0e10;
+  --mx-mint: #222428;
+  --mx-mint2: #2c2f34;
+  --mx-track: #26282c;
+  --mx-neg: #ff8d7f;
+  --mx-warn: #e5b567;
+  --mx-pos: #6fcf97;
+  --mx-other: #5f636b;
+  --mx-surface: #151619;
+  --mx-tint: #1b1d20;
+  --mx-shade: 236, 236, 238;
+  --mx-bar: #34373d;
+  --mx-head: #0d0e10;
+  --mx-lock: #0d0e10;
+  --mx-net: #1b1d20;
+  --mx-hc: 236, 236, 238;
+  --mx-hok: #ececee;
+  --mx-hover: #ff8d7f;
+  --mx-hbad: #ffb4aa;
+  --mx-hbad-bg: rgba(255, 141, 127, 0.16);
+  --mx-rail: #0d0e10;
+  --mx-drawer: #151619;
+  --mx-side: #0d0e10;
+  --mx-rc: 236, 236, 238;
+  --mx-round: 12px;
+  --mx-c1: #ececee;
+  --mx-c2: #8ea2c6;
+  --mx-c3: #6fcf97;
+  --mx-c4: #e5b567;
+  --mx-c5: #c08fb8;
+  --mx-c6: #6db7c2;
+  --mx-c7: #8a8d95;
+}
 
 /* ---------- Editorial: ink on white, Bodoni headings, rules instead of boxes ---------- */
 [data-theme="editorial"] {
@@ -79,6 +136,52 @@
   --bar: #0a0a0a;
   --logo: url(/brand/logo-editorial.svg);
 }
+[data-theme="editorial"] body:has(.mx) {
+  --ink: #ffffff;
+  --paper: #0a0a0a;
+  --muted: #555555;
+  --sig: #1238c4;
+  --ok: #0b6b3a;
+  --bad: #b8141f;
+  --warn-text: #7a4a00;
+  --line: rgba(10, 10, 10, 0.18);
+  --nav: #ffffff;
+  --bg1: #ffffff;
+  --bg2: #ffffff;
+  --mx-g0: #0a0a0a;
+  --mx-g1: #0a0a0a;
+  --mx-g2: #1238c4;
+  --mx-g3: #1238c4;
+  --mx-mint: #eef1fb;
+  --mx-mint2: #dde3f7;
+  --mx-track: #e6e6e6;
+  --mx-neg: #b8141f;
+  --mx-warn: #7a4a00;
+  --mx-pos: #0b6b3a;
+  --mx-other: #8c8c8c;
+  --mx-tint: #f4f4f4;
+  --mx-shade: 10, 10, 10;
+  --mx-bar: #cfcfcf;
+  --mx-head: #ffffff;
+  --mx-lock: #ffffff;
+  --mx-net: #ffffff;
+  --mx-hc: 10, 10, 10;
+  --mx-hok: #1238c4;
+  --mx-hover: #b8141f;
+  --mx-hbad: #b8141f;
+  --mx-hbad-bg: rgba(184, 20, 31, 0.08);
+  --mx-rail: #ffffff;
+  --mx-drawer: #ffffff;
+  --mx-side: #0a0a0a;
+  --mx-rc: 10, 10, 10;
+  --mx-c1: #0a0a0a;
+  --mx-c2: #1238c4;
+  --mx-c3: #b8141f;
+  --mx-c4: #b07a12;
+  --mx-c5: #0b6b3a;
+  --mx-c6: #7d4aa8;
+  --mx-c7: #8c8c8c;
+}
 
 /* ---------- Editorial night: the same page on black ---------- */
 [data-theme="editorial-night"] {
@@ -101,6 +204,71 @@
   --bg2: #000000;
   --glow: transparent;
   --logo: url(/brand/logo-editorial-night.svg);
+}
+[data-theme="editorial-night"] body:has(.mx) {
+  color-scheme: dark;
+  --ink: #000000;
+  --ink2: #000000;
+  --ink3: #0f0f0f;
+  --paper: #ffffff;
+  --muted: #b0b0b0;
+  --sig: #a9bcff;
+  --on: #000000;
+  --ok: #7fdca4;
+  --bad: #ff9a94;
+  --warn-text: #f0c060;
+  --line: rgba(255, 255, 255, 0.24);
+  --card: #000000;
+  --sheet: #0a0a0a;
+  --nav: #000000;
+  --bg1: #000000;
+  --bg2: #000000;
+  --mx-g0: #ffffff;
+  --mx-g1: #ffffff;
+  --mx-g2: #a9bcff;
+  --mx-g3: #a9bcff;
+  --mx-on: #000000;
+  --mx-mint: #161a29;
+  --mx-mint2: #222a44;
+  --mx-track: #2b2b2b;
+  --mx-neg: #ff9a94;
+  --mx-warn: #f0c060;
+  --mx-pos: #7fdca4;
+  --mx-other: #7a7a7a;
+  --mx-surface: #000000;
+  --mx-tint: #141414;
+  --mx-shade: 255, 255, 255;
+  --mx-bar: #444444;
+  --mx-head: #000000;
+  --mx-lock: #000000;
+  --mx-net: #000000;
+  --mx-hc: 255, 255, 255;
+  --mx-hok: #a9bcff;
+  --mx-hover: #ff9a94;
+  --mx-hbad: #ff9a94;
+  --mx-hbad-bg: rgba(255, 154, 148, 0.16);
+  --mx-rail: #000000;
+  --mx-drawer: #0a0a0a;
+  --mx-side: #000000;
+  --mx-rc: 255, 255, 255;
+  --mx-c1: #ffffff;
+  --mx-c2: #a9bcff;
+  --mx-c3: #ff9a94;
+  --mx-c4: #f0c060;
+  --mx-c5: #7fdca4;
+  --mx-c6: #cfa6ee;
+  --mx-c7: #8f8f8f;
+}
+
+/* Money's page colour behind everything */
+[data-theme="graphite"] {
+  --mx-page: #0d0e10;
+}
+[data-theme="editorial"] {
+  --mx-page: #ffffff;
+}
+[data-theme="editorial-night"] {
+  --mx-page: #000000;
 }
 
 /* ---------- Shared by all four: flat, no hills, no glass, no shadows ---------- */
@@ -143,6 +311,11 @@
 [data-theme="graphite"] :is(.item, .month .cell, .timetable) {
   border-radius: 8px;
 }
+[data-theme="graphite"]
+  body:not(:has(.mx))
+  :is(button:not(.fab):not(.tick), input, select, textarea) {
+  border-radius: 8px;
+}
 [data-theme="graphite"] h1 {
   font-weight: 500;
   letter-spacing: -0.02em;
@@ -152,12 +325,41 @@
   letter-spacing: 0;
   text-transform: none;
 }
+[data-theme="graphite"] body:has(.mx) :is(.mx-acts, .mx-act-ic, .mx-pace > div) {
+  box-shadow: none;
+  border-radius: 10px;
+}
+[data-theme="graphite"] body:has(.mx) :is(.card, .mx-acts) {
+  border: 1px solid var(--line);
+  box-shadow: none;
+}
+[data-theme="graphite"] .mx-big {
+  font-weight: 400;
+}
 
 /* Editorial, white and black: headings in Bodoni, sections under a heavy rule, square corners */
 [data-theme^="editorial"] {
   --serif: "Bodoni Moda", "Bodoni 72", Didot, Georgia, serif;
 }
+[data-theme^="editorial"] body:has(.mx) {
+  --mx-round: 0;
+  --mx-display: var(--serif);
+}
 /* Bodoni's sturdier small-size cut: its thinnest strokes vanish on ordinary screens */
+[data-theme^="editorial"]
+  :is(
+    h1,
+    h2,
+    .money-big,
+    .money-qa-amount,
+    .mx-big,
+    .mx-title,
+    .mx-kv b,
+    .mx-pace b,
+    .money-group
+  ) {
+  font-variation-settings: "opsz" 11;
+}
 [data-theme^="editorial"] h1 {
   font: 700 2.3rem/1.05 var(--serif);
   letter-spacing: -0.02em;
@@ -190,6 +392,20 @@
     .dial-label
   ) {
   border-radius: 0;
+}
+/* !important: Money's compact controls round their corners in many places */
+[data-theme^="editorial"]
+  body
+  :is(button:not(.fab):not(.tick):not(.swatch), input, select, textarea, .chip, .money-filebtn) {
+  border-radius: 0 !important;
+}
+[data-theme^="editorial"] :is(.cards, .money-main) {
+  column-gap: 32px;
+}
+/* small figures stay in the plain face, where Bodoni's thin strokes are hard to read */
+[data-theme^="editorial"]
+  :is(.mx-ring-n, .mx-kv b, .mx-pace b, .mx-bar-v, .money-qa-amount, .money-group) {
+  font-family: "Segoe UI Variable Text", "SF Pro Text", Inter, "Segoe UI", system-ui, sans-serif;
 }
 [data-theme^="editorial"] :is(.card, .person-card) {
   background: var(--card);
@@ -228,6 +444,50 @@
 [data-theme^="editorial"] #tabs button[aria-current="page"] {
   font-weight: 700;
 }
+[data-theme^="editorial"] .money-big {
+  font-family: var(--serif);
+}
+/* Money: a masthead in place of the coloured header, columns under rules */
+[data-theme^="editorial"] .mx-head {
+  border-bottom: 1px solid var(--line);
+}
+[data-theme^="editorial"] .mx-head.mx-home {
+  padding-bottom: 20px;
+}
+[data-theme^="editorial"] .mx-title {
+  font-size: 1.5rem;
+  letter-spacing: -0.01em;
+  text-transform: none;
+}
+[data-theme^="editorial"] .mx-big {
+  font-weight: 700;
+}
+[data-theme^="editorial"] .mx-acts {
+  margin-top: 0;
+  border-radius: 0;
+  box-shadow: none;
+  border-bottom: 1px solid var(--line);
+}
+[data-theme^="editorial"] :is(.mx-act-ic, .mx-chip, .mx-pace > div, .mx-pl-ic, .mx-ib) {
+  border-radius: 0;
+}
+[data-theme^="editorial"] body:has(.mx) .card {
+  border-top: 3px solid var(--paper);
+  padding: 14px 0;
+  box-shadow: none;
+}
+[data-theme^="editorial"] body:has(.mx) .card.money-lock {
+  border-radius: 0;
+  padding: 20px;
+  border: 1px solid var(--line);
+  border-top: 3px solid var(--paper);
+}
+[data-theme^="editorial"] .mx-rail {
+  border-right: 1px solid var(--line);
+}
+[data-theme^="editorial"] .mx-drawer {
+  border-right: 1px solid var(--line);
+}
 @media (max-width: 699px) {
   [data-theme^="editorial"] h1 {
     font-size: 1.9rem;
@@ -236,13 +496,26 @@
     font-size: 1.15rem;
   }
 }
+/* the app's own tabs are black beside Money's white menu on a laptop */
+@media (min-width: 900px) {
+  [data-theme="editorial"] body:has(.mx) #tabs button {
+    color: rgba(255, 255, 255, 0.7);
+  }
+  [data-theme="editorial"] body:has(.mx) #tabs button[aria-current="page"] {
+    color: #ffffff;
+  }
+}
 
-/* iPhones draw the clock and battery in white over the page, so light screens get a dark strip there. */
+/* iPhones draw the clock and battery in white over the page, so light screens get a dark strip
+   there. Money is light with the first six themes: its strip is the green of its header. */
 [data-theme="blossom"] {
   --bar: #6b2a3d;
 }
 [data-theme="meadow"] {
   --bar: #28452a;
+}
+html:not([data-theme="graphite"], [data-theme^="editorial"]):has(.mx) {
+  --bar: #0f3d29;
 }
 html::before {
   content: "";

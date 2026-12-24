@@ -1,3 +1,4 @@
+import { runMoneyReminders } from "./money/reminders";
 import { handleAlexa } from "./alexa/skill";
 import { handleApi } from "./api";
 import { serveFile } from "./library";
@@ -96,5 +97,6 @@ export async function scheduled(cron: string, env: Env): Promise<void> {
     await job("routines", () => replanAll(env));
     await job("shares", () => purgeShares(env));
     await job("repeating events", () => topUpSeries(env));
+    await job("money reminders", () => runMoneyReminders(env));
   }
 }

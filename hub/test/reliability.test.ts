@@ -170,6 +170,21 @@ describe("recovering the primary phone", () => {
     expect(tries.filter((r) => r.status === 429)).toHaveLength(7);
     expect((await recover(SETUP_KEY)).status).toBe(429);
   });
+
+  it("gives an adult's new phone back its Money, and never a child's", async () => {
+    const home = await setUpHome();
+    const ok = async () =>
+      (await testEnv.DB.prepare("SELECT adult_ok FROM device WHERE is_primary = 1").first<{
+        adult_ok: number;
+      }>())!.adult_ok;
+    const mine = await recover(SETUP_KEY, { person_id: home.me });
+    expect(mine.status).toBe(200);
+    expect(await ok()).toBe(1);
+    expect((await call("GET", "/api/v0/money/lock", { token: mine.body.token })).status).toBe(200);
+    const kid = await recover(SETUP_KEY, { person_id: home.kid });
+    expect(await ok()).toBe(0);
+    expect((await call("GET", "/api/v0/money/lock", { token: kid.body.token })).status).toBe(403);
+  });
 });
 
 describe("Library playlists", () => {

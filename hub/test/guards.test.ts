@@ -14,6 +14,7 @@ function samplePath(pattern: RegExp): string {
     .replace(/^\^/, "")
     .replace(/\$$/, "")
     .replace(/\(\[A-Za-z0-9-\]\{1,64\}\)/g, FAKE_ID)
+    .replace(/\(\[A-Za-z0-9_-\]\{1,512\}\)/g, "passkey-id")
     .replace(/\(\[a-z\]\+\)/g, "morning")
     .replace(/\(\\d\{1,\d\}\)/g, "1")
     .replace(/\\\//g, "/");

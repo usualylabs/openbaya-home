@@ -336,3 +336,44 @@ describe("voice words", () => {
 });
 
 void env;
+
+describe("Money on Alexa (M11)", () => {
+  it("says nothing about money until an adult turns it on, and balances need their own switch", async () => {
+    const { home, endpoint } = await linked();
+    expect((await alexa(endpoint, intent("SpentIntent"))).text).toMatch(/switched off/);
+    const s = (
+      await call("PUT", "/api/v0/money/lock/pin", { token: home.token, body: { pin: "275193" } })
+    ).body.session;
+    const h = {
+      authorization: `Bearer ${home.token}`,
+      "x-money-session": s,
+      "content-type": "application/json",
+    };
+    const { handle } = await import("../src/app");
+    const post = (path: string, method: string, body: unknown) =>
+      handle(
+        new Request(`https://hub.test/api/v0/${path}`, {
+          method,
+          headers: h,
+          body: JSON.stringify(body),
+        }),
+        testEnv,
+      ).then((r) => r.json() as Promise<Record<string, any>>);
+    const ov = await post("money/setup", "POST", {
+      base_currency: "GBP",
+      accounts: [{ name: "Joint", type: "current", opening_minor: 10000 }],
+    });
+    await post("money/txns", "POST", {
+      type: "expense",
+      account_id: ov.accounts[0].id,
+      amount_minor: 2550,
+    });
+    await post("money/settings", "PATCH", { alexa_money: true });
+    expect((await alexa(endpoint, intent("SpentIntent"))).text).toBe(
+      "So far this month, the family has spent £25.50 from shared accounts.",
+    );
+    expect((await alexa(endpoint, intent("BalanceIntent"))).text).toMatch(/aren't read out loud/);
+    await post("money/settings", "PATCH", { alexa_balances: true });
+    expect((await alexa(endpoint, intent("BalanceIntent"))).text).toBe("Joint: £74.50.");
+  });
+});

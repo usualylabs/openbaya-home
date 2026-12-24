@@ -151,6 +151,26 @@ describe("briefs", () => {
   });
 });
 
+describe("a mistaken tick", () => {
+  it("on a repeating chore puts its turn back, once", async () => {
+    const home = await setUpHome();
+    const { id, due_on } = (
+      await call("POST", "/api/v0/chores", {
+        token: home.token,
+        body: { title: "Bins", recurrence: "FREQ=DAILY" },
+      })
+    ).body;
+    const post = (path: string) =>
+      call("POST", `/api/v0/chores/${id}/${path}`, { token: home.token });
+    expect((await post("reopen")).status).toBe(400);
+    await post(`complete?due=${due_on}`);
+    const back = await post(`reopen?due=${due_on}`);
+    expect([back.body.due_on, back.body.last_done_at]).toEqual([due_on, null]);
+    // Nothing was ticked since, so a second Undo has nothing to take back.
+    expect((await post(`reopen?due=${addDays(due_on, -1)}`)).status).toBe(400);
+  });
+});
+
 describe("two phones, and changing how a chore repeats", () => {
   it("ticks a repeating chore once when two phones tick the same turn", async () => {
     const home = await setUpHome();

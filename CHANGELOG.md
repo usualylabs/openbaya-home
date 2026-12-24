@@ -4,6 +4,10 @@ Every change to OpenBaya, newest first. Each line is one merged change; the numb
 
 ## 2026-12-24 (latest)
 
+- **Money**, for the adults only: accounts, entries, budgets, receipts, statement import, reports, bill splitting and reminders, behind its own lock (a passkey or a PIN). Children's phones and guest TVs can't open it, no bank is connected, and it stays off until an adult sets it up. What it does: [docs/USER-GUIDE.md](docs/USER-GUIDE.md#money). Migrations 0034 to 0043, applied by `npm run update`
+- A double tap on Add or Save no longer makes copies
+- Ticking a to-do shows Undo for a few seconds. For a repeating one it puts that turn back
+- A new event starts at the next full hour, not 09:00 today when that has gone, and a time already past says no reminder will come
 - Four new themes for phones, laptops and the TV: Emerald (light, deep green), Graphite (minimal dark), Editorial (black on white with Bodoni headings) and Editorial night (the same on black)
 - Every theme: text is dark or light enough to read everywhere, on phones and the TV; the browser bar takes the theme's colour, and the clock at the top of an iPhone can be read on light screens
 - Laptops: the tabs run down the left. Phones: smaller type and tighter spacing

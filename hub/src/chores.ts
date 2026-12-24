@@ -336,9 +336,23 @@ export async function completeChore(id: string, ctx: Ctx, url?: URL): Promise<Re
 }
 
 /** POST /api/v0/chores/{id}/reopen: undo a tick on a one-off item. */
-export async function reopenChore(id: string, ctx: Ctx): Promise<Response> {
+/** Un-ticks a to-do. A repeating one goes back to the turn that was ticked: ?due= says which. */
+export async function reopenChore(id: string, ctx: Ctx, url?: URL): Promise<Response> {
   const chore = await getChore(ctx, id);
-  if (chore.recurrence) bad("recurring", "Repeating chores can't be un-ticked");
+  if (chore.recurrence) {
+    const turn = url?.searchParams.get("due");
+    if (!turn || !isDate(turn)) bad("recurring", "Say which day to put back");
+    // Only back, and only just after ticking: an old Undo never moves a to-do that has gone on.
+    const justNow = chore.last_done_at && Date.now() - Date.parse(chore.last_done_at) < 10 * 60_000;
+    if (!justNow || (!chore.done_at && chore.due_on && turn! >= chore.due_on))
+      bad("too_late", "It has moved on since");
+    await ctx.env.DB.prepare(
+      "UPDATE chore SET due_on = ?, done_at = NULL, last_done_at = NULL WHERE id = ? AND household_id = ?",
+    )
+      .bind(turn, id, ctx.householdId)
+      .run();
+    return json(choreView(await getChore(ctx, id), await loadPeople(ctx)));
+  }
   const db = ctx.env.DB;
   await db.batch([
     db

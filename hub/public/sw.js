@@ -1,5 +1,5 @@
 // App shell cache so the app opens instantly and offline. API calls always go to the network.
-const CACHE = "openbaya-shell-v105";
+const CACHE = "openbaya-shell-v107";
 // PDF and photo readers (~7 MB): cached on first use, kept across app updates.
 const READERS = "openbaya-readers-v1";
 const SHELL = [
@@ -9,6 +9,13 @@ const SHELL = [
   "/fonts/bodoni-moda.woff2",
   "/theme.js",
   "/app.js",
+  "/money.js",
+  "/money-more.js",
+  "/money-import.js",
+  "/money-plan.js",
+  "/money-reports.js",
+  "/money-family.js",
+  "/money-home.js",
   "/manifest.webmanifest",
   "/icon-192.png",
   "/favicon-32.png",
@@ -57,7 +64,7 @@ self.addEventListener("fetch", (event) => {
   }
   if (event.request.method !== "GET" || url.origin !== location.origin) return;
   if (url.pathname.startsWith("/api/") || url.pathname.startsWith("/library/")) return;
-  if (/^\/vendor\/(pdf|ocr)\//.test(url.pathname)) {
+  if (/^\/vendor\/(pdf|ocr|paddle)\//.test(url.pathname)) {
     event.respondWith(
       caches.open(READERS).then((c) =>
         c.match(event.request).then(

@@ -256,6 +256,18 @@
     );
   }
 
+  function spentLine(s) {
+    var text;
+    try {
+      text = new Intl.NumberFormat(undefined, { style: "currency", currency: s.currency }).format(
+        s.minor / 100,
+      );
+    } catch (e) {
+      text = (s.minor / 100).toFixed(2) + " " + s.currency;
+    }
+    return '<h2>Spent this month</h2><p class="spent">' + esc(text) + "</p>";
+  }
+
   function briefView(kind) {
     var extra =
       kind === "morning"
@@ -266,12 +278,17 @@
             api("GET", "coming-up").catch(function () {
               return null;
             }),
+            // Money's one line, only when an adult has turned it on.
+            api("GET", "money/tv").catch(function () {
+              return null;
+            }),
           ])
-        : Promise.resolve([null, null]);
+        : Promise.resolve([null, null, null]);
     return Promise.all([api("GET", "brief/" + kind), extra]).then(function (all) {
       var r = all[0];
       var tomorrow = all[1][0] && all[1][0].data;
       var coming = all[1][1] && all[1][1].data;
+      var spent = all[1][2] && all[1][2].data;
       var b = r.data;
       var bins = b.events.filter(function (e) {
         return e.kind === "bin";
@@ -317,6 +334,7 @@
         (bins.length ? list("Bins", bins, eventRow, "") : "") +
         list("Meals", b.meals, mealRow, "No meals planned.") +
         list("Chores", b.chores.slice(0, 10), choreRow, "No chores due.") +
+        (spent && spent.show ? spentLine(spent.spent) : "") +
         "</div>"
       );
     });

@@ -10,6 +10,11 @@ author never sees, receives or stores your data, and has no way to.
 - **Your hub:** a Cloudflare Worker and D1 database in **your own** Cloudflare account. It holds
   your household's names and colours, events, lists, meals, gifts, routines, reminders and
   device records. Cloudflare's own privacy policy applies to your account.
+- **Money**, if an adult sets it up, is kept in the same database: accounts, entries, budgets and
+  what was read from receipts. No bank is connected. It has its own lock (a passkey or PIN) and
+  opens only on adults' own phones and laptops; an account marked private is seen only by its
+  owner in the app. Like everything on the hub, it isn't hidden from whoever controls the
+  Cloudflare account, and whoever holds the setup key can reach it: keep both safe.
 - **Calendar links and iCloud passwords** are encrypted on the hub with your `CONFIG_KEY`.
 - **Library files** (pictures, PDFs, videos, HTML pages) are stored on your own hub, behind
   links only your devices know; HTML pages run sealed off and can't reach the internet. On a TV, a page that reads aloud uses the TV's own built-in voice; the words go only from the page to the TV.
@@ -21,7 +26,9 @@ author never sees, receives or stores your data, and has no way to.
 ## What stays on the phone
 
 Pasted messages, photos, PDFs and speech are read **on the phone** with open-source readers
-(Tesseract, pdf.js, chrono). They are never uploaded. Only the event you check and tap **Add**
+(Tesseract, pdf.js, chrono, and PaddleOCR for receipts). They are never uploaded, except a
+receipt's photo if you tick **Keep the photo too**, which goes to your own hub. Bank statements
+you import are read on your phone or laptop too; only the entries go to your hub. Only the event you check and tap **Add**
 on is saved. Speech uses the phone's own speech recognition, which on some phones is done by
 Apple or Google.
 
@@ -31,6 +38,7 @@ Apple or Google.
 | ----------------------- | -------------------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | Apple / Google push     | Notifications on phones                                  | The notification's title and text, encrypted end to end to the phone (Web Push).                                                                                                                                       |
 | Your calendar providers | Calendar links you add                                   | Requests for your feeds from your hub.                                                                                                                                                                                 |
+| frankfurter.app         | Only if an adult turns on online exchange rates in Money | Currency codes such as EUR and GBP, nothing about your money.                                                                                                                                                          |
 | Amazon                  | Only if you set up Alexa                                 | What you say to the skill and the hub's answers; the yellow-light Alexa notifications carry no text, only a count ("N unread messages from Family board"); the words are read out only when you ask "what did I miss". |
 | Voice Monkey            | Only if you set it up                                    | The text of each notification spoken aloud (at most your daily limit). A small third-party service: read its terms before turning it on.                                                                               |
 | YouTube (Google)        | Only when you save or play a YouTube link in the Library | The video's address when you add it (to check and title it), and the plays, through YouTube's privacy-enhanced player. Thumbnails load from YouTube.                                                                   |
@@ -58,6 +66,8 @@ OpenBaya is a free hobby project, provided **as is**, without warranty of any ki
   can't miss, renewals with penalties, school deadlines. Notifications can be delayed or
   dropped by phones, push services, Amazon or Voice Monkey.
 - Calendar feeds, OCR and date reading can be wrong. Check what it fills in before saving.
+- Money's figures, forecasts and debt plans come from what you enter and can be wrong. They
+  aren't financial advice.
 - You are responsible for your Cloudflare, Amazon and Voice Monkey accounts, their terms and
   any costs (the free tiers cover a normal family).
 - Keep your setup key, `CONFIG_KEY`, the Alexa link and backups private.
