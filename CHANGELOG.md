@@ -2,7 +2,20 @@
 
 Every change to OpenBaya, newest first. Each line is one merged change; the number is its pull request in the main repository.
 
-## 2026-12-17 (latest)
+## 2026-12-24 (latest)
+
+- Four new themes for phones, laptops and the TV: Emerald (light, deep green), Graphite (minimal dark), Editorial (black on white with Bodoni headings) and Editorial night (the same on black)
+- Every theme: text is dark or light enough to read everywhere, on phones and the TV; the browser bar takes the theme's colour, and the clock at the top of an iPhone can be read on light screens
+- Laptops: the tabs run down the left. Phones: smaller type and tighter spacing
+- Chores: change how often one repeats; two phones ticking the same turn move it on once
+- Reading messages: "at 2", "10 to 2", "half past 4", "quarter to five" and "on the 3rd" are understood the way a family says them
+- Events: notes can be written and edited; Make a copy keeps notes, birth year and critical
+- Private to-dos: their alerts reach only their owner, and the Echos never say them
+- Something typed in a form isn't lost to a stray tap, Esc or Back: it asks first
+- TV: goes back to Today after midnight, keeps trying after a power cut, and a slow page never draws over a newer one
+- Reliability: one scheduled job failing no longer stops the others; a meal plan for a whole month saves; "what did I miss" with more than 20 waiting reads the rest next time; iCloud sign-ins with accents and emoji in titles work; birthdays on 29 February; recovering a primary phone holds its limit when keys are tried all at once
+
+## 2026-12-17
 
 - Docs and website caught up: READMEs (TV stays awake, read-aloud pages), install troubleshooting (screen saver, This TV can't read aloud), privacy (read-aloud uses the TV's own voice), How it works, and two new FAQ answers. New test for the TV read-aloud bridge
 - TV: HTML pages that read aloud now speak on the TV. Their speech is passed to the TV page to say (a sandboxed page on a TV has no tap to unlock sound), pages that wait for the speech to finish carry on as usual, and if the TV has no voices the top bar says This TV can't read aloud

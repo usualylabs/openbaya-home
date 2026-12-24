@@ -1,0 +1,256 @@
+/* The newer themes. The first six are in app.css. Each one sets the app's colours on <html>. Checked for contrast by test/themes.test.ts. */
+
+/* Bodoni Moda, SIL Open Font License (fonts/bodoni-moda-OFL.txt): headings and big figures only */
+@font-face {
+  font-family: "Bodoni Moda";
+  src: url("/fonts/bodoni-moda.woff2") format("woff2");
+  font-weight: 400 900;
+  font-style: normal;
+  font-display: swap;
+}
+
+/* ---------- Emerald: white cards and deep green ---------- */
+[data-theme="emerald"] {
+  color-scheme: light;
+  --ink: #f3f6f4;
+  --ink2: #ffffff;
+  --ink3: #ffffff;
+  --paper: #0d1a13;
+  --muted: #55645a;
+  --sig: #14583a;
+  --on: #ffffff;
+  --ok: #14804f;
+  --bad: #b63c23;
+  --warn-text: #7f4f07;
+  --line: rgba(13, 26, 19, 0.12);
+  --card: #ffffff;
+  --sheet: #ffffff;
+  --nav: rgba(255, 255, 255, 0.96);
+  --bg1: #f3f6f4;
+  --bg2: #f3f6f4;
+  --glow: transparent;
+  --bar: #0f3d29;
+  --logo: url(/brand/logo-emerald.svg);
+}
+
+/* ---------- Graphite: minimal and dark. Greys only; colour is kept for meaning ---------- */
+[data-theme="graphite"] {
+  color-scheme: dark;
+  --ink: #0d0e10;
+  --ink2: #1b1d20;
+  --ink3: #1b1d20;
+  --paper: #ececee;
+  --muted: #9b9ea6;
+  --sig: #ececee;
+  --on: #0d0e10;
+  --ok: #6fcf97;
+  --bad: #ff8d7f;
+  --warn-text: #e5b567;
+  --line: rgba(236, 236, 238, 0.1);
+  --card: #151619;
+  --sheet: #151619;
+  --nav: rgba(13, 14, 16, 0.96);
+  --bg1: #0d0e10;
+  --bg2: #0d0e10;
+  --glow: transparent;
+  --logo: url(/brand/logo-graphite.svg);
+}
+
+/* ---------- Editorial: ink on white, Bodoni headings, rules instead of boxes ---------- */
+[data-theme="editorial"] {
+  color-scheme: light;
+  --ink: #ffffff;
+  --ink2: #ffffff;
+  --ink3: #ffffff;
+  --paper: #0a0a0a;
+  --muted: #555555;
+  --sig: #1238c4;
+  --on: #ffffff;
+  --ok: #0b6b3a;
+  --bad: #b8141f;
+  --warn-text: #7a4a00;
+  --line: rgba(10, 10, 10, 0.18);
+  --card: #ffffff;
+  --sheet: #ffffff;
+  --nav: #ffffff;
+  --bg1: #ffffff;
+  --bg2: #ffffff;
+  --glow: transparent;
+  --bar: #0a0a0a;
+  --logo: url(/brand/logo-editorial.svg);
+}
+
+/* ---------- Editorial night: the same page on black ---------- */
+[data-theme="editorial-night"] {
+  color-scheme: dark;
+  --ink: #000000;
+  --ink2: #000000;
+  --ink3: #0f0f0f;
+  --paper: #ffffff;
+  --muted: #b0b0b0;
+  --sig: #a9bcff;
+  --on: #000000;
+  --ok: #7fdca4;
+  --bad: #ff9a94;
+  --warn-text: #f0c060;
+  --line: rgba(255, 255, 255, 0.24);
+  --card: #000000;
+  --sheet: #0a0a0a;
+  --nav: #000000;
+  --bg1: #000000;
+  --bg2: #000000;
+  --glow: transparent;
+  --logo: url(/brand/logo-editorial-night.svg);
+}
+
+/* ---------- Shared by all four: flat, no hills, no glass, no shadows ---------- */
+:is([data-theme="emerald"], [data-theme="graphite"], [data-theme^="editorial"]) body::after {
+  display: none;
+}
+:is([data-theme="emerald"], [data-theme="graphite"], [data-theme^="editorial"])
+  :is(.card, .person-card, .theme-pick, .refresh-btn) {
+  backdrop-filter: none;
+  -webkit-backdrop-filter: none;
+  box-shadow: none;
+}
+[data-theme="emerald"] :is(.item, .month .cell),
+[data-theme="graphite"] :is(.item, .month .cell) {
+  background: color-mix(in srgb, var(--paper) 3%, transparent);
+}
+[data-theme="emerald"] .card {
+  border-color: transparent;
+  box-shadow: 0 1px 2px rgba(13, 26, 19, 0.05);
+}
+[data-theme="emerald"] .chip[aria-pressed="true"] {
+  background: var(--sig);
+  border-color: var(--sig);
+  color: var(--on);
+}
+
+[data-theme="emerald"] h2 {
+  color: var(--paper);
+  letter-spacing: -0.01em;
+  text-transform: none;
+}
+[data-theme="emerald"] .day.today h2 {
+  color: var(--sig);
+}
+
+/* Graphite: tighter corners, hairlines, light headings */
+[data-theme="graphite"] :is(.card, .person-card) {
+  border-radius: 12px;
+}
+[data-theme="graphite"] :is(.item, .month .cell, .timetable) {
+  border-radius: 8px;
+}
+[data-theme="graphite"] h1 {
+  font-weight: 500;
+  letter-spacing: -0.02em;
+}
+[data-theme="graphite"] h2 {
+  font-weight: 500;
+  letter-spacing: 0;
+  text-transform: none;
+}
+
+/* Editorial, white and black: headings in Bodoni, sections under a heavy rule, square corners */
+[data-theme^="editorial"] {
+  --serif: "Bodoni Moda", "Bodoni 72", Didot, Georgia, serif;
+}
+/* Bodoni's sturdier small-size cut: its thinnest strokes vanish on ordinary screens */
+[data-theme^="editorial"] h1 {
+  font: 700 2.3rem/1.05 var(--serif);
+  letter-spacing: -0.02em;
+}
+[data-theme^="editorial"] h2 {
+  font: 700 1.3rem/1.15 var(--serif);
+  letter-spacing: -0.01em;
+  text-transform: none;
+  color: var(--paper);
+}
+[data-theme^="editorial"] .day.today h2 {
+  color: var(--sig);
+}
+[data-theme^="editorial"] h1 .rename {
+  font-family: system-ui, sans-serif;
+  letter-spacing: 0;
+}
+[data-theme^="editorial"]
+  :is(
+    .card,
+    .person-card,
+    .item,
+    .month .cell,
+    .timetable,
+    .theme-pick,
+    .refresh-btn,
+    .segmented,
+    .badge,
+    #toast,
+    .dial-label
+  ) {
+  border-radius: 0;
+}
+[data-theme^="editorial"] :is(.card, .person-card) {
+  background: var(--card);
+  border: 0;
+  border-top: 3px solid var(--paper);
+  padding-left: 0;
+  padding-right: 0;
+}
+[data-theme^="editorial"] .item {
+  background: transparent;
+  border: 0;
+  border-top: 1px solid var(--line);
+  margin: 0;
+  padding-inline: 4px;
+}
+[data-theme^="editorial"] .person-card li:is(.is-now, .is-next) {
+  margin-inline: 0;
+  border-radius: 0;
+}
+[data-theme^="editorial"] .list > .item:first-child {
+  border-top: 0;
+}
+[data-theme^="editorial"] .month .cell {
+  background: transparent;
+  border-color: var(--line);
+}
+[data-theme^="editorial"] .month .cell.today {
+  border: 2px solid var(--paper);
+}
+[data-theme^="editorial"] .chip[aria-pressed="true"],
+[data-theme^="editorial"] .segmented button[aria-pressed="true"] {
+  background: var(--paper);
+  border-color: var(--paper);
+  color: var(--ink);
+}
+[data-theme^="editorial"] #tabs button[aria-current="page"] {
+  font-weight: 700;
+}
+@media (max-width: 699px) {
+  [data-theme^="editorial"] h1 {
+    font-size: 1.9rem;
+  }
+  [data-theme^="editorial"] h2 {
+    font-size: 1.15rem;
+  }
+}
+
+/* iPhones draw the clock and battery in white over the page, so light screens get a dark strip there. */
+[data-theme="blossom"] {
+  --bar: #6b2a3d;
+}
+[data-theme="meadow"] {
+  --bar: #28452a;
+}
+html::before {
+  content: "";
+  position: fixed;
+  z-index: 7;
+  top: 0;
+  left: 0;
+  right: 0;
+  height: env(safe-area-inset-top);
+  background: var(--bar, var(--bg2));
+}

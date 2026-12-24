@@ -304,15 +304,17 @@ export async function missed(env: Env, householdId: string): Promise<string> {
     .first<{ voice_seen_at: string | null }>();
   const since = hh?.voice_seen_at ?? new Date(Date.now() - 24 * 3600_000).toISOString();
   const { results } = await env.DB.prepare(
-    `SELECT title, body FROM voice_notice WHERE household_id = ? AND created_at > ?
+    `SELECT title, body, created_at FROM voice_notice WHERE household_id = ? AND created_at > ?
       ORDER BY created_at LIMIT 20`,
   )
     .bind(householdId, since)
-    .all<{ title: string; body: string | null }>();
+    .all<{ title: string; body: string | null; created_at: string }>();
+  // Heard up to the last one read out: with more than 20 waiting, the rest come next time.
+  const last = results.at(-1)?.created_at ?? null;
   await env.DB.prepare(
-    "UPDATE household SET voice_seen_at = strftime('%Y-%m-%dT%H:%M:%fZ','now') WHERE id = ?",
+    "UPDATE household SET voice_seen_at = COALESCE(?, strftime('%Y-%m-%dT%H:%M:%fZ','now')) WHERE id = ?",
   )
-    .bind(householdId)
+    .bind(last, householdId)
     .run();
   if (!results.length) return "Nothing new since you last asked.";
   const items = results.map((r) => spoken({ title: r.title, body: r.body ?? undefined }));

@@ -311,8 +311,97 @@ function timeOf(c: chrono.ParsedComponents | null | undefined): string | null {
   return `${pad(c.get("hour")!)}:${pad(c.get("minute") ?? 0)}`;
 }
 
+/**
+ * The times a family means: "at 2" is two in the afternoon, and "10 to 2" ends then. Only when
+ * nothing says otherwise: "2am", "02:00" and "6 in the morning" stay as written.
+ */
+function timesOf(r: chrono.ParsedResult | undefined): [string | null, string | null] {
+  const start = timeOf(r?.start);
+  const end = timeOf(r?.end);
+  if (!r || !start) return [start, end];
+  const asWritten = /\b0\d[:.]?\d|\bmorning\b|\bnight\b/i.test(r.text);
+  const hour = (t: string) => Number(t.slice(0, 2));
+  const later = (t: string) => pad(hour(t) + 12) + t.slice(2);
+  const plain = (c: chrono.ParsedComponents) => !asWritten && !c.isCertain("meridiem");
+  const from = plain(r.start) && hour(start) >= 1 && hour(start) <= 6 ? later(start) : start;
+  if (!end) return [from, null];
+  const to = plain(r.end!) && hour(end) < 12 && end <= from ? later(end) : end;
+  return [from, to];
+}
+
+const WEEKDAY = "(?:mon|tues|wednes|thurs|fri|satur|sun)day";
+const SPOKEN_HOURS = "one two three four five six seven eight nine ten eleven twelve".split(" ");
+
+/** Ways of saying a day or a time that the date library doesn't read, in words that it does. */
+function plainer(text: string, now: Date): string {
+  const hourOf = (h: string) => SPOKEN_HOURS.indexOf(h.toLowerCase()) + 1 || Number(h);
+  return (
+    text
+      // "half past 4", "quarter to five"
+      .replace(
+        new RegExp(
+          `\\b(half|(?:a )?quarter|five|ten|twenty(?:[- ]five)?|\\d{1,2})(?: minutes)? (past|to) (\\d{1,2}|${SPOKEN_HOURS.join("|")})\\b(?![:.]\\d|\\s*[-–])`,
+          "gi",
+        ),
+        (all, part: string, way: string, h: string) => {
+          const p = part.toLowerCase();
+          const words: Record<string, number> = { five: 5, ten: 10, twenty: 20, half: 30 };
+          const mins = p.includes("quarter")
+            ? 15
+            : (words[p] ?? (/^twenty/.test(p) ? 25 : Number(p)));
+          const to = way.toLowerCase() === "to";
+          const hour = hourOf(h);
+          // "10 to 2" is a stretch of time, "half to" is nothing, and hours stop at 12.
+          if (
+            hour < 1 ||
+            hour > 12 ||
+            mins > 30 ||
+            (to && (p === "half" || !/quarter|minutes|five|twenty/i.test(all)))
+          )
+            return all;
+          return to ? `${hour === 1 ? 12 : hour - 1}:${pad(60 - mins)}` : `${hour}:${pad(mins)}`;
+        },
+      )
+      // "on the 3rd", "Tuesday the 3rd": the next one, on that weekday if one was said.
+      .replace(
+        new RegExp(
+          `\\b(on|by|until|before|${WEEKDAY}) the (\\d{1,2})(?:st|nd|rd|th)\\b(?!\\s*(?:of\\b|floor|street|avenue|road|birthday|(?:jan|feb|mar|apr|may|jun|jul|aug|sep|oct|nov|dec)))`,
+          "gi",
+        ),
+        (all, lead: string, d: string) => {
+          const day = Number(d);
+          const wanted = /day$/i.test(lead)
+            ? ["sun", "mon", "tue", "wed", "thu", "fri", "sat"].indexOf(
+                lead.slice(0, 3).toLowerCase(),
+              )
+            : null;
+          const found: Date[] = [];
+          for (let m = 0; m < 13; m++) {
+            const at = new Date(now.getFullYear(), now.getMonth() + m, day);
+            if (at.getDate() !== day || (m === 0 && day < now.getDate())) continue;
+            found.push(at);
+          }
+          const at = found.find((x) => x.getDay() === wanted) ?? found[0];
+          if (!at) return all;
+          const month = MONTHS[at.getMonth()]!;
+          return `${lead} ${day} ${month[0]!.toUpperCase()}${month.slice(1)} ${at.getFullYear()}`;
+        },
+      )
+  );
+}
+/** "Parents' evening on Tuesday" names an event, not a time of day. The same length, so places match. */
+const eventNames = (text: string) =>
+  text.replace(
+    new RegExp(
+      `(?<!\\b(?:${WEEKDAY}|this|tomorrow|in the|every|that)\\s)\\b(evening|night|afternoon|morning)(?=\\s+(?:on\\s+)?${WEEKDAY}\\b)`,
+      "gi",
+    ),
+    (w) => "x".repeat(w.length),
+  );
+
 export function parseCapture(input: string, opts: ParseOptions = {}): Draft {
-  const text = input
+  const now = opts.now ?? new Date();
+  const text = plainer(input.slice(0, 20000), now)
     .replace(/\r\n?/g, "\n")
     .replace(/[ \t]+/g, " ")
     // "13 Dec, 10-11am" would read as the year 2010: a comma before a time means "at".
@@ -322,8 +411,7 @@ export function parseCapture(input: string, opts: ParseOptions = {}): Draft {
     )
     .trim()
     .slice(0, 20000);
-  const now = opts.now ?? new Date();
-  const results = chrono.en.GB.parse(text, now, { forwardDate: true });
+  const results = chrono.en.GB.parse(eventNames(text), now, { forwardDate: true });
   // Prefer the first mention that names a day; times alone ("at 3pm") attach to it.
   // "Requests until Wednesday 2nd December" is a deadline: the event is the other date.
   const days = results.filter((r) => r.start.isCertain("day") || r.start.isCertain("weekday"));
@@ -342,8 +430,7 @@ export function parseCapture(input: string, opts: ParseOptions = {}): Draft {
     const title = DEADLINE_TITLES.find(([re]) => re.test(line))?.[1] ?? "Deadline";
     deadline = { title, date: isoDate(due.start) };
   }
-  const startTime = timeOf(timed?.start);
-  const endTime = timeOf(timed?.end);
+  const [startTime, endTime] = timesOf(timed);
 
   const kind = pickKind(text);
   const names = (opts.people ?? []).filter((p) =>

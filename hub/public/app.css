@@ -89,7 +89,7 @@ button {
 button.primary {
   background: var(--sig);
   border-color: var(--sig);
-  color: #1b0d05;
+  color: var(--on);
   font-weight: 600;
   width: 100%;
 }
@@ -283,7 +283,7 @@ label {
   height: 60px;
   border-radius: 50%;
   background: var(--sig);
-  color: #1b0d05;
+  color: var(--on);
   border: none;
   font-size: 2rem;
   line-height: 1;
@@ -547,7 +547,7 @@ textarea {
 }
 .bin-preview li {
   padding: 6px 0;
-  border-bottom: 1px solid rgba(255, 255, 255, 0.08);
+  border-bottom: 1px solid var(--line);
 }
 
 .bin-colours {
@@ -563,7 +563,7 @@ textarea {
   height: 10px;
   border-radius: 50%;
   margin-right: 4px;
-  border: 1px solid rgba(255, 255, 255, 0.4);
+  border: 1px solid color-mix(in srgb, var(--paper) 40%, transparent);
 }
 
 .page {
@@ -734,7 +734,7 @@ textarea {
 }
 .segmented button[aria-pressed="true"] {
   background: var(--sig);
-  color: #111;
+  color: var(--on);
   font-weight: 600;
 }
 .tappable {
@@ -751,7 +751,7 @@ textarea {
   border-radius: 10px;
   font-size: 0.75em;
   background: var(--sig);
-  color: #111;
+  color: var(--on);
   vertical-align: middle;
 }
 .swatches {
@@ -768,7 +768,7 @@ textarea {
   padding: 0;
 }
 .swatch[aria-pressed="true"] {
-  border-color: #fff;
+  border-color: var(--paper);
 }
 .swatches input[type="color"] {
   width: 40px;
@@ -784,13 +784,13 @@ textarea {
   vertical-align: middle;
 }
 button.danger {
-  color: #ff7b7b;
-  border-color: #ff7b7b;
+  color: var(--bad);
+  border-color: var(--bad);
 }
 
 /* Repeating events */
 fieldset.scope {
-  border: 1px solid rgba(255, 255, 255, 0.15);
+  border: 1px solid var(--line);
   border-radius: 12px;
   padding: 8px 12px;
   margin: 12px 0;
@@ -812,6 +812,13 @@ button.wide {
   --ok: #8fd18a;
   --line: rgba(238, 241, 232, 0.12);
   --card: rgba(22, 38, 32, 0.62);
+  --on: #1b0d05; /* text on the theme's own colour */
+  --bad: #ff8a8a;
+  --warn: #d69e2e;
+  --warn-text: #f0c060;
+}
+body {
+  --accent: var(--sig);
 }
 /* The sky is painted on a layer pinned to the screen. Phones don't keep
    background-attachment: fixed, which left a black band below short pages. */
@@ -988,7 +995,7 @@ main {
   border-color: var(--sig);
 }
 .month .cell[aria-pressed="true"] {
-  background: rgba(240, 164, 92, 0.18);
+  background: color-mix(in srgb, var(--sig) 18%, transparent);
 }
 .month .num {
   font-weight: 700;
@@ -1142,16 +1149,19 @@ button.wide {
 [data-theme="meadow"] {
   color-scheme: light;
   --paper: #2d2530;
-  --muted: #7d6f78;
+  --muted: #6c5f67;
   --line: rgba(45, 37, 48, 0.12);
   --ink2: rgba(0, 0, 0, 0.04);
   --ink3: rgba(255, 255, 255, 0.85);
   --card: rgba(255, 255, 255, 0.72);
+  --on: #ffffff;
+  --bad: #b3261e;
+  --warn-text: #7a4d06;
   --art-opacity: 0.7;
 }
 [data-theme="blossom"] {
-  --sig: #d9577a;
-  --ok: #3f9c6d;
+  --sig: #bf3d63;
+  --ok: #2c7a51;
   --bg1: #fbeff0;
   --bg2: #fdf8f1;
   --glow: #f6d3dc;
@@ -1161,21 +1171,15 @@ button.wide {
 }
 [data-theme="meadow"] {
   --paper: #223127;
-  --muted: #627566;
-  --sig: #4f8a3c;
-  --ok: #2f7d55;
+  --muted: #56685a;
+  --sig: #3f7430;
+  --ok: #28704b;
   --bg1: #eef4e4;
   --bg2: #f8f6ec;
   --glow: #d8e8c6;
   --sheet: #f7f9f0;
   --nav: rgba(248, 246, 236, 0.92);
   --art: saturate(0.85) brightness(1.25);
-}
-[data-theme="blossom"] button.primary,
-[data-theme="meadow"] button.primary,
-[data-theme="blossom"] .segmented button[aria-pressed="true"],
-[data-theme="meadow"] .segmented button[aria-pressed="true"] {
-  color: #fff;
 }
 [data-theme="blossom"] .item,
 [data-theme="meadow"] .item,
@@ -1343,14 +1347,14 @@ body.sheet-open {
   background: none;
   border: 0;
   padding: 4px 0;
-  color: var(--accent, inherit);
+  color: var(--accent);
   text-decoration: underline;
   font-size: 0.85em;
   min-height: 0;
   width: auto;
 }
 .sub.warn {
-  color: #d9534f;
+  color: var(--bad);
   margin: 2px 0 6px;
 }
 
@@ -1452,6 +1456,11 @@ h1 .rename {
   background: color-mix(in srgb, var(--sig) 14%, transparent);
   box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--sig) 55%, transparent);
   border-radius: 10px;
+}
+/* the highlight reaches past the words, which stay in line with the rows around them */
+.person-card li:is(.is-now, .is-next) {
+  margin-inline: -8px;
+  padding-inline: 8px;
 }
 .item .status {
   display: block;
@@ -2109,7 +2118,7 @@ li.menu-special textarea {
   padding: 1px 8px;
   border-radius: 999px;
   background: var(--sig);
-  color: #1b0d05;
+  color: var(--on);
   font-size: 0.72rem;
   font-weight: 700;
   vertical-align: middle;
@@ -2152,4 +2161,89 @@ li.menu-special textarea {
 }
 .lib-batch-row.done {
   opacity: 0.5;
+}
+
+#tabs button[hidden] {
+  display: none;
+}
+.sheet-body .chips {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+.warn {
+  color: var(--warn-text);
+}
+
+/* Phones: smaller type, tighter spacing, compact arrows (the laptop layout is unchanged) */
+@media (max-width: 699px) {
+  body {
+    font-size: 15px;
+  }
+  main {
+    padding: 12px 12px 88px;
+  }
+  h1 {
+    font-size: 1.35rem;
+  }
+  h2 {
+    font-size: 0.9rem;
+  }
+  .card {
+    padding: 12px;
+    margin: 10px 0;
+    border-radius: 14px;
+  }
+  button {
+    padding: 8px 12px;
+    min-height: 40px;
+  }
+  button.link {
+    padding: 6px 0;
+    min-height: 0;
+  }
+  input,
+  select {
+    padding: 8px 10px;
+    min-height: 40px;
+  }
+}
+
+/* Laptops: the app's tabs run down the left instead of along the bottom (phones keep the bottom bar) */
+@media (min-width: 900px) {
+  :root {
+    --side: 76px;
+    --tabs: 0px;
+  }
+  body {
+    padding-bottom: 0;
+    padding-left: var(--side);
+  }
+  #tabs {
+    top: 0;
+    right: auto;
+    width: var(--side);
+    flex-direction: column;
+    justify-content: flex-start;
+    gap: 2px;
+    padding: 14px 0 0;
+    border-top: 0;
+    border-right: 1px solid var(--line);
+  }
+  #tabs button {
+    flex: none;
+    height: 64px;
+    width: 100%;
+  }
+  main {
+    padding-bottom: 32px;
+  }
+}
+
+/* "Undo" in the pop-up reads in every theme */
+#toast button {
+  color: inherit;
+  font-weight: 700;
+  text-decoration: underline;
+  text-underline-offset: 3px;
 }

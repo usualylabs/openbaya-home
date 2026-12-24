@@ -75,17 +75,26 @@ async function route(request: Request, env: Env): Promise<Response> {
   return json({ error: "not_found" }, 404);
 }
 
+/** Runs one scheduled job; if it fails, it's logged and the others still run. */
+async function job(name: string, run: () => Promise<unknown>): Promise<void> {
+  try {
+    await run();
+  } catch (err) {
+    console.error(`${name} failed`, err instanceof Error ? err.message : err);
+  }
+}
+
 export async function scheduled(cron: string, env: Env): Promise<void> {
   if (cron === RULES_CRON) {
     const start = Date.now();
-    await runRules(env);
-    await runCritical(env, start);
+    await job("rules", () => runRules(env));
+    await job("critical alerts", () => runCritical(env, start));
   }
   if (cron === SYNC_CRON) {
-    await syncAll(env);
+    await job("calendar sync", () => syncAll(env));
     // After the sync: new events can move planned runs, and new weeks get planned.
-    await replanAll(env);
-    await purgeShares(env);
-    await topUpSeries(env);
+    await job("routines", () => replanAll(env));
+    await job("shares", () => purgeShares(env));
+    await job("repeating events", () => topUpSeries(env));
   }
 }

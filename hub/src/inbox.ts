@@ -130,6 +130,7 @@ export async function receiveShare(request: Request, env: Env, token: string): P
             body: "Tap to check it and add it",
             url: "/#today",
             tag: "share",
+            voice: null, // only the person who shared it needs to know
           })
         ).sent > 0;
     } catch {

@@ -19,12 +19,14 @@ export interface MealView {
 
 const MAX_MEALS = 200;
 
-function ingredientInserts(ctx: Ctx, mealId: string, dish: string): D1PreparedStatement[] {
-  return ingredientsOf(dish).map((i) =>
-    ctx.env.DB.prepare(
-      "INSERT INTO meal_ingredient (id, meal_id, name, category) VALUES (?, ?, ?, ?)",
-    ).bind(newId(), mealId, i.name, i.category),
+function ingredientInserts(ctx: Ctx, meals: { id: string; dish: string }[]): D1PreparedStatement {
+  const rows = meals.flatMap((m) =>
+    ingredientsOf(m.dish).map((i) => [newId(), m.id, i.name, i.category]),
   );
+  return ctx.env.DB.prepare(
+    `INSERT INTO meal_ingredient (id, meal_id, name, category)
+       SELECT value->>0, value->>1, value->>2, value->>3 FROM json_each(?)`,
+  ).bind(JSON.stringify(rows));
 }
 
 /** GET /api/v0/meal-plans */
@@ -64,16 +66,14 @@ export async function createMealPlan(request: Request, ctx: Ctx): Promise<Respon
   const statements: D1PreparedStatement[] = [];
   if (body.replace !== false) {
     const dates = [...new Set(meals.map((m) => m.date))];
-    const same = personId ? "p.person_id = ?" : "p.person_id IS NULL";
-    for (const date of dates)
-      statements.push(
-        db
-          .prepare(
-            `DELETE FROM meal WHERE household_id = ? AND date = ? AND plan_id IN
-              (SELECT id FROM meal_plan p WHERE p.household_id = ? AND ${same})`,
-          )
-          .bind(ctx.householdId, date, ctx.householdId, ...(personId ? [personId] : [])),
-      );
+    statements.push(
+      db
+        .prepare(
+          `DELETE FROM meal WHERE household_id = ?1 AND date IN (SELECT value FROM json_each(?2))
+              AND plan_id IN (SELECT id FROM meal_plan p WHERE p.household_id = ?1 AND p.person_id IS ?3)`,
+        )
+        .bind(ctx.householdId, JSON.stringify(dates), personId),
+    );
   }
   statements.push(
     db
@@ -82,17 +82,17 @@ export async function createMealPlan(request: Request, ctx: Ctx): Promise<Respon
       )
       .bind(planId, ctx.householdId, title, personId, nowIso()),
   );
-  for (const m of meals) {
-    const id = newId();
-    statements.push(
-      db
-        .prepare(
-          "INSERT INTO meal (id, household_id, plan_id, date, slot, dish) VALUES (?, ?, ?, ?, ?, ?)",
-        )
-        .bind(id, ctx.householdId, planId, m.date, m.slot, m.dish),
-      ...ingredientInserts(ctx, id, m.dish),
-    );
-  }
+  // One statement for all the meals and one for their ingredients: a request has 50 at most.
+  const rows = meals.map((m) => ({ ...m, id: newId() }));
+  statements.push(
+    db
+      .prepare(
+        `INSERT INTO meal (id, household_id, plan_id, date, slot, dish)
+           SELECT value->>'id', ?1, ?2, value->>'date', value->>'slot', value->>'dish' FROM json_each(?3)`,
+      )
+      .bind(ctx.householdId, planId, JSON.stringify(rows)),
+    ingredientInserts(ctx, rows),
+  );
   // Plans left with no meals after a replace go too.
   statements.push(
     db
@@ -165,7 +165,7 @@ export async function updateMeal(id: string, request: Request, ctx: Ctx): Promis
   await db.batch([
     db.prepare("UPDATE meal SET dish = ? WHERE id = ?").bind(dish, id),
     db.prepare("DELETE FROM meal_ingredient WHERE meal_id = ?").bind(id),
-    ...ingredientInserts(ctx, id, dish),
+    ingredientInserts(ctx, [{ id, dish }]),
   ]);
   return json({ id, dish, ingredients: ingredientsOf(dish) });
 }

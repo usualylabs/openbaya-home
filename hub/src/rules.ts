@@ -10,7 +10,7 @@ import { cleanLeads, comingUp, DEFAULT_LEADS, MAX_LEAD } from "./comingup";
 import { eventsBetween, KINDS, loadPeople, onDay, type EventView, type Kind } from "./events";
 import type { Ctx } from "./household";
 import { bad, HttpError, json, newId, readJson } from "./http";
-import { notifyPerson, vapidFrom, type Notice } from "./notify";
+import { notifyPerson, type Notice } from "./notify";
 import { addDays, clock, localDate, shortDay, zonedToUtc } from "./time";
 
 export const RULES_CRON = "* * * * *";
@@ -520,7 +520,7 @@ async function runPrepDue(env: Env, rule: Rule, hh: Household, now: number) {
       created_by: string | null;
       assignee_id: string | null;
     }>();
-  const byPerson = new Map<string, string[]>();
+  const byPerson = new Map<string, { title: string; mine: boolean }[]>();
   const grown = await adults(env, hh.id);
   for (const c of results) {
     const people =
@@ -533,13 +533,23 @@ async function runPrepDue(env: Env, rule: Rule, hh: Household, now: number) {
           : c.created_by
             ? [c.created_by]
             : grown;
-    for (const p of people) byPerson.set(p, [...(byPerson.get(p) ?? []), c.title]);
+    for (const p of people)
+      byPerson.set(p, [
+        ...(byPerson.get(p) ?? []),
+        { title: c.title, mine: c.visibility === "private" },
+      ]);
   }
   let sent = 0;
-  for (const [person, titles] of byPerson) {
+  const words = (titles: string[]) => ({
+    title: titles.length === 1 ? "Due today" : `${titles.length} things due today`,
+    body: titles.join(", "),
+  });
+  for (const [person, items] of byPerson) {
+    // Private to-dos reach their own person's phone; the Echos only hear the family's.
+    const shared = items.filter((i) => !i.mine).map((i) => i.title);
     sent += await send(env, rule, `prep:${local.date}`, [person], {
-      title: titles.length === 1 ? "Due today" : `${titles.length} things due today`,
-      body: titles.join(", "),
+      ...words(items.map((i) => i.title)),
+      voice: shared.length ? words(shared) : null,
       url: "/#chores",
       tag: `prep-${local.date}`,
     });
@@ -717,7 +727,6 @@ async function runSchoolPickup(env: Env, rule: Rule, hh: Household, ctx: Ctx, no
 
 /** Runs every enabled rule for every household. Returns the number of notifications sent. */
 export async function runRules(env: Env, now = Date.now()): Promise<number> {
-  if (!vapidFrom(env)) return 0; // nothing can be delivered
   const { results: households } = await env.DB.prepare(
     "SELECT id, timezone FROM household",
   ).all<Household>();
@@ -731,13 +740,14 @@ export async function runRules(env: Env, now = Date.now()): Promise<number> {
       .all<RuleRow>();
     // Rules read the calendar as the household, not as any one device.
     const ctx: Ctx = { env, householdId: hh.id, deviceId: "", personId: null, tz: hh.timezone };
-    try {
-      sent += await runEventAlerts(env, ctx, now);
-      sent += await runThankYous(env, ctx, now);
-      await runCriticalChores(env, ctx, now);
-    } catch (err) {
-      console.error("event alerts failed", hh.id, err);
-    }
+    // Each on its own, so one that fails never holds back the others.
+    for (const job of [runEventAlerts, runThankYous, runCriticalChores] as const)
+      try {
+        const n = await job(env, ctx, now);
+        if (job !== runCriticalChores) sent += n;
+      } catch (err) {
+        console.error(`${job.name} failed`, hh.id, err);
+      }
     for (const rule of results.map(toRule)) {
       try {
         sent += await runEventReminders(env, rule, hh, ctx, now);

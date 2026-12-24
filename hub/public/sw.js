@@ -1,10 +1,12 @@
 // App shell cache so the app opens instantly and offline. API calls always go to the network.
-const CACHE = "openbaya-shell-v79";
+const CACHE = "openbaya-shell-v105";
 // PDF and photo readers (~7 MB): cached on first use, kept across app updates.
 const READERS = "openbaya-readers-v1";
 const SHELL = [
   "/",
   "/app.css",
+  "/themes.css",
+  "/fonts/bodoni-moda.woff2",
   "/theme.js",
   "/app.js",
   "/manifest.webmanifest",
@@ -16,6 +18,10 @@ const SHELL = [
   "/brand/logo-midnight.svg",
   "/brand/logo-blossom.svg",
   "/brand/logo-meadow.svg",
+  "/brand/logo-emerald.svg",
+  "/brand/logo-graphite.svg",
+  "/brand/logo-editorial.svg",
+  "/brand/logo-editorial-night.svg",
   "/vendor/capture.js",
   "/vendor/qr/qrcode.js",
   "/tv",
@@ -76,7 +82,13 @@ self.addEventListener("fetch", (event) => {
         }
         return res;
       })
-      .catch(() => caches.match(event.request).then((hit) => hit || caches.match("/"))),
+      .catch(() =>
+        caches.match(event.request, { ignoreSearch: event.request.mode === "navigate" }).then(
+          // Offline, any page opens the app; a missing script or picture is an error, never HTML.
+          (hit) =>
+            hit || (event.request.mode === "navigate" ? caches.match("/") : Response.error()),
+        ),
+      ),
   );
 });
 

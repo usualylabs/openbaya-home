@@ -28,8 +28,11 @@ export async function readJson(
   request: Request,
   limit = 64 * 1024,
 ): Promise<Record<string, unknown>> {
-  const text = await request.text();
-  if (text.length > limit) bad("body_too_large");
+  // Bytes, not letters: "é" is two and "அ" is three. One that says it's too long isn't read at all.
+  if (Number(request.headers.get("content-length") ?? 0) > limit) bad("body_too_large");
+  const bytes = await request.arrayBuffer();
+  if (bytes.byteLength > limit) bad("body_too_large");
+  const text = new TextDecoder().decode(bytes);
   try {
     const value: unknown = JSON.parse(text);
     if (value && typeof value === "object" && !Array.isArray(value))

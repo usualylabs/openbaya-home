@@ -549,8 +549,16 @@ export async function deleteItem(id: string, ctx: Ctx): Promise<Response> {
     .all<{ id: string; playlist: string }>();
   for (const p of results) {
     const left = (JSON.parse(p.playlist) as Entry[]).filter((e) => e.item !== id);
-    await ctx.env.DB.prepare("UPDATE library_item SET playlist = ? WHERE id = ?")
-      .bind(JSON.stringify(left), p.id)
+    // A playlist with nothing left in it goes too; otherwise its tile shows its new first step.
+    if (!left.length) {
+      await ctx.env.DB.prepare("DELETE FROM library_item WHERE id = ?").bind(p.id).run();
+      continue;
+    }
+    const cover = await playlistCover(ctx, left);
+    await ctx.env.DB.prepare(
+      "UPDATE library_item SET playlist = ?, youtube_id = ?, thumb = ? WHERE id = ?",
+    )
+      .bind(JSON.stringify(left), cover.yt, cover.thumb, p.id)
       .run();
   }
   return new Response(null, { status: 204 });
@@ -569,7 +577,7 @@ export async function putPart(
 ): Promise<Response> {
   await adultOnly(ctx);
   const item = await loadItem(ctx, id);
-  if (item.type === "youtube") bad("bad_part");
+  if (item.type === "youtube" || item.type === "playlist") bad("bad_part");
   if (part < 0 || part > MAX_PAGES || seq < 0 || seq > 7) bad("bad_part");
   if (part > 0 && item.type !== "pdf") bad("bad_part");
   const data = new Uint8Array(await request.arrayBuffer());

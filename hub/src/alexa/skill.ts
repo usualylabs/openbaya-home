@@ -229,7 +229,9 @@ export function daysFor(value: string, today: string): string[] {
   if (w) {
     const mon = isoWeekMonday(+w[1]!, +w[2]!);
     if (w[3]) return [addDays(mon, 5), addDays(mon, 6)];
-    return Array.from({ length: 7 }, (_, i) => addDays(mon, i)).filter((d) => d >= today);
+    const week = Array.from({ length: 7 }, (_, i) => addDays(mon, i));
+    const left = week.filter((d) => d >= today);
+    return left.length ? left : week; // a week that's over: all of it
   }
   return [today];
 }
@@ -436,12 +438,16 @@ function askObservance(date: string, name: string): Response {
   });
 }
 
+/** The same day in another year; 29 February falls on the 28th when there isn't one. */
+export function sameDayIn(year: number, date: string): string {
+  const leap = (year % 4 === 0 && year % 100 !== 0) || year % 400 === 0;
+  return `${year}${date.slice(4) === "-02-29" && !leap ? "-02-28" : date.slice(4)}`;
+}
+
 async function addObservance(ctx: Ctx, date: string, name: string, years: number): Promise<number> {
   let added = 0;
   for (let i = 0; i < years; i++) {
-    const y = Number(date.slice(0, 4)) + i;
-    const d = `${y}${date.slice(4)}`;
-    if (d.endsWith("02-29") && i > 0) continue;
+    const d = sameDayIn(Number(date.slice(0, 4)) + i, date);
     const r = await post(createEvent, ctx, {
       title: name,
       all_day: true,
@@ -481,7 +487,7 @@ async function yes(ctx: Ctx, attrs: Attrs): Promise<Response> {
   }
   if (p?.kind === "observance") {
     const n = await addObservance(ctx, p.date, p.name, 5);
-    return say(`Added ${p.name} for the next ${n} years.`);
+    return say(`Added ${p.name} for the next ${n} year${n === 1 ? "" : "s"}.`);
   }
   if (p?.kind === "prep")
     return say("What do you need to prepare? Say prepare, then the thing.", { end: false, attrs });
@@ -578,8 +584,8 @@ async function addBirthday(ctx: Ctx, name: string, date: string): Promise<string
   let start = date;
   if (date.slice(0, 4) < today.slice(0, 4)) {
     born = Number(date.slice(0, 4));
-    start = today.slice(0, 4) + date.slice(4);
-    if (start < today) start = String(Number(today.slice(0, 4)) + 1) + date.slice(4);
+    start = sameDayIn(Number(today.slice(0, 4)), date);
+    if (start < today) start = sameDayIn(Number(today.slice(0, 4)) + 1, date);
   }
   const r = await post(createEvent, ctx, {
     title: `${name}'s birthday`,

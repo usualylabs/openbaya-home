@@ -7,17 +7,25 @@ const app = document.getElementById("app");
 // Theme picker at the top: saved on this device.
 const themeSelect = document.getElementById("theme");
 if (themeSelect) {
-  themeSelect.value = document.documentElement.dataset.theme || "forest";
-  document.getElementById("refresh")?.addEventListener("click", hardRefresh);
-  themeSelect.addEventListener("change", () => {
-    document.documentElement.dataset.theme = themeSelect.value;
-    localStorage.setItem("openbaya.theme", themeSelect.value);
+  themeSelect.value = document.documentElement.dataset.theme;
+  if (!themeSelect.value) themeSelect.value = document.documentElement.dataset.theme = "forest";
+  // The browser's own bar takes the theme's colour, from the first screen on.
+  const paintBar = () => {
+    const css = getComputedStyle(document.documentElement);
     document
       .querySelector('meta[name="theme-color"]')
       ?.setAttribute(
         "content",
-        getComputedStyle(document.documentElement).getPropertyValue("--bg2").trim(),
+        (css.getPropertyValue("--bar") || css.getPropertyValue("--bg2")).trim(),
       );
+  };
+  if (document.readyState === "complete") paintBar();
+  else window.addEventListener("load", paintBar);
+  document.getElementById("refresh")?.addEventListener("click", hardRefresh);
+  themeSelect.addEventListener("change", () => {
+    document.documentElement.dataset.theme = themeSelect.value;
+    localStorage.setItem("openbaya.theme", themeSelect.value);
+    paintBar();
   });
 }
 const tabs = document.getElementById("tabs");
@@ -94,6 +102,9 @@ async function api(method, path, body) {
     method,
     headers,
     body: body === undefined ? undefined : JSON.stringify(body),
+  }).catch(() => {
+    // Offline: say so, not "Failed to fetch".
+    throw Object.assign(new Error(friendlyError(null)), { hub: true });
   });
   if (res.status === 401 && token()) {
     localStorage.removeItem(TOKEN_KEY);
@@ -101,7 +112,8 @@ async function api(method, path, body) {
     throw new Error("Signed out");
   }
   const data = res.status === 204 ? null : await res.json().catch(() => null);
-  if (!res.ok) throw Object.assign(new Error(friendlyError(data)), { code: data?.error });
+  if (!res.ok)
+    throw Object.assign(new Error(friendlyError(data)), { code: data?.error, hub: true });
   if (method === "POST" && ["events", "meal-plans", "school-menus"].includes(path))
     keepPendingPlan();
   return data;
@@ -125,6 +137,7 @@ function keepPendingPlan() {
 }
 
 function friendlyError(data) {
+  if (!data) return "Couldn't reach the hub. Check your connection.";
   const messages = {
     bad_code: "That code is wrong or has expired. Ask for a new one.",
     bad_setup_key: "That setup key doesn't match the one set on the hub.",
@@ -140,7 +153,6 @@ function friendlyError(data) {
     bad_youtube: "That isn't a YouTube video link.",
     not_showing: "Nothing is on the TV now.",
   };
-  if (!data) return "Couldn't reach the hub. Check your connection.";
   return messages[data.error] || data.message || data.error || "Something went wrong.";
 }
 
@@ -329,7 +341,11 @@ function choreItem(c) {
           // In a shop's view, an item for any shop counts as bought there (#73).
           const at =
             c.list === "shopping" && currentList() === "shopping" && localStorage.getItem(SHOP_KEY);
-          await api("POST", `chores/${c.id}/complete${at ? `?shop=${at}` : ""}`);
+          // The date it was ticked for: a second phone ticking the same one changes nothing.
+          const q = new URLSearchParams();
+          if (at) q.set("shop", at);
+          if (c.recurrence && c.due_on) q.set("due", c.due_on);
+          await api("POST", `chores/${c.id}/complete${String(q) && `?${q}`}`);
           toast(c.recurrence ? "Done. See you next time." : "Done!");
           refresh();
         } catch (err) {
@@ -655,10 +671,16 @@ function showWhoAreYou() {
 
 // ---------- Main app ----------
 
+/** The tab in the address ("#week"), if this phone may open it. */
+function tabFromHash() {
+  const name = location.hash.slice(1).replace(/^lists$/, "chores");
+  const button = [...tabs.querySelectorAll("[data-tab]")].find((b) => b.dataset.tab === name);
+  return button && !button.hidden ? name : null;
+}
+
 function showApp() {
   tabs.hidden = false;
-  const saved = location.hash.slice(1);
-  if (["today", "week", "chores", "library", "family"].includes(saved)) state.tab = saved;
+  state.tab = tabFromHash() || state.tab;
   refresh();
   clearInterval(state.refreshTimer);
   state.refreshTimer = setInterval(
@@ -688,12 +710,27 @@ document.addEventListener("visibilitychange", () => {
 
 /** A refresh you didn't ask for (every minute, back to the app): stay where you were on the page. */
 async function quietRefresh() {
+  // Family is settings and tests: it's redrawn when opened, not while it's being used.
+  if (state.tab === "family") return;
+  // Never redraw under someone's fingers: a half-typed item or an open picker would go.
+  const at = document.activeElement;
+  if (app.contains(at) && at.matches("input:not([type=checkbox]), textarea, select")) return;
+  if ([...app.querySelectorAll(".quick-add input:not([type=checkbox])")].some((i) => i.value))
+    return;
   const y = window.scrollY;
   await refresh();
   if (Math.abs(window.scrollY - y) > 1) window.scrollTo(0, y);
 }
 
+// Something asked of the hub outside a form's own Save failed: say so, never just do nothing.
+window.addEventListener("unhandledrejection", (e) => {
+  if (e.reason?.hub && !tabs.hidden) toast(e.reason.message);
+});
+
+let refreshes = 0;
 async function refresh() {
+  const mine = ++refreshes;
+  const tab = state.tab;
   for (const b of tabs.querySelectorAll("button")) {
     b.toggleAttribute("aria-current", b.dataset.tab === state.tab);
     if (b.dataset.tab === state.tab) b.setAttribute("aria-current", "page");
@@ -704,11 +741,13 @@ async function refresh() {
     chores: renderChores,
     library: renderLibrary,
     family: renderFamily,
-  }[state.tab];
+  }[tab];
   try {
     await screen();
+    // Another tab was opened while this one was still loading, and this drew over it.
+    if (mine !== refreshes && state.tab !== tab && !sheetOpen()) await refresh();
   } catch (err) {
-    if (err.message !== "Signed out")
+    if (state.tab === tab && err.message !== "Signed out")
       render(h("p.error", err.message), h("button.primary", { onclick: refresh }, "Try again"));
   }
 }
@@ -948,7 +987,11 @@ async function renderWeek() {
           h("h2", dayLabel(d.date)),
           mealsLine(d.meals),
           shown(d.events).length || d.chores.length
-            ? h("ul.list", shown(d.events).map(eventItem), d.chores.map(choreItem))
+            ? h(
+                "ul.list",
+                shown(d.events).map((e) => eventItem(e)),
+                d.chores.map(choreItem),
+              )
             : h("p.empty", "Free"),
         ),
       ),
@@ -977,7 +1020,10 @@ async function renderWeekTimes(toggle) {
   for (const d of agenda.days)
     for (const e of timedOf(d)) {
       from = Math.min(from, hourOf(e.starts_at));
-      to = Math.max(to, Math.min(24, hourOf(e.starts_at) + 1));
+      // To the hour it ends in, or midnight when it runs into the next day.
+      const last = endOf(e) - 60000;
+      const sameDay = localDate(new Date(last)) === d.date;
+      to = Math.max(to, sameDay ? hourOf(last) + 1 : 24);
     }
   const hours = Array.from({ length: to - from }, (_, i) => from + i);
   const label = (hr) => `${((hr + 11) % 12) + 1} ${hr < 12 ? "am" : "pm"}`;
@@ -1015,9 +1061,9 @@ async function renderWeekTimes(toggle) {
       placed.map(({ e, lane }) => {
         const [hh, mm] = clock24(e.starts_at).split(":").map(Number);
         const top = ((hh - from) * 60 + mm) * (HOUR_PX / 60);
-        const height = Math.max(
-          22,
-          ((endOf(e) - Date.parse(e.starts_at)) / 60000) * (HOUR_PX / 60) - 2,
+        const height = Math.min(
+          hours.length * HOUR_PX - top,
+          Math.max(22, ((endOf(e) - Date.parse(e.starts_at)) / 60000) * (HOUR_PX / 60) - 2),
         );
         const width = 100 / lanes.length;
         return h(
@@ -1063,7 +1109,6 @@ async function renderWeekTimes(toggle) {
     kindFilter(),
     h(
       "div.timetable",
-      { style: { "--days": 7 } },
       h("div.tt-corner"),
       agenda.days.map((d) =>
         h(`div.tt-head${d.date === today ? ".today" : ""}`, shortDate(d.date)),
@@ -1209,7 +1254,10 @@ async function renderMonth(toggle) {
       ? card(
           h("h2", dayLabel(day.date)),
           shown(day.events).length
-            ? h("ul.list", shown(day.events).map(eventItem))
+            ? h(
+                "ul.list",
+                shown(day.events).map((e) => eventItem(e)),
+              )
             : h("p.empty", "Free"),
         )
       : null,
@@ -1370,6 +1418,9 @@ function shown(events) {
   return events.filter((e) => !hidden.has(filterKind(e)));
 }
 
+/** Whether the "Show" chips are open: they stay as they were left while the app is open. */
+let kindsOpen = false;
+
 /** "Show" chips: tap a kind to hide it on this phone. */
 function kindFilter() {
   const hidden = hiddenKinds();
@@ -1392,8 +1443,8 @@ function kindFilter() {
   );
   return h(
     "details.kind-filter",
-    { open: hidden.size > 0 },
-    h("summary", hidden.size ? `Showing all but ${hidden.size}` : "Show or hide kinds"),
+    { open: kindsOpen, ontoggle: (ev) => (kindsOpen = ev.target.open) },
+    h("summary", hidden.size ? `Show or hide kinds · ${hidden.size} hidden` : "Show or hide kinds"),
     h("div.chips", chips),
   );
 }
@@ -1413,7 +1464,6 @@ function comingUpSection(items) {
             role: "button",
             tabIndex: 0,
             onclick: () => openEventSheet(i.event),
-            onkeydown: (ev) => ev.key === "Enter" && openEventSheet(i.event),
           },
           h("span.when", dayLabel(i.date, "short")),
           h(
@@ -1491,7 +1541,6 @@ function listRow(c) {
   main.setAttribute("role", "button");
   main.tabIndex = 0;
   main.addEventListener("click", () => openItemSheet(c));
-  main.addEventListener("keydown", (ev) => ev.key === "Enter" && openItemSheet(c));
   li.append(deleteButton(c));
   return li;
 }
@@ -2315,7 +2364,6 @@ async function renderStock(tabsRow) {
           role: "button",
           tabIndex: 0,
           onclick: () => set(s, s.status === "out" ? "in" : "out"),
-          onkeydown: (ev) => ev.key === "Enter" && set(s, s.status === "out" ? "in" : "out"),
         },
         h("div.title", s.name),
         h(
@@ -2426,12 +2474,16 @@ function openItemSheet(c) {
   const list = h(
     "select",
     { id: "ilist" },
-    LISTS.filter((l) => l.id !== "stock").map((l) =>
+    LISTS.filter((l) => !["stock", "gifts"].includes(l.id)).map((l) =>
       h("option", { value: l.id, selected: l.id === c.list }, l.label),
     ),
   );
   const mine = c.created_by && c.created_by === state.me.person_id;
   const priv = h("input", { type: "checkbox", id: "ipriv", checked: c.visibility === "private" });
+  const repeat = c.list === "chores" ? repeatFields(c.recurrence, c.due_on, () => sync()) : null;
+  const dueBox = h("div", h("label", { for: "idue" }, "Date (optional)"), due);
+  const sync = () => (dueBox.hidden = Boolean(repeat?.value() ?? c.recurrence));
+  sync();
   const err = h("p.error");
   const shopping = c.list === "shopping";
   const aisle = h(
@@ -2459,10 +2511,12 @@ function openItemSheet(c) {
           const body = {
             title: title.value,
             list: list.value,
-            due_on: c.recurrence ? undefined : due.value || null,
+            due_on: dueBox.hidden ? undefined : due.value || null,
             assignee_id: who.value() || null,
             critical: critical.checked,
           };
+          if (repeat && repeat.value() !== (c.recurrence || ""))
+            body.recurrence = repeat.value() || null;
           if (mine) body.visibility = priv.checked ? "private" : "family";
           if (shopping)
             Object.assign(body, { category: aisle.value || null, shop_id: shop.value || null });
@@ -2478,7 +2532,8 @@ function openItemSheet(c) {
       h("h1", "Edit"),
       h("label", { for: "ititle" }, "What"),
       title,
-      c.recurrence ? null : [h("label", { for: "idue" }, "Date (optional)"), due],
+      repeat?.nodes,
+      dueBox,
       h("label", "Who"),
       who,
       h("label", { for: "ilist" }, "List"),
@@ -2913,13 +2968,50 @@ function openTvPairSheet() {
   );
 }
 
+/** Family → Rename: what the household is called. */
+function openRenameSheet(current) {
+  const name = h("input", { id: "hhname", value: current, maxlength: 60, required: true });
+  const err = h("p.error");
+  openSheet(
+    h(
+      "form",
+      {
+        onsubmit: async (ev) => {
+          ev.preventDefault();
+          if (!name.value.trim()) return;
+          try {
+            await api("PATCH", "household", { name: name.value.trim() });
+            closeSheet();
+            toast("Renamed");
+            refresh();
+          } catch (e) {
+            err.textContent = e.message;
+          }
+        },
+      },
+      h("h1", "The family's name"),
+      h("label", { for: "hhname" }, "Name"),
+      name,
+      err,
+      h(
+        "div.row",
+        { style: { marginTop: "16px" } },
+        h("button", { type: "button", onclick: closeSheet }, "Cancel"),
+        h("button.primary", { type: "submit" }, "Save"),
+      ),
+    ),
+  );
+}
+
 async function renderFamily() {
-  await loadHousehold();
-  const sources = await api("GET", "sources");
+  const [, sources, rules, routines, equipment] = await Promise.all([
+    loadHousehold(),
+    api("GET", "sources"),
+    api("GET", "rules"),
+    api("GET", "routines"),
+    api("GET", "resources"),
+  ]);
   const push = await pushStatus();
-  const rules = await api("GET", "rules");
-  const routines = await api("GET", "routines");
-  const equipment = await api("GET", "resources");
   const hh = state.household;
   const people = peopleById();
   render(
@@ -2932,17 +3024,7 @@ async function renderFamily() {
         {
           type: "button",
           "aria-label": "Rename the family",
-          onclick: async () => {
-            const name = prompt("The family's name", hh.name);
-            if (name === null || !name.trim() || name.trim() === hh.name) return;
-            try {
-              await api("PATCH", "household", { name: name.trim() });
-              toast("Renamed.");
-              refresh();
-            } catch (e) {
-              toast(e.message);
-            }
-          },
+          onclick: () => openRenameSheet(hh.name),
         },
         "Rename",
       ),
@@ -2991,6 +3073,10 @@ async function renderFamily() {
               ["blossom", "Blossom (light)"],
               ["meadow", "Meadow (light)"],
               ["midnight", "Midnight"],
+              ["emerald", "Emerald (light)"],
+              ["graphite", "Graphite (dark)"],
+              ["editorial", "Editorial (light)"],
+              ["editorial-night", "Editorial night (dark)"],
             ].map(([v, l]) =>
               h("option", { value: v, selected: (hh.tv_theme || "forest") === v }, l),
             ),
@@ -3014,7 +3100,7 @@ async function renderFamily() {
         ),
       ),
     ),
-    h("button.link", { onclick: openPersonSheet }, "+ Add a person"),
+    h("button.link", { onclick: () => openPersonSheet() }, "+ Add a person"),
     h("h2", "Devices"),
     h(
       "ul.list",
@@ -3659,8 +3745,8 @@ function factoryResetBox(hh) {
           if (said.trim().toLowerCase() !== hh.name.trim().toLowerCase())
             return toast("The name didn't match. Nothing was deleted.");
           try {
-            await (await browserSubscription())?.unsubscribe().catch(() => {});
             await api("DELETE", "household", { confirm: said });
+            await (await browserSubscription())?.unsubscribe().catch(() => {});
             localStorage.clear();
             location.hash = "";
             location.reload();
@@ -3949,12 +4035,8 @@ function notificationControls(status) {
 
 // Tapping a notification opens a link like /#today; switch to that tab if the app is already open.
 window.addEventListener("hashchange", () => {
-  const tab = location.hash.slice(1);
-  if (
-    !tabs.hidden &&
-    ["today", "week", "chores", "library", "family"].includes(tab) &&
-    tab !== state.tab
-  ) {
+  const tab = tabFromHash();
+  if (!tabs.hidden && tab && tab !== state.tab) {
     state.tab = tab;
     refresh();
   }
@@ -3974,11 +4056,12 @@ function openSheet(...all) {
     "button.sheet-back",
     {
       type: "button",
-      onclick: () => closeSheet({ cancel: true }),
+      onclick: () => leaveSheet(),
       "aria-label": "Back, without saving",
     },
     "‹ Back",
   );
+  typed = false;
   sheetBody.replaceChildren(back, ...nodes);
   // A screen that closes and opens the next one keeps the same history step.
   if (pendingBack) {
@@ -3994,6 +4077,7 @@ function openSheet(...all) {
 function closeSheet({ fromHistory = false, cancel = false } = {}) {
   if (sheet.hidden) return;
   if (fromHistory || cancel) pendingPlan = null;
+  typed = false;
   sheet.hidden = true;
   document.body.classList.remove("sheet-open");
   sheetBody.replaceChildren();
@@ -4006,14 +4090,42 @@ function closeSheet({ fromHistory = false, cancel = false } = {}) {
 let pendingBack = null;
 
 window.addEventListener("popstate", () => {
-  if (sheetOpen() && !history.state?.sheet) closeSheet({ fromHistory: true });
+  if (!sheetOpen() || history.state?.sheet) return;
+  if (typed && !confirm("Close without saving?")) return history.pushState({ sheet: true }, "");
+  closeSheet({ fromHistory: true });
 });
 
-sheet.addEventListener("click", (ev) => ev.target === sheet && closeSheet({ cancel: true }));
-document.addEventListener(
-  "keydown",
-  (ev) => ev.key === "Escape" && sheetOpen() && closeSheet({ cancel: true }),
-);
+// Something typed isn't lost to a stray tap outside it, the Escape key or going back. A search
+// box doesn't count.
+let typed = false;
+const touched = () => {
+  if (sheetOpen()) typed = true;
+};
+sheetBody.addEventListener("input", (ev) => {
+  if (
+    ev.isTrusted &&
+    ev.target.form &&
+    ev.target.matches("textarea, input:not([type=checkbox], [type=search])")
+  )
+    touched();
+});
+const leaveSheet = () => {
+  if (typed && !confirm("Close without saving?")) return;
+  closeSheet({ cancel: true });
+};
+sheet.addEventListener("click", (ev) => ev.target === sheet && leaveSheet());
+document.addEventListener("keydown", (ev) => {
+  if (ev.defaultPrevented) return;
+  if (ev.key === "Escape" && sheetOpen() && !document.querySelector(".lib-viewer")) leaveSheet();
+  // Rows that act as buttons work from the keyboard too.
+  if (
+    (ev.key === "Enter" || ev.key === " ") &&
+    ev.target.matches?.('[role="button"]:not(button)')
+  ) {
+    ev.preventDefault();
+    ev.target.click();
+  }
+});
 
 function personChips(selected, { allowNone = false, multi = false } = {}) {
   if (multi) return peopleMulti(selected);
@@ -4238,7 +4350,13 @@ function criticalNote(box, whoIds) {
         : `It will alert ${names(ids).join(" and ")}'s phone.`;
   };
   box.addEventListener("change", update);
-  document.addEventListener("click", () => setTimeout(update), { capture: true });
+  // Who it's for can change with any tap in the form; stop listening once the form has gone.
+  const watch = () =>
+    setTimeout(() => {
+      if (note.isConnected) update();
+      else document.removeEventListener("click", watch, { capture: true });
+    });
+  setTimeout(() => document.addEventListener("click", watch, { capture: true }));
   update();
   return note;
 }
@@ -4793,9 +4911,11 @@ function openCaptureSheet(shared = {}, { mode } = {}) {
       const read = isPdf
         ? await readPdf(f, (s) => (status.textContent = s))
         : await readImage(f, (s) => (status.textContent = s));
+      if (!form.isConnected) return; // closed while it was being read
       const got = read.text;
       if (!got) throw new Error("no words found");
       const { cleanScanned, parseBinCalendar } = await loadParser();
+      if (!form.isConnected) return;
       // A week of meals from a diet sheet (#69).
       if (read.menu) {
         closeSheet();
@@ -5382,7 +5502,7 @@ function openObservanceImport(list, via) {
               save.textContent = `Adding… ${++added} of ${picked.length}`;
             }
             closeSheet();
-            toast(`Added ${done.size} festivals`);
+            toast(`Added ${done.size} ${done.size === 1 ? "festival" : "festivals"}`);
             showApp();
           } catch (e) {
             err.textContent = `Stopped after ${done.size}: ${e.message}`;
@@ -5599,7 +5719,6 @@ function mealsSection(meals) {
             role: "button",
             tabIndex: 0,
             onclick: () => openMealSheet(m),
-            onkeydown: (ev) => ev.key === "Enter" && openMealSheet(m),
           },
           h("span.when", SLOT_LABELS[m.slot]),
           h(
@@ -5643,10 +5762,8 @@ async function takeShared() {
     const { text, file } = await meta.json();
     const blob = file ? await (await cache.match("/share/file"))?.blob() : null;
     await caches.delete("openbaya-share");
-    openCaptureSheet({
-      text,
-      file: blob ? new File([blob], file.name, { type: file.type }) : null,
-    });
+    const f = blob ? new File([blob], file.name, { type: file.type }) : null;
+    openCaptureSheet({ text, file: f });
   } catch {
     toast("Couldn't open what was shared. Try copy and paste.");
   }
@@ -5897,6 +6014,8 @@ function copyDraft(e) {
     for_ids: e.for_ids,
     notes: e.notes ?? "",
     remind: e.remind,
+    meta: e.meta?.born ? { born: e.meta.born } : undefined,
+    critical: e.meta?.critical === true,
     copy: true,
   };
 }
@@ -5919,7 +6038,7 @@ function openEventSheet(existing, draft) {
   const critical = h("input", {
     type: "checkbox",
     id: "ecritical",
-    checked: existing?.meta?.critical === true,
+    checked: existing?.meta?.critical === true || draft?.critical === true,
   });
   const allDay = h("input", {
     type: "checkbox",
@@ -6005,8 +6124,14 @@ function openEventSheet(existing, draft) {
       : "");
   date.addEventListener("change", showWeekday);
   showWeekday();
-  const prep = draft && !draft.slot ? draftPrep(draft, date) : null;
-  if (draft && !draft.slot) {
+  const read = Boolean(draft && !draft.slot && !draft.copy); // from a message, photo or voice
+  const prep = read ? draftPrep(draft, date) : null;
+  const notes = h(
+    "textarea",
+    { id: "enotes", rows: 2, maxlength: 2000, placeholder: "Optional" },
+    existing?.notes || draft?.notes || "",
+  );
+  if (read) {
     if (!draft.title) title.classList.add("blank");
     if (!draft.date) date.classList.add("blank");
     if (!draft.all_day && !draft.start_time) start.classList.add("blank");
@@ -6128,6 +6253,8 @@ function openEventSheet(existing, draft) {
   syncTime();
   const err = h("p.error");
 
+  let made = null; // added already, when only its prep failed and Add is tapped again
+  let prepLeft = null;
   const save = async (ev) => {
     ev.preventDefault();
     err.textContent = "";
@@ -6138,6 +6265,7 @@ function openEventSheet(existing, draft) {
       owner_id: who.value()[0] ?? null,
       also_for: who.value().slice(1),
       kind: kind.value,
+      notes: notes.value.trim() || null,
     };
     if (draft) {
       body.captured_via = draft.captured_via;
@@ -6148,6 +6276,7 @@ function openEventSheet(existing, draft) {
           ...(draft.provider ? { provider: draft.provider } : {}),
         };
         body.notes = [
+          notes.value.trim(),
           draft.provider && `With ${draft.provider}`,
           draft.amount != null && `Last paid £${draft.amount.toFixed(2)}`,
         ]
@@ -6188,14 +6317,18 @@ function openEventSheet(existing, draft) {
     try {
       if (isEdit) await api("PATCH", `events/${existing.id}`, body);
       else {
-        const made = await api("POST", "events", body);
-        if (draft?.source_text || draft?.source_image)
+        const first = !made;
+        made ??= await api("POST", "events", body);
+        if (first && (draft?.source_text || draft?.source_image))
           await api("PUT", `events/${made.id}/source`, {
             text: draft.source_text || undefined,
             image: draft.source_image || undefined,
           }).catch(() => toast("Added, but the original couldn't be kept"));
-        for (const p of prep?.chosen() || [])
-          await api("POST", "chores", { ...p, list: "carpark", event_id: made.id });
+        prepLeft ??= prep?.chosen() || [];
+        while (prepLeft.length) {
+          await api("POST", "chores", { ...prepLeft[0], list: "carpark", event_id: made.id });
+          prepLeft.shift();
+        }
       }
       closeSheet();
       toast(
@@ -6211,10 +6344,19 @@ function openEventSheet(existing, draft) {
     h(
       "form",
       { onsubmit: save },
-      h("h1", isEdit ? "Edit event" : draft && !draft.slot ? "Check and add" : "New event"),
-      draft && !draft.slot
+      h(
+        "h1",
+        isEdit
+          ? "Edit event"
+          : read
+            ? "Check and add"
+            : draft?.copy
+              ? "Copy of an event"
+              : "New event",
+      ),
+      read
         ? h("p.sub", "Read from your message. Check anything highlighted.")
-        : isEdit
+        : isEdit || draft?.copy
           ? null
           : h(
               "button.link",
@@ -6244,6 +6386,8 @@ function openEventSheet(existing, draft) {
       who,
       h("label", { for: "eloc" }, "Where"),
       location,
+      h("label", { for: "enotes" }, "Notes"),
+      notes,
       h("label", { for: "ekind" }, "Kind"),
       kind,
       bornBox,
@@ -6346,27 +6490,8 @@ function openRepeatDeleteSheet(ev, day) {
   );
 }
 
-function openChoreSheet() {
-  const title = h("input", {
-    maxlength: 120,
-    required: true,
-    placeholder: "Empty dishwasher, feed the cat…",
-    id: "ctitle",
-  });
-  const who = personChips(null, { allowNone: true });
-  const critical = h("input", { type: "checkbox" });
-  const repeats = [
-    ["", "Just once"],
-    ["FREQ=DAILY", "Every day"],
-    ["WEEKLY", "Every week on…"],
-    ["FORTNIGHT", "Every other week on…"],
-    ["FREQ=MONTHLY", "Every month"],
-  ];
-  const repeat = h(
-    "select",
-    { id: "crep" },
-    repeats.map(([v, l]) => h("option", { value: v }, l)),
-  );
+/** How a to-do repeats: value() is its RRULE, or "" for just once. */
+function repeatFields(current = "", dueOn = null, changed = () => {}) {
   const weekdays = [
     ["MO", "Mon"],
     ["TU", "Tue"],
@@ -6376,22 +6501,57 @@ function openChoreSheet() {
     ["SA", "Sat"],
     ["SU", "Sun"],
   ];
-  const todayCode = weekdays[(new Date(localDate() + "T00:00:00Z").getUTCDay() + 6) % 7][0];
+  const day0 = new Date((dueOn || localDate()) + "T00:00:00Z").getUTCDay();
+  const weekly = /^FREQ=WEEKLY(;INTERVAL=2)?;BYDAY=(MO|TU|WE|TH|FR|SA|SU)$/.exec(current || "");
+  const mode = weekly ? (weekly[1] ? "FORTNIGHT" : "WEEKLY") : current || "";
+  const choices = [
+    ["", "Just once"],
+    ["FREQ=DAILY", "Every day"],
+    ["WEEKLY", "Every week on…"],
+    ["FORTNIGHT", "Every other week on…"],
+    ["FREQ=MONTHLY", "Every month"],
+  ];
+  // One made another way (by voice, or an older version) is kept as it is.
+  if (!choices.some(([v]) => v === mode)) choices.push([mode, repeatLabel(mode)]);
+  const repeat = h(
+    "select",
+    { id: "crep" },
+    choices.map(([v, l]) => h("option", { value: v, selected: v === mode }, l)),
+  );
   const day = h(
     "select",
     { id: "cday" },
-    weekdays.map(([v, l]) => h("option", { value: v, selected: v === todayCode }, l)),
+    weekdays.map(([v, l], i) =>
+      h("option", { value: v, selected: weekly ? v === weekly[2] : i === (day0 + 6) % 7 }, l),
+    ),
   );
   const dayRow = h("div", h("label", { for: "cday" }, "Day"), day);
+  const sync = () => (dayRow.hidden = !["WEEKLY", "FORTNIGHT"].includes(repeat.value));
+  repeat.addEventListener("change", () => (sync(), changed()));
+  sync();
+  return {
+    nodes: [h("label", { for: "crep" }, "Repeats"), repeat, dayRow],
+    value: () =>
+      repeat.value === "WEEKLY"
+        ? `FREQ=WEEKLY;BYDAY=${day.value}`
+        : repeat.value === "FORTNIGHT"
+          ? `FREQ=WEEKLY;INTERVAL=2;BYDAY=${day.value}`
+          : repeat.value,
+  };
+}
+
+function openChoreSheet() {
+  const title = h("input", {
+    maxlength: 120,
+    required: true,
+    placeholder: "Empty dishwasher, feed the cat…",
+    id: "ctitle",
+  });
+  const who = personChips(null, { allowNone: true });
+  const critical = h("input", { type: "checkbox" });
   const due = h("input", { type: "date", id: "cdue" });
   const dueRow = h("div", h("label", { for: "cdue" }, "Due (optional)"), due);
-  const sync = () => {
-    const weekly = repeat.value === "WEEKLY" || repeat.value === "FORTNIGHT";
-    dayRow.hidden = !weekly;
-    dueRow.hidden = repeat.value !== "";
-  };
-  repeat.addEventListener("change", sync);
-  sync();
+  const repeat = repeatFields("", null, () => (dueRow.hidden = Boolean(repeat.value())));
   const err = h("p.error");
   openSheet(
     h(
@@ -6399,19 +6559,13 @@ function openChoreSheet() {
       {
         onsubmit: async (ev) => {
           ev.preventDefault();
-          const r = repeat.value;
-          const recurrence =
-            r === "WEEKLY"
-              ? `FREQ=WEEKLY;BYDAY=${day.value}`
-              : r === "FORTNIGHT"
-                ? `FREQ=WEEKLY;INTERVAL=2;BYDAY=${day.value}`
-                : r || undefined;
+          const recurrence = repeat.value() || undefined;
           try {
             await api("POST", "chores", {
               title: title.value,
               assignee_id: who.value() || undefined,
               recurrence,
-              due_on: !r && due.value ? due.value : undefined,
+              due_on: !recurrence && due.value ? due.value : undefined,
               critical: critical.checked || undefined,
             });
             closeSheet();
@@ -6427,9 +6581,7 @@ function openChoreSheet() {
       title,
       h("label", "Who"),
       who,
-      h("label", { for: "crep" }, "Repeats"),
-      repeat,
-      dayRow,
+      repeat.nodes,
       dueRow,
       h(
         "label.check.critical",
@@ -7375,7 +7527,7 @@ function openLibraryItem(lib, it) {
               onclick: async () => {
                 if (!confirm(`Remove "${it.title}" from the Library? This can't be undone.`))
                   return;
-                await api("DELETE", `library/items/${it.id}`).catch((e) => toast(e.message));
+                await api("DELETE", `library/items/${it.id}`);
                 closeSheet();
                 toast("Removed");
                 refresh();
@@ -7465,7 +7617,7 @@ function openRemote(cast) {
     playBox,
     htmlBox,
     it.playlist ? h("small.muted", "Pictures, PDFs and pages stay until you tap Next.") : null,
-    cast.until ? h("p.muted", `Back to the calendar at ${clockTime(cast.until)}`) : null,
+    cast.until ? h("p.muted", `Back to the calendar at ${clock(cast.until)}`) : null,
     h(
       "div.row",
       h(
@@ -7482,14 +7634,6 @@ function openRemote(cast) {
       ),
     ),
   );
-}
-
-function clockTime(iso) {
-  return new Intl.DateTimeFormat("en-GB", {
-    hour: "2-digit",
-    minute: "2-digit",
-    timeZone: tz(),
-  }).format(new Date(iso));
 }
 
 /** YouTube's privacy-enhanced player, with no related videos from other channels. */
@@ -8351,7 +8495,7 @@ function openLibraryCardSheet(c) {
                   !confirm(`Remove the ${c.name} card and everything in it? This can't be undone.`)
                 )
                   return;
-                await api("DELETE", `library/cards/${c.id}`).catch((e) => toast(e.message));
+                await api("DELETE", `library/cards/${c.id}`);
                 sessionStorage.removeItem(LIB_CARD_KEY);
                 closeSheet();
                 refresh();

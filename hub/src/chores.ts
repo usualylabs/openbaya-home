@@ -240,7 +240,15 @@ export async function updateChore(id: string, request: Request, ctx: Ctx): Promi
     bad("bad_visibility", "Only whoever added it can make it private");
   checkPrivate(ctx, visibility, assigneeId);
   const due = readDue(body);
-  const dueOn = due === undefined ? row.due_on : due;
+  let dueOn = due === undefined ? row.due_on : due;
+  let recurrence = row.recurrence;
+  if (body.recurrence !== undefined) {
+    const text = body.recurrence === null ? null : optString(body, "recurrence", 200);
+    recurrence = text ? parseRrule(text) : null;
+    // A new pattern starts from its first day from today; ticking moves it on from there.
+    if (recurrence && recurrence !== row.recurrence && due === undefined)
+      dueOn = firstOnOrAfter(recurrence, today(ctx));
+  }
   const cat = optCategory(body);
   const category = cat === undefined ? row.category : cat;
   let shopId = row.shop_id;
@@ -251,7 +259,7 @@ export async function updateChore(id: string, request: Request, ctx: Ctx): Promi
   const critical = body.critical === undefined ? row.critical : body.critical === true ? 1 : 0;
 
   await ctx.env.DB.prepare(
-    `UPDATE chore SET title = ?, list = ?, visibility = ?, assignee_id = ?, due_on = ?,
+    `UPDATE chore SET title = ?, list = ?, visibility = ?, assignee_id = ?, due_on = ?, recurrence = ?,
         category = ?, shop_id = ?, critical = ?
       WHERE id = ? AND household_id = ?`,
   )
@@ -261,6 +269,7 @@ export async function updateChore(id: string, request: Request, ctx: Ctx): Promi
       visibility,
       assigneeId,
       dueOn,
+      recurrence,
       category,
       shopId,
       critical,
@@ -277,6 +286,13 @@ export async function completeChore(id: string, ctx: Ctx, url?: URL): Promise<Re
   const chore = await getChore(ctx, id);
   const now = nowIso();
   if (chore.done_at) return json(choreView(chore, await loadPeople(ctx)));
+  // ?due= is the turn that was ticked. When another phone has ticked it already, the to-do has
+  // moved on: ticking again would skip the next one.
+  const turn = url?.searchParams.get("due");
+  if (turn && chore.recurrence && chore.due_on !== turn)
+    return json(choreView(chore, await loadPeople(ctx)));
+  // A repeating to-do only moves its date on, so its alert has to be stopped by name.
+  await stopCritical(ctx.env, ctx.householdId, `chore:${id}:`);
   if (chore.recurrence) {
     const anchor = chore.due_on ?? today(ctx);
     const after = chore.due_on && chore.due_on > today(ctx) ? chore.due_on : today(ctx);
@@ -354,5 +370,6 @@ export async function deleteChore(id: string, ctx: Ctx): Promise<Response> {
   await ctx.env.DB.prepare("DELETE FROM chore WHERE id = ? AND household_id = ?")
     .bind(id, ctx.householdId)
     .run();
+  await stopCritical(ctx.env, ctx.householdId, `chore:${id}:`);
   return new Response(null, { status: 204 });
 }

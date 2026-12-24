@@ -213,15 +213,18 @@ export async function topUpSeries(env: Env): Promise<void> {
     template: string;
     timezone: string;
   }>();
-  for (const s of results) {
-    const horizon = addDays(localDate(new Date(), s.timezone), HORIZON_DAYS);
-    const to = s.until && s.until < horizon ? s.until : horizon;
-    if (to <= s.generated_to) continue;
-    const t = JSON.parse(s.template) as Template & { anchor: string };
-    const dates = datesBetween(s.rrule, t.anchor, s.generated_to, to);
-    await env.DB.batch([
-      ...repeatRows(env.DB, s.household_id, s.id, t, dates, s.timezone),
-      env.DB.prepare("UPDATE event_series SET generated_to = ? WHERE id = ?").bind(to, s.id),
-    ]);
-  }
+  for (const s of results)
+    try {
+      const horizon = addDays(localDate(new Date(), s.timezone), HORIZON_DAYS);
+      const to = s.until && s.until < horizon ? s.until : horizon;
+      if (to <= s.generated_to) continue;
+      const t = JSON.parse(s.template) as Template & { anchor: string };
+      const dates = datesBetween(s.rrule, t.anchor, s.generated_to, to);
+      await env.DB.batch([
+        ...repeatRows(env.DB, s.household_id, s.id, t, dates, s.timezone),
+        env.DB.prepare("UPDATE event_series SET generated_to = ? WHERE id = ?").bind(to, s.id),
+      ]);
+    } catch (err) {
+      console.error("repeating event failed", s.id, err);
+    }
 }

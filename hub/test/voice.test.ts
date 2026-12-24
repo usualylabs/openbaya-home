@@ -41,6 +41,21 @@ describe("voice: what did I miss", () => {
     );
     expect(await missed(env, hh)).toBe("Nothing new since you last asked.");
   });
+
+  it("reads the rest next time when more than 20 are waiting", async () => {
+    const home = await setUpHome();
+    const hh = await household(home.token);
+    const at = Date.now() - 3600_000;
+    for (let i = 0; i < 23; i++)
+      await env.DB.prepare(
+        "INSERT INTO voice_notice (id, household_id, dedupe_key, title, created_at) VALUES (?, ?, ?, ?, ?)",
+      )
+        .bind(`many-${hh}-${i}`, hh, `k${i}`, `Note ${i}`, new Date(at + i * 1000).toISOString())
+        .run();
+    expect(await missed(env, hh)).toMatch(/^20 things\. Note 0\./);
+    expect(await missed(env, hh)).toBe("3 things. Note 20. Next: Note 21. Next: Note 22.");
+    expect(await missed(env, hh)).toBe("Nothing new since you last asked.");
+  });
 });
 
 describe("voice: Alexa notifications and Voice Monkey", () => {

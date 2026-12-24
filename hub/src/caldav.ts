@@ -56,7 +56,7 @@ async function dav(
   const res = await fetcher(url, {
     method,
     headers: {
-      authorization: `Basic ${btoa(`${auth.user}:${auth.pass}`)}`,
+      authorization: `Basic ${basic(auth.user, auth.pass)}`,
       depth,
       "content-type": "application/xml; charset=utf-8",
       "user-agent": "OpenBaya-hub",
@@ -81,6 +81,14 @@ async function dav(
 
 const tag = (name: string) => `<(?:[\\w-]+:)?${name}\\b[^>]*>([\\s\\S]*?)</(?:[\\w-]+:)?${name}>`;
 
+/** Emoji are above 0xFFFF, which String.fromCharCode cuts in half. */
+const codePoint = (n: number) => (n > 0 && n <= 0x10ffff ? String.fromCodePoint(n) : "");
+
+/** Basic sign-in, as UTF-8: btoa alone fails on letters outside Latin-1. */
+export function basic(user: string, pass: string): string {
+  return btoa(String.fromCharCode(...new TextEncoder().encode(`${user}:${pass}`)));
+}
+
 export function unescapeXml(s: string): string {
   const cdata = /^\s*<!\[CDATA\[([\s\S]*)\]\]>\s*$/.exec(s);
   if (cdata) return cdata[1]!;
@@ -89,8 +97,8 @@ export function unescapeXml(s: string): string {
     .replace(/&gt;/g, ">")
     .replace(/&quot;/g, '"')
     .replace(/&apos;/g, "'")
-    .replace(/&#(\d+);/g, (_, n: string) => String.fromCharCode(Number(n)))
-    .replace(/&#x([0-9a-f]+);/gi, (_, n: string) => String.fromCharCode(parseInt(n, 16)))
+    .replace(/&#(\d+);/g, (_, n: string) => codePoint(Number(n)))
+    .replace(/&#x([0-9a-f]+);/gi, (_, n: string) => codePoint(parseInt(n, 16)))
     .replace(/&amp;/g, "&");
 }
 

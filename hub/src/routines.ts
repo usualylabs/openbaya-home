@@ -4,7 +4,7 @@ import type { Env } from "./env";
 import { eventsBetween, onDay } from "./events";
 import { assertPerson, type Ctx } from "./household";
 import { bad, HttpError, json, newId, nowIso, oneOf, optString, readJson, reqString } from "./http";
-import { notifyPerson, vapidFrom } from "./notify";
+import { notifyPerson } from "./notify";
 import { addDays, clock, localDate, shortDay } from "./time";
 
 const DAYS = ["sun", "mon", "tue", "wed", "thu", "fri", "sat"] as const;
@@ -374,12 +374,12 @@ export async function planRoutine(
   }
   if (stmts.length) await db.batch(stmts);
 
-  if (opts.notify && moved.length && input.owner_id && vapidFrom(env)) {
+  if (opts.notify && moved.length && input.owner_id) {
     const what = moved.map((m) => `${shortDay(m.from)} → ${shortDay(m.to)}`).join(", ");
     await notifyPerson(env, householdId, input.owner_id, {
       title: `${input.name} moved`,
       body: `Your calendar changed, so it now starts ${what}.`,
-      url: "/#lists",
+      url: "/#chores",
       tag: `routine-${row.id}`,
     });
   }
@@ -404,7 +404,12 @@ export async function replanAll(env: Env): Promise<void> {
   const { results } = await env.DB.prepare(
     `SELECT DISTINCT h.id, h.timezone FROM household h JOIN routine r ON r.household_id = h.id`,
   ).all<{ id: string; timezone: string }>();
-  for (const h of results) await replanHousehold(env, h.id, h.timezone, { notify: true });
+  for (const h of results)
+    try {
+      await replanHousehold(env, h.id, h.timezone, { notify: true });
+    } catch (err) {
+      console.error("replanning failed", h.id, err);
+    }
 }
 
 // ---- API ----

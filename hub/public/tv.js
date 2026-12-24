@@ -28,7 +28,12 @@
       return " " + x.toLowerCase() + "m";
     });
   }
-  var view = new Date().getHours() >= 17 ? "tomorrow" : "today";
+  // From 5 pm the TV opens on tomorrow, and from midnight on today again.
+  function viewForNow() {
+    return Number(fmt({ hour: "2-digit", hourCycle: "h23" })) >= 17 ? "tomorrow" : "today";
+  }
+  var view = viewForNow();
+  var viewed = view; // what the time of day last chose
   var lastLoaded = 0;
   // A guest TV (say, in a holiday rental) shows nothing of the family: it waits for what a
   // phone sends it, until its key runs out.
@@ -126,13 +131,12 @@
   }
   function showPairing() {
     $("views").innerHTML = "";
+    var again = function () {
+      $("main").innerHTML = '<div class="pair"><p>Couldn\'t reach the hub. Trying again…</p></div>';
+      pairTimer = setTimeout(showPairing, 15000);
+    };
     api("POST", "pair/tv").then(function (r) {
-      if (!r.ok) {
-        $("main").innerHTML =
-          '<div class="pair"><p>Couldn\'t reach the hub. Trying again…</p></div>';
-        pairTimer = setTimeout(showPairing, 30000);
-        return;
-      }
+      if (!r.ok) return again();
       var p = r.data;
       $("main").innerHTML =
         '<div class="pair"><h1>Add this TV to your family</h1>' +
@@ -156,7 +160,7 @@
         );
       };
       pairTimer = setTimeout(poll, 3000);
-    });
+    }, again);
   }
 
   // ---- Views ----
@@ -390,7 +394,9 @@
     );
   }
 
+  var loads = 0;
   function load() {
+    var mine = ++loads; // a slower, older page never draws over the one picked since
     var work = guest
       ? Promise.resolve(guestView())
       : view === "today"
@@ -404,10 +410,12 @@
               : comingView();
     return work.then(
       function (html) {
+        if (mine !== loads) return;
         $("main").innerHTML = html;
         lastLoaded = Date.now();
       },
       function () {
+        if (mine !== loads) return;
         // Keep what's on screen; say it may be out of date.
         if (!$("main").querySelector(".stale"))
           $("main").insertAdjacentHTML(
@@ -469,7 +477,16 @@
 
   function start() {
     if (pairTimer) clearTimeout(pairTimer);
+    // The TV can be up before the internet is, after a power cut: keep trying.
+    var again = function () {
+      if (!$("main").innerHTML)
+        $("main").innerHTML =
+          '<div class="pair"><p>Couldn\'t reach the hub. Trying again…</p></div>';
+      pairTimer = setTimeout(start, 10000);
+    };
     api("GET", "household").then(function (r) {
+      if (r.status === 401) return; // removed from the family: it's already starting again
+      if (!r.ok || !r.data) return again();
       if (r.ok && r.data && r.data.timezone) tz = r.data.timezone;
       if (r.ok && r.data) twelve = r.data.clock !== "24h";
       if (r.ok && r.data) keepPeople(r.data.people);
@@ -482,7 +499,7 @@
       go(view);
       takeFocus();
       pollCast();
-    });
+    }, again);
   }
 
   // The LG TV only sends number keys to the page once it has the keyboard focus; until then
@@ -1012,7 +1029,17 @@
   setInterval(pollCast, 4000);
   setInterval(function () {
     if (!token()) return;
-    load();
+    // Left on all night, "tomorrow" becomes today (unless the week or the Library is open).
+    var due = viewForNow();
+    if (due !== viewed) {
+      viewed = due;
+      if (view === "today" || view === "tomorrow") {
+        view = due;
+        drawViews();
+      }
+    }
+    // The Library is left alone: a redraw would lose the place on it.
+    if (view !== "library" || guest) load();
     // Pick up settings changed on a phone: theme, 12/24-hour clock.
     api("GET", "household").then(function (r) {
       if (!r.ok || !r.data) return;

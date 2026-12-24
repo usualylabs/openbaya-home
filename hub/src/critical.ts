@@ -29,6 +29,8 @@ export async function startCritical(
   personIds: string[],
   notice: { title: string; body?: string; url?: string },
   now: number,
+  /** A private item: only ever to these people, never to the other adults instead. */
+  only = false,
 ): Promise<number> {
   const { results: people } = await env.DB.prepare(
     `SELECT p.id, p.role,
@@ -40,12 +42,14 @@ export async function startCritical(
     .all<{ id: string; role: string; reachable: number }>();
   const adults = people.filter((p) => p.role === "adult").map((p) => p.id);
   const to = new Set<string>();
-  for (const id of personIds.length ? personIds : adults) {
-    const p = people.find((x) => x.id === id);
-    if (p?.reachable) to.add(id);
-    else adults.forEach((a) => to.add(a));
-  }
-  if (!to.size) adults.forEach((a) => to.add(a));
+  if (only) personIds.forEach((id) => to.add(id));
+  else
+    for (const id of personIds.length ? personIds : adults) {
+      const p = people.find((x) => x.id === id);
+      if (p?.reachable) to.add(id);
+      else adults.forEach((a) => to.add(a));
+    }
+  if (!to.size && !only) adults.forEach((a) => to.add(a));
   let started = 0;
   for (const person of to) {
     const r = await env.DB.prepare(
@@ -124,7 +128,7 @@ export async function sendDueCritical(env: Env, now: number): Promise<number> {
       .all<Row>();
     sent += (await deliver(env, subs, notice)).sent;
     // The Echos say it once, not every repeat.
-    if (a.sends === 0)
+    if (a.sends === 0 && !(await isPrivate(env, a.item_key)))
       await voiceOut(
         env,
         a.household_id,
@@ -133,6 +137,17 @@ export async function sendDueCritical(env: Env, now: number): Promise<number> {
       ).catch((err) => console.error("voice failed", err));
   }
   return sent;
+}
+
+/** Whether an alert is for someone's private to-do: never said aloud or shown to the others. */
+async function isPrivate(env: Env, itemKey: string): Promise<boolean> {
+  const [kind, id] = itemKey.split(":");
+  if (kind !== "chore") return false;
+  return Boolean(
+    await env.DB.prepare("SELECT 1 FROM chore WHERE id = ? AND visibility = 'private'")
+      .bind(id)
+      .first(),
+  );
 }
 
 /** False once the item is deleted, done, or no longer marked critical. */
@@ -188,22 +203,33 @@ export async function runCritical(
 export async function runCriticalChores(env: Env, ctx: Ctx, now: number): Promise<number> {
   const today = localDate(new Date(now), ctx.tz);
   const { results } = await env.DB.prepare(
-    `SELECT id, title, assignee_id, due_on FROM chore
+    `SELECT id, title, assignee_id, due_on, visibility, created_by FROM chore
       WHERE household_id = ? AND critical = 1 AND done_at IS NULL
         AND (due_on IS NULL OR due_on <= ?)`,
   )
     .bind(ctx.householdId, today)
-    .all<{ id: string; title: string; assignee_id: string | null; due_on: string | null }>();
+    .all<{
+      id: string;
+      title: string;
+      assignee_id: string | null;
+      due_on: string | null;
+      visibility: string;
+      created_by: string | null;
+    }>();
   let started = 0;
-  for (const c of results)
+  for (const c of results) {
+    const own = c.visibility === "private";
+    if (own && !c.created_by) continue;
     started += await startCritical(
       env,
       ctx.householdId,
       `chore:${c.id}:${c.due_on ?? ""}`,
-      c.assignee_id ? [c.assignee_id] : [],
-      { title: c.title, body: "To do", url: "/#lists" },
+      own ? [c.created_by!] : c.assignee_id ? [c.assignee_id] : [],
+      { title: c.title, body: "To do", url: "/#chores" },
       now,
+      own,
     );
+  }
   return started;
 }
 
@@ -241,10 +267,14 @@ export async function listAlerts(ctx: Ctx): Promise<Response> {
             group_concat(p.display_name, ', ') AS sent_to
        FROM critical_alert a JOIN household h ON h.id = a.household_id
        LEFT JOIN person p ON p.id = a.person_id
-      WHERE a.household_id = ? AND a.acked_at IS NULL AND a.sends < h.alert_repeats
+      WHERE a.household_id = ?1 AND a.acked_at IS NULL AND a.sends < h.alert_repeats
+        AND NOT EXISTS (SELECT 1 FROM chore c
+                         WHERE c.household_id = ?1 AND c.visibility = 'private'
+                           AND c.created_by IS NOT ?2
+                           AND substr(a.item_key, 1, length(c.id) + 7) = 'chore:' || c.id || ':')
       GROUP BY a.item_key, a.title, a.body, a.url`,
   )
-    .bind(ctx.householdId)
+    .bind(ctx.householdId, ctx.personId)
     .all();
   return json({ alerts: results });
 }

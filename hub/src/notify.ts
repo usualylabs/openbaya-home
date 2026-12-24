@@ -17,6 +17,8 @@ export interface Notice {
   critical?: boolean;
   /** Path that acknowledges a critical notice, e.g. /api/v0/alerts/ack?id=…&key=… */
   ack?: string;
+  /** What the Echos hear instead, or null when it's private and they mustn't hear it at all. */
+  voice?: { title: string; body?: string } | null;
 }
 
 export interface DeliveryReport {
@@ -101,7 +103,8 @@ export async function sendTest(ctx: Ctx): Promise<Response> {
 
 export type Row = PushTarget & { id: string };
 
-export async function deliver(env: Env, rows: Row[], notice: Notice): Promise<DeliveryReport> {
+export async function deliver(env: Env, rows: Row[], full: Notice): Promise<DeliveryReport> {
+  const { voice: _, ...notice } = full; // for the Echos only
   const report: DeliveryReport = { sent: 0, failed: 0, removed: 0 };
   const vapid = vapidFrom(env);
   if (!vapid || rows.length === 0) return report;
@@ -158,7 +161,8 @@ export async function notifyPerson(
     .all<Row>();
   // The Echos hear it too: once per notice, however many people it went to.
   try {
-    await voiceOut(env, householdId, notice);
+    if (notice.voice !== null)
+      await voiceOut(env, householdId, { tag: notice.tag, ...(notice.voice ?? notice) });
   } catch (err) {
     console.error("voice failed", err);
   }

@@ -234,6 +234,17 @@ In the demo hub (`npm run dev` in `hub`, port 8800, with a demo family and **inv
 - [ ] Today: the red banner lists running critical alerts with Got it, and goes when acknowledged. It says whose phone is being alerted.
 - [ ] The Critical tick box says whose phone will ring, and warns when someone it is for has no paired phone with notifications on (the adults get it instead).
 - [ ] Themes, light and dark; small phone (375 px), tablet and desktop widths.
+- [ ] All ten themes are in the picker and in Family → TV theme; each reads well on Today, Week, Lists, Library, Family and the forms (automated for the main colours: themes.test.ts).
+- [ ] Editorial themes: headings show in Bodoni, also offline after the first visit.
+- [ ] iPhone, a light theme: the clock and battery at the top can be read.
+- [ ] TV in a light theme: the date, the chosen view, Library cards and the key hints can be read.
+- [ ] Laptop: the tabs run down the left on every screen; on a phone they stay at the bottom.
+- [ ] Type in any form, then Esc or tap outside: it asks before closing. With nothing typed it just closes.
+- [ ] Edit a chore: Repeats can be added, changed and taken off. Ticking the same repeating chore on two phones moves it on once (automated: chores.test.ts).
+- [ ] A private to-do is listed for, alerts and is said to its owner only (automated: reliability.test.ts).
+- [ ] Paste "Party Saturday at 2" and "Swimming Tuesday at half past 4": 14:00 and 16:30 (automated: capture.test.ts).
+- [ ] An event's Notes save and show; Make a copy keeps notes, birth year and critical.
+- [ ] TV: from 5 pm it opens on Tomorrow and goes back to Today after midnight; after a power cut it keeps trying until the hub answers.
 - [ ] Offline: shows the last data with a note; no data is lost.
 - [ ] Refresh (↻) and the service worker pick up a new version.
 - [ ] **Family → Reminders stays put while editing**: change a time with the scrolling picker, a day, and a value in How far ahead. The picker isn't closed mid-scroll, the panel stays open, the page doesn't jump, and a Saved message shows. Turning a reminder off and on redraws only that row.

@@ -150,3 +150,38 @@ describe("briefs", () => {
     );
   });
 });
+
+describe("two phones, and changing how a chore repeats", () => {
+  it("ticks a repeating chore once when two phones tick the same turn", async () => {
+    const home = await setUpHome();
+    const chore = (
+      await call("POST", "/api/v0/chores", {
+        token: home.token,
+        body: { title: "Feed the cat", recurrence: "FREQ=DAILY" },
+      })
+    ).body;
+    const tick = () =>
+      call("POST", `/api/v0/chores/${chore.id}/complete?due=${chore.due_on}`, {
+        token: home.token,
+      });
+    expect((await tick()).body.due_on).toBe(addDays(today(), 1));
+    expect((await tick()).body.due_on).toBe(addDays(today(), 1));
+  });
+
+  it("starts, changes and stops repeating", async () => {
+    const home = await setUpHome();
+    const { id } = (
+      await call("POST", "/api/v0/chores", { token: home.token, body: { title: "Hoover" } })
+    ).body;
+    const patch = (body: unknown) =>
+      call("PATCH", `/api/v0/chores/${id}`, { token: home.token, body });
+    const weekly = (await patch({ recurrence: "FREQ=WEEKLY;BYDAY=SA" })).body;
+    expect(weekly.recurrence).toBe("FREQ=WEEKLY;BYDAY=SA");
+    expect(new Date(`${weekly.due_on}T12:00:00Z`).getUTCDay()).toBe(6);
+    // Changing something else leaves the pattern and its date alone.
+    const renamed = (await patch({ title: "Hoover upstairs" })).body;
+    expect([renamed.recurrence, renamed.due_on]).toEqual([weekly.recurrence, weekly.due_on]);
+    expect((await patch({ recurrence: null })).body.recurrence).toBeNull();
+    expect((await patch({ recurrence: "nonsense" })).status).toBe(400);
+  });
+});

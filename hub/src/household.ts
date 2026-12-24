@@ -194,35 +194,41 @@ const RECOVER_LOCK_MINUTES = 60;
 export async function recoverPrimary(request: Request, env: Env): Promise<Response> {
   const body = await readJson(request);
   if (!env.SETUP_KEY) throw new HttpError(403, "setup_disabled", "Set the SETUP_KEY secret first");
-  const hh = await env.DB.prepare(
-    "SELECT id, recover_fails, recover_locked_until FROM household LIMIT 1",
-  ).first<{ id: string; recover_fails: number; recover_locked_until: string | null }>();
-  if (!hh) throw new HttpError(409, "not_set_up", "Set up the family first");
+  // Counted first, in one step, so keys tried all at once can't slip past the limit.
   const now = nowIso();
-  if (hh.recover_locked_until && hh.recover_locked_until > now)
-    throw new HttpError(429, "too_many_requests", "Too many wrong keys. Try again in an hour.");
-  if (typeof body.setup_key !== "string" || !(await safeEqual(body.setup_key, env.SETUP_KEY))) {
-    const fails = hh.recover_fails + 1;
-    const lock =
-      fails >= RECOVER_MAX_FAILS
-        ? new Date(Date.now() + RECOVER_LOCK_MINUTES * 60_000).toISOString()
-        : null;
-    await env.DB.prepare(
-      "UPDATE household SET recover_fails = ?, recover_locked_until = ? WHERE id = ?",
+  const hh = await env.DB.prepare(
+    `UPDATE household SET
+        recover_fails = CASE WHEN recover_locked_until IS NULL THEN recover_fails + 1 ELSE 1 END,
+        recover_locked_until = CASE WHEN recover_locked_until IS NULL AND recover_fails + 1 >= ?1 THEN ?2 END
+      WHERE id = (SELECT id FROM household LIMIT 1)
+        AND (recover_locked_until IS NULL OR recover_locked_until <= ?3)
+      RETURNING id`,
+  )
+    .bind(
+      RECOVER_MAX_FAILS,
+      new Date(Date.now() + RECOVER_LOCK_MINUTES * 60_000).toISOString(),
+      now,
     )
-      .bind(lock ? 0 : fails, lock, hh.id)
-      .run();
-    throw new HttpError(403, "bad_setup_key", "That isn't the setup key");
+    .first<{ id: string }>();
+  if (!hh) {
+    if (await env.DB.prepare("SELECT 1 FROM household LIMIT 1").first())
+      throw new HttpError(429, "too_many_requests", "Too many wrong keys. Try again in an hour.");
+    throw new HttpError(409, "not_set_up", "Set up the family first");
   }
+  if (typeof body.setup_key !== "string" || !(await safeEqual(body.setup_key, env.SETUP_KEY)))
+    throw new HttpError(403, "bad_setup_key", "That isn't the setup key");
+  // The right key: the count starts again, even if the phone's details turn out wrong below.
+  await env.DB.prepare(
+    "UPDATE household SET recover_fails = 0, recover_locked_until = NULL WHERE id = ?",
+  )
+    .bind(hh.id)
+    .run();
   const device = parseDevice(body.device);
   if (device.kind !== "phone") bad("not_a_phone", "Only a phone can be the primary device");
   await assertPerson(env, hh.id, device.person_id);
-  await env.DB.batch([
-    env.DB.prepare("DELETE FROM device WHERE household_id = ? AND is_primary = 1").bind(hh.id),
-    env.DB.prepare(
-      "UPDATE household SET recover_fails = 0, recover_locked_until = NULL WHERE id = ?",
-    ).bind(hh.id),
-  ]);
+  await env.DB.prepare("DELETE FROM device WHERE household_id = ? AND is_primary = 1")
+    .bind(hh.id)
+    .run();
   const paired = await insertDevice(env, hh.id, device, true);
   return json({ ...paired, household: await householdView(env, hh.id) });
 }
@@ -368,7 +374,18 @@ export async function makePrimary(id: string, ctx: Ctx): Promise<Response> {
   return json(await householdView(ctx.env, ctx.householdId));
 }
 
-const THEMES = ["forest", "ocean", "sunset", "blossom", "meadow", "midnight"] as const;
+export const THEMES = [
+  "forest",
+  "ocean",
+  "sunset",
+  "blossom",
+  "meadow",
+  "midnight",
+  "emerald",
+  "graphite",
+  "editorial",
+  "editorial-night",
+] as const;
 
 /** PATCH /api/v0/household {name?, clock?: "12h"|"24h"} */
 export async function updateHousehold(request: Request, ctx: Ctx): Promise<Response> {

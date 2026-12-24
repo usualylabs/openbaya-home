@@ -2,8 +2,8 @@
 
 A tour of every screen. Pictures and a video: https://usualylabs.github.io/openbaya/guide.html
 
-The app has four tabs at the bottom (**Today**, **Week**, **Lists**, **Family**), a theme
-picker and a **↻ refresh** button at the top, and a **+** button on most screens.
+The app has five tabs (**Today**, **Week**, **Lists**, **Library**, **Family**), at the bottom on a
+phone and down the left on a laptop, a theme picker and a **↻ refresh** button at the top, and a **+** button on most screens.
 
 ## The + button
 
@@ -50,7 +50,8 @@ The next seven days, or a month view. Tap a day to see it, tap an event to edit 
 
 Tabs across the top:
 
-- **Chores:** household jobs, with who does them and how often. Tick to finish.
+- **Chores:** household jobs, with who does them and how often. Tick to finish; tap one to change it,
+  how often it repeats included.
 - **Car park:** to-dos to park for later. Tick **Just me** to keep one private to your phones.
 - **Shopping:** grouped by aisle. Pick a shop chip (**At M&S · Fri**) to see what to get there,
   and add straight to that shop. **Add what the meal plan needs** builds the list from the
@@ -132,8 +133,10 @@ this card**.
 
 ## Themes and refresh
 
-The palette at the top picks this phone's theme: Forest, Ocean, Sunset, Midnight, Blossom
-(light) or Meadow (light). **↻** loads the newest version of the app straight away.
+The palette at the top picks this phone's theme: **Forest**, **Ocean**, **Sunset**,
+**Midnight**, **Graphite** (greys only, minimal) and **Editorial night** (Bodoni headings on black)
+are dark; **Blossom**, **Meadow**, **Emerald** (white and deep green) and **Editorial** (black on
+white, Bodoni headings) are light. **↻** loads the newest version of the app straight away.
 
 ## On the TV
 

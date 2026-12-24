@@ -128,6 +128,33 @@ describe("capture parser", () => {
     expect(parse("Dentist 05/01/2027 at 3pm").date).toBe("2027-01-05");
   });
 
+  it("reads times and days the way a family says them", () => {
+    const now = new Date("2026-12-24T10:00:00"); // a Thursday
+    for (const [text, date, start, end] of [
+      ["Party Saturday at 2", "2026-12-26", "14:00", null],
+      ["Party from 2 to 4 on Saturday", "2026-12-26", "14:00", "16:00"],
+      ["Open day Saturday 10 to 2", "2026-12-26", "10:00", "14:00"],
+      ["Swimming Tuesday at half past 4", "2026-12-29", "16:30", null],
+      ["Swimming Tuesday at quarter to 5", "2026-12-29", "16:45", null],
+      ["Swimming Tuesday at quarter past five", "2026-12-29", "17:15", null],
+      ["Dentist on the 3rd at 9.15", "2027-01-03", "09:15", null],
+      ["Party on Tuesday the 5th at 3", "2027-01-05", "15:00", null],
+      ["Parents evening on Tuesday", "2026-12-29", null, null],
+      ["Parents' evening Tuesday at 6", "2026-12-29", "18:00", null],
+      ["Film night on Friday", "2026-12-25", null, null],
+      // Said plainly, it stays as said.
+      ["Flight Tuesday at 6am", "2026-12-29", "06:00", null],
+      ["Flight Tuesday at 02:00", "2026-12-29", "02:00", null],
+      ["Airport Tuesday at 6 in the morning", "2026-12-29", "06:00", null],
+      ["Assembly Friday morning at 9.15", "2026-12-25", "09:15", null],
+      ["Club Tuesday evening at 7", "2026-12-29", "19:00", null],
+      ["Party 2-4pm Saturday 2 January", "2027-01-02", "14:00", "16:00"],
+    ] as const) {
+      const d = parseCapture(text, { now });
+      expect([d.date, d.start_time, d.end_time], text).toEqual([date, start, end]);
+    }
+  });
+
   it("leaves fields empty when it can't tell", () => {
     const d = parse("Can someone remember to call Grandma?");
     expect(d).toMatchObject({ date: null, start_time: null, all_day: false, kind: "other" });
