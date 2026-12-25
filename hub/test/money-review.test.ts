@@ -80,7 +80,7 @@ describe("a transfer from a shared account to a private one", () => {
       expect(text, path).not.toContain(own);
       // Ids and times are random digits: 4321 can turn up in them by chance.
       const words = text.replace(
-        /[0-9a-f]{8}(-[0-9a-f]{4}){3}-[0-9a-f]{12}|\\d{4}-\\d\\d-\\d\\dT[\\d:.]+Z/g,
+        /[0-9a-f]{8}(-[0-9a-f]{4}){3}-[0-9a-f]{12}|\d{4}-\d\d-\d\dT[\d:.]+Z/g,
         "",
       );
       if (!path.startsWith("reconcile")) expect(words, path).not.toContain("4321");
