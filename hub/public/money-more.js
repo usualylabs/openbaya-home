@@ -10,6 +10,7 @@ const LAST_ACCOUNT = "openbaya.money.lastAccount";
 
 /** "12+3.50×2" → minor units (sums done left to right, × and ÷ first); null if unfinished. */
 const IMPORT_JS = "/money-import.js";
+const WEEKLY_JS = "/money-weekly.js";
 const PLAN_JS = "/money-plan.js";
 const REPORTS_JS = "/money-reports.js";
 const FAMILY_JS = "/money-family.js";
@@ -103,6 +104,11 @@ export async function pulseCard(K, box) {
 export async function planHomeCard(K, box) {
   const m = await import(/* @vite-ignore */ PLAN_JS);
   return m.homeCard(K, box);
+}
+/** The weekly statement and the receipts waiting for it (loaded when opened). */
+export async function weeklyView(K, body) {
+  const m = await import(/* @vite-ignore */ WEEKLY_JS);
+  return m.weeklyView(K, body);
 }
 /** The Import screen lives in its own file (loaded when opened). */
 export async function importView(K, body) {
@@ -1206,10 +1212,45 @@ export function scanReceipt(K, file) {
       if (!files.length) return;
       if (files.length > MOST_RECEIPTS)
         K.ui.toast(`Up to ${MOST_RECEIPTS} at once: the first ${MOST_RECEIPTS} are used`);
-      readReceipt(K, batchOf(files.slice(0, MOST_RECEIPTS)));
+      const some = files.slice(0, MOST_RECEIPTS);
+      if (localStorage.getItem(RECEIPTS_THEN) === "check") readReceipt(K, batchOf(some));
+      else keepWaiting(K, some);
     };
     return input;
   };
+  const keep = localStorage.getItem(RECEIPTS_THEN) !== "check";
+  const then = (value, on, title, text) =>
+    h(
+      "label.money-then",
+      h("input", {
+        type: "radio",
+        name: "money-then",
+        checked: on,
+        onchange: () => {
+          localStorage.setItem(RECEIPTS_THEN, value);
+          photosToo.hidden = mine.hidden = value === "check";
+        },
+      }),
+      h("span", h("strong", title), h("span.muted", text)),
+    );
+  const photosToo = h(
+    "label.check",
+    h("input", {
+      type: "checkbox",
+      checked: localStorage.getItem(RECEIPT_PHOTOS) !== "no",
+      onchange: (e) => localStorage.setItem(RECEIPT_PHOTOS, e.target.checked ? "yes" : "no"),
+    }),
+    " Keep the photos too (cleaned, black and white)",
+  );
+  photosToo.hidden = !keep;
+  // Asked afresh each time, so one surprise present doesn't make every receipt private.
+  onlyMine = false;
+  const mine = h(
+    "label.check",
+    h("input", { type: "checkbox", onchange: (e) => (onlyMine = e.target.checked) }),
+    " Only I see it (it then joins only my private accounts)",
+  );
+  mine.hidden = !keep;
   const camera = picker({ capture: "environment" });
   const photos = picker({ multiple: true });
   // A laptop has no camera to point at a receipt: only its files.
@@ -1224,13 +1265,236 @@ export function scanReceipt(K, file) {
       { type: "button", onclick: () => photos.click() },
       "🖼️ Choose from your photos",
     ),
+    h("p.muted", "Pick one or several. They're read on this device."),
     h(
-      "p.muted",
-      "Pick one or several. They're read on this device, and you check each one before it's saved.",
+      "fieldset.money-thens",
+      h("legend", "Then"),
+      then(
+        "wait",
+        keep,
+        "Keep for the bank statement",
+        "Nothing to fill in. Your weekly statement finds them by amount and date.",
+      ),
+      then("check", !keep, "Check and save now", "Go through them one by one, into an account."),
+      photosToo,
+      mine,
     ),
     camera,
     photos,
   );
+}
+
+/** Where the choice between waiting and checking is remembered, on this device. */
+const RECEIPTS_THEN = "openbaya.money.receipts";
+const RECEIPT_PHOTOS = "openbaya.money.receipt-photos";
+
+/** Receipts shout: "CORNER NEWS" is kept as "Corner News". */
+const calm = (s) => {
+  const t = (s || "").slice(0, 120);
+  return t === t.toUpperCase()
+    ? t.toLowerCase().replace(/(^|[\s&/(-])(\p{L})/gu, (_, a, b) => a + b.toUpperCase())
+    : t;
+};
+
+/** One photo read: its lines, what they say, whose shop it is and the picture to keep. */
+async function readOne(K, file, say) {
+  const d = K.data();
+  const shops = d.payees.map((p) => ({ id: p.id, name: p.name, aliases: p.aliases || [] }));
+  const today = K.today();
+  let payee = null;
+  const parse = (cap, lines) => {
+    const read = cap.parseReceipt(lines, { shops, today });
+    payee = read.shop
+      ? payeeByText(K, read.shop) || shops.find((s) => s.name === read.shop) || null
+      : null;
+    const hint = payee && K.byId(d.payees, payee.id)?.receipt_hint;
+    return hint ? cap.parseReceipt(lines, { shops, today, hint }) : read;
+  };
+  let canvas, lines;
+  try {
+    ({ canvas, lines } = await readPhoto(K, file, parse, say));
+  } catch (e) {
+    console.warn("Receipt photo not read", e);
+    throw new Error(
+      e.name === "InvalidStateError" || e.name === "EncodingError"
+        ? "This photo couldn't be opened. iPhone photos (HEIC) may not open on a laptop: add it from the phone instead."
+        : `Couldn't read it: ${e.message}`,
+    );
+  }
+  const cap = await K.loadParser();
+  const read = parse(cap, lines);
+  const photo = await smallBlob(canvas);
+  const taken = read.date ? null : await dayOfPhoto(K, cap, file).catch(() => null);
+  return { canvas, lines, read, photo, taken, cap, payee: payee && K.byId(d.payees, payee.id) };
+}
+
+/**
+ * Photos straight into the pile that waits for the bank statement: read one after another, with
+ * nothing to fill in. It carries on if the sheet is closed, and says when it's done.
+ */
+let onlyMine = false;
+async function keepWaiting(K, files) {
+  const { h } = K.ui;
+  const hush = onlyMine; // as it was when they were added
+  const rows = files.map((f, i) => ({
+    file: f,
+    title: h("div.title", files.length > 1 ? `Receipt ${i + 1}` : "Your receipt"),
+    meta: h("div.meta", "Waiting its turn"),
+    amount: h("div.money-amt"),
+    act: h("span"),
+  }));
+  const head = h("p.muted", { role: "status" }, "Reading them on this device…");
+  const done = h(
+    "button.primary",
+    { type: "button", onclick: () => K.ui.closeSheet() },
+    "Carry on while they're read",
+  );
+  K.ui.openSheet(
+    h("h1", files.length > 1 ? `${files.length} receipts` : "Receipt"),
+    head,
+    h(
+      "ul.list.money-reading",
+      rows.map((r) => h("li.item", h("div.main", r.title, r.meta), r.amount, r.act)),
+    ),
+    done,
+  );
+  const here = () => head.isConnected;
+  const save = async (r, got) => {
+    const { read, cap, lines, photo, payee, taken } = got;
+    const date = read.date || taken || K.today();
+    const send = (fn) => (here() ? K.unlocked(fn) : fn());
+    const w = await send(() =>
+      K.mapi("POST", "waiting", {
+        date,
+        amount_minor: read.total_minor > 0 ? read.total_minor : null,
+        refund: !!read.refund,
+        private: hush,
+        shop: payee?.name || calm(read.shop) || null,
+        payee_id: payee?.id ?? null,
+        items: read.items
+          .slice(0, 100)
+          .map((it) => ({ name: it.name.slice(0, 120), price_minor: it.price_minor })),
+        return_by: read.return_days ? addDays(date, read.return_days) : null,
+      }),
+    );
+    const rec = new Blob([JSON.stringify(cap.receiptRecord(read, lines))], {
+      type: "application/json",
+    });
+    let lost = "";
+    const keepPhoto = localStorage.getItem(RECEIPT_PHOTOS) !== "no";
+    for (const blob of [rec, keepPhoto && photo].filter(Boolean))
+      await K.upload(`waiting/${w.id}/files`, blob).catch((e) => (lost = e.message));
+    kept.push(w);
+    r.title.textContent = w.shop || "Shop not read";
+    r.amount.textContent = w.amount_minor ? K.fmt(w.amount_minor, K.base()) : "";
+    fill(r.act);
+    r.meta.textContent = lost
+      ? `Kept, but not its photo: ${lost}`
+      : !w.amount_minor
+        ? "Kept, but its total couldn't be read: add it under Weekly"
+        : read.date
+          ? `Kept · ${K.day(date)}${read.total_sure || read.items_match ? "" : " · check the total under Weekly"}`
+          : `Kept · no date read, so ${K.day(date)}`;
+    r.meta.classList.toggle("money-warn", !!lost || !w.amount_minor);
+  };
+  let kept = [];
+  let alike = 0;
+  let failed = 0;
+  try {
+    kept = (await K.mapi("GET", "waiting")).waiting;
+  } catch {
+    // Offline or locked: saving the first one says so.
+  }
+  const before = kept.length;
+  for (const r of rows) {
+    r.meta.textContent = "Reading…";
+    K.touched();
+    try {
+      const got = await readOne(K, r.file, (t) => (r.meta.textContent = t));
+      const { read, payee, cap, taken } = got;
+      const mine = {
+        type: read.refund ? "income" : "expense",
+        date: read.date || taken || K.today(),
+        amount_minor: read.total_minor || 0,
+        payee_id: payee?.id ?? null,
+      };
+      const twin =
+        mine.amount_minor > 0 &&
+        (cap.sameReceipt(
+          kept.map((w) => ({
+            ...w,
+            type: w.refund ? "income" : "expense",
+            amount_minor: w.amount_minor || 0,
+          })),
+          mine,
+        ) ||
+          cap.sameReceipt(
+            (
+              await K.mapi(
+                "GET",
+                `txns?from=${mine.date}&to=${mine.date}&type=${mine.type}&limit=200&q=${(mine.amount_minor / 100).toFixed(2)}`,
+              )
+            ).txns.filter((t) => t.source === "receipt" || t.items),
+            mine,
+          ));
+      if (twin) {
+        alike++;
+        r.title.textContent = payee?.name || read.shop || "Receipt";
+        r.amount.textContent = K.fmt(mine.amount_minor, K.base());
+        r.meta.textContent = `Not kept: one like it from ${K.day(mine.date)} is there already`;
+        fill(
+          r.act,
+          h(
+            "button",
+            {
+              type: "button",
+              onclick: async (e) => {
+                e.target.disabled = true;
+                try {
+                  await save(r, got);
+                  alike--;
+                  tell();
+                } catch (x) {
+                  e.target.disabled = false;
+                  K.ui.toast(x.message);
+                }
+              },
+            },
+            "Keep it too",
+          ),
+        );
+      } else await save(r, got);
+    } catch (e) {
+      failed++;
+      r.meta.textContent = `Not kept: ${e.message}`;
+      r.meta.classList.add("money-warn");
+    }
+  }
+  function words() {
+    const n = kept.length - before;
+    return [
+      `${n} ${n === 1 ? "receipt is" : "receipts are"} waiting for the bank statement`,
+      alike ? `${alike} there already` : "",
+      failed ? `${failed} not kept` : "",
+    ]
+      .filter(Boolean)
+      .join(", ");
+  }
+  function tell() {
+    head.textContent = `${words()}.`;
+  }
+  tell();
+  if (!here()) {
+    K.ui.toast(words());
+    if (document.getElementById("sheet").hidden && document.querySelector(".money-main"))
+      await K.reload();
+    return;
+  }
+  done.textContent = "Done";
+  done.onclick = async () => {
+    K.ui.closeSheet();
+    await K.reload();
+  };
 }
 
 /** Receipts being gone through one after another. */
@@ -1287,45 +1551,15 @@ async function readReceipt(K, batch) {
   const status = h("p.muted", "Reading the receipt on this phone… nothing is sent anywhere.");
   const skip = skipButton(K, batch);
   K.ui.openSheet(h("h1", batchTitle(batch, "Scan a receipt")), status, skip);
-  const d = K.data();
-  const shops = d.payees.map((p) => ({ id: p.id, name: p.name, aliases: p.aliases || [] }));
-  const today = K.today();
-  let payee = null;
-  const parse = (cap, lines) => {
-    const read = cap.parseReceipt(lines, { shops, today });
-    payee = read.shop
-      ? payeeByText(K, read.shop) || shops.find((s) => s.name === read.shop) || null
-      : null;
-    const hint = payee && K.byId(d.payees, payee.id)?.receipt_hint;
-    return hint ? cap.parseReceipt(lines, { shops, today, hint }) : read;
-  };
-  let canvas, lines;
+  let got;
   try {
-    ({ canvas, lines } = await readPhoto(K, file, parse, (t) => (status.textContent = t)));
+    got = await readOne(K, file, (t) => (status.textContent = t));
   } catch (e) {
-    console.warn("Receipt photo not read", e);
-    status.textContent =
-      e.name === "InvalidStateError" || e.name === "EncodingError"
-        ? "This photo couldn't be opened. iPhone photos (HEIC) may not open on a laptop: add it from the phone instead."
-        : `Couldn't read it: ${e.message}`;
+    status.textContent = e.message;
     return;
   }
-  const cap = await K.loadParser();
-  const read = parse(cap, lines);
-  const photo = await smallBlob(canvas);
-  const taken = read.date ? null : await dayOfPhoto(K, cap, file).catch(() => null);
   if (!status.isConnected) return; // left, or skipped, while it was being read
-  checkReceipt(K, {
-    batch,
-    taken,
-    canvas,
-    lines,
-    read,
-    payee: payee && K.byId(d.payees, payee.id),
-    file,
-    photo,
-    cap,
-  });
+  checkReceipt(K, { ...got, batch, file });
 }
 
 /** "Check what was read": boxes round the lines used; tap a line to make it the total. */
@@ -3308,9 +3542,16 @@ export async function currenciesView(K, body) {
 export function dueCard(K) {
   const { h } = K.ui;
   const d = K.data();
-  if (!d.due?.length && !d.to_finish) return null;
+  if (!d.due?.length && !d.to_finish && !d.waiting?.n) return null;
   return h(
     "section.card.money-due",
+    d.waiting?.n
+      ? h(
+          "button.link",
+          { type: "button", onclick: () => K.setView("weekly") },
+          `🧾 ${d.waiting.n} ${d.waiting.n === 1 ? "receipt" : "receipts"} waiting for the statement, ${K.fmt(d.waiting.minor, K.base())}`,
+        )
+      : null,
     d.to_finish
       ? h(
           "button.link",
@@ -3382,7 +3623,7 @@ function fill(el, ...nodes) {
 }
 
 /** Tags for an entry: search them, picked ones as chips. `v.tags` holds the ids. */
-function tagLookup(K, v) {
+export function tagLookup(K, v) {
   const look = lookup(K, {
     placeholder: "Search tags",
     label: "Tags",

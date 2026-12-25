@@ -118,6 +118,7 @@ function K() {
     txnRow,
     catOptions,
     accountOptions,
+    icon,
     setView,
     openAccountForm,
     loadParser: async () => (parser ??= await import("/vendor/capture.js")),
@@ -391,6 +392,7 @@ const REDRAW = new Set([
   "history",
   "finish",
   "returns",
+  "weekly",
 ]);
 let looking = false;
 async function look() {
@@ -1015,6 +1017,7 @@ async function showSetup() {
 const VIEWS = [
   ["accounts", "home", "Home", "Overview"],
   ["entries", "list", "Entries", "Overview"],
+  ["weekly", "receipt", "Weekly", "Overview"],
   ["plan", "target", "Plan", "Overview"],
   ["reports", "chart", "Reports", "Overview"],
   ["calendar", "cal", "Calendar", "Overview"],
@@ -1073,6 +1076,7 @@ export function icon(name, size = 20) {
 const TITLES = {
   accounts: "Money",
   finish: "To finish",
+  weekly: "Weekly",
   categories: "Categories",
   payees: "Payees",
   currencies: "Currencies",
@@ -1215,6 +1219,7 @@ function draw() {
       calendar: later("calendarView"),
       currencies: later("currenciesView"),
       import: later("importView"),
+      weekly: later("weeklyView"),
       plan: later("planView"),
       reports: later("reportsView"),
       owed: later("owedView"),
@@ -1405,7 +1410,8 @@ function accounts(body) {
     .filter(Boolean);
   const loose = live.filter((a) => !grouped.has(a.id));
   const due = h("div");
-  if (data.due?.length || data.to_finish) more().then((m) => put(due, m.dueCard(K())));
+  if (data.due?.length || data.to_finish || data.waiting?.n)
+    more().then((m) => put(due, m.dueCard(K())));
   const plan = h("div");
   const pinned = h("div");
   const worth = h("div");
@@ -2292,6 +2298,7 @@ async function history(body, older = null) {
     bulk: "Several entries",
     import: "Import",
     rate: "Exchange rate",
+    waiting: "Waiting receipt",
     deleted: "Deleted items",
   };
   const DID = { cleared: "removed for good" };

@@ -9,7 +9,7 @@ export interface Sheet {
   rows: Cell[][];
 }
 
-const esc = (s: string) =>
+export const escXml = (s: string) =>
   s
     .replace(/&/g, "&amp;")
     .replace(/</g, "&lt;")
@@ -61,7 +61,7 @@ function sheetXml(rows: Cell[][]): string {
           const style = ri === 0 ? ' s="1"' : "";
           if (typeof c === "number" && Number.isFinite(c))
             return `<c r="${ref}"${style}><v>${c}</v></c>`;
-          return `<c r="${ref}" t="inlineStr"${style}><is><t xml:space="preserve">${esc(String(c))}</t></is></c>`;
+          return `<c r="${ref}" t="inlineStr"${style}><is><t xml:space="preserve">${escXml(String(c))}</t></is></c>`;
         })
         .join("");
       return `<row r="${ri + 1}">${cells}</row>`;
@@ -95,7 +95,7 @@ export function writeXlsx(sheets: Sheet[]): Uint8Array {
     file(
       "xl/workbook.xml",
       `${XML}<workbook xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main" xmlns:r="http://schemas.openxmlformats.org/officeDocument/2006/relationships"><sheets>${names
-        .map((n, i) => `<sheet name="${esc(n)}" sheetId="${i + 1}" r:id="rId${i + 1}"/>`)
+        .map((n, i) => `<sheet name="${escXml(n)}" sheetId="${i + 1}" r:id="rId${i + 1}"/>`)
         .join("")}</sheets></workbook>`,
     ),
     file(

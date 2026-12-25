@@ -555,6 +555,12 @@ export async function getOverview(_request: Request, ctx: MoneyCtx): Promise<Res
   )
     .bind(ctx.householdId, JSON.stringify([...visible]))
     .first<{ n: number }>();
+  const waiting = await ctx.env.DB.prepare(
+    `SELECT COUNT(*) AS n, COALESCE(SUM(CASE refund WHEN 1 THEN -amount_minor ELSE amount_minor END), 0) AS minor
+       FROM money_waiting WHERE household_id = ? AND state = 'waiting' AND (owner_id IS NULL OR owner_id = ?)`,
+  )
+    .bind(ctx.householdId, ctx.personId)
+    .first<{ n: number; minor: number }>();
   const { results: catUse } = await ctx.env.DB.prepare(
     `SELECT category_id AS id, COUNT(*) AS n FROM money_txn
       WHERE household_id = ? AND category_id IS NOT NULL AND date >= ?
@@ -597,6 +603,7 @@ export async function getOverview(_request: Request, ctx: MoneyCtx): Promise<Res
           (!r.template.transfer_account_id || visible.has(r.template.transfer_account_id)),
       ),
     to_finish: toFinish?.n ?? 0,
+    waiting, // receipts for the next bank statement: in no total
   });
 }
 

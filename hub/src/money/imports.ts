@@ -11,7 +11,7 @@ import type { MoneyCtx } from "./access";
 import { allRates, convert } from "./everyday";
 import { nextDate, repeatDay, repeatKind } from "./model";
 import { hiddenAccounts, hiddenPayees, touchesHidden } from "./privacy";
-import { effect, hiddenImports, rebuildStatement } from "./store";
+import { effect, hiddenImports, rebuildStatement, unjoinStatements, type Row } from "./store";
 
 const TYPES = new Set(["expense", "income", "transfer", "adjustment"]);
 const ACCOUNT_TYPES = new Set([
@@ -30,7 +30,10 @@ const BIG = 2 * 1024 * 1024;
 
 type Acc = { id: string; name: string; currency: string; owner_id: string | null };
 
-async function visibleAccounts(ctx: MoneyCtx): Promise<Acc[]> {
+/** The source of an import made by the weekly statement (weekly.ts), which also joins receipts. */
+export const WEEKLY = "Weekly statement";
+
+export async function visibleAccounts(ctx: MoneyCtx): Promise<Acc[]> {
   const { results } = await ctx.env.DB.prepare(
     `SELECT id, name, currency, owner_id FROM money_account
       WHERE household_id = ? AND (owner_id IS NULL OR owner_id = ?)`,
@@ -191,7 +194,11 @@ type Extras = {
 };
 
 /** POST money/imports */
-export async function startImport(request: Request, ctx: MoneyCtx): Promise<Response> {
+export async function startImport(
+  request: Request,
+  ctx: MoneyCtx,
+  isPrivate = false,
+): Promise<Response> {
   const body = await readJson(request, BIG);
   const fileName = str(body.file_name, 200) ?? "file";
   const source = str(body.source, 60) ?? "CSV";
@@ -539,7 +546,15 @@ export async function startImport(request: Request, ctx: MoneyCtx): Promise<Resp
         `INSERT INTO money_import (id, household_id, file_name, source, state, created, person_id, created_at)
          VALUES (?, ?, ?, ?, 'open', ?, ?, ?)`,
       )
-      .bind(id, hh, fileName, source, JSON.stringify(created), ctx.personId, now),
+      .bind(
+        id,
+        hh,
+        fileName,
+        source,
+        JSON.stringify(isPrivate ? { ...created, private: 1 } : created),
+        ctx.personId,
+        now,
+      ),
   );
   await db.batch(stmts);
   return json(
@@ -574,6 +589,8 @@ async function openImport(ctx: MoneyCtx, id: string) {
       bills: string | null;
       batch_id: string | null;
       file_name: string;
+      source: string;
+      merged: string | null;
       created_at: string;
       finished_at: string | null;
       counts: string | null;
@@ -744,8 +761,13 @@ function notePrivate(db: D1Database, id: string): D1PreparedStatement {
 
 type Bill = { id: string; every: string; day: number | null; next_date: string; template: string };
 
-/** POST money/imports/{id}/finish */
-export async function finishImport(id: string, request: Request, ctx: MoneyCtx): Promise<Response> {
+/** POST money/imports/{id}/finish (the weekly statement adds its own figures and wording) */
+export async function finishImport(
+  id: string,
+  request: Request,
+  ctx: MoneyCtx,
+  own?: { counts: Record<string, number>; summary: (added: number, file: string) => string },
+): Promise<Response> {
   const imp = await openImport(ctx, id);
   if (imp.state !== "open") throw new HttpError(409, "import_closed", "That import is finished");
   const body = await readJson(request, BIG);
@@ -777,9 +799,12 @@ export async function finishImport(id: string, request: Request, ctx: MoneyCtx):
     ...(typeof body.counts === "object" && body.counts
       ? (body.counts as Record<string, unknown>)
       : {}),
+    ...own?.counts,
     added: n?.n ?? 0,
   };
-  const summary = `Imported ${counts.added} ${counts.added === 1 ? "entry" : "entries"} from ${imp.file_name}`;
+  const summary = own
+    ? own.summary(counts.added, imp.file_name)
+    : `Imported ${counts.added} ${counts.added === 1 ? "entry" : "entries"} from ${imp.file_name}`;
   const batchId = newId();
   const now = nowIso();
   const who = await db
@@ -835,7 +860,10 @@ export async function undoImport(ctx: MoneyCtx, id: string): Promise<string> {
   const changed = await db
     .prepare(
       `SELECT COUNT(*) AS n FROM money_txn t WHERE import_id = ? AND household_id = ?
-          AND (updated_at != created_at OR EXISTS (SELECT 1 FROM money_receipt r WHERE r.txn_id = t.id))`,
+          AND (updated_at != created_at OR EXISTS (SELECT 1 FROM money_receipt r WHERE r.txn_id = t.id
+                -- a receipt it joined itself goes back to waiting
+                AND r.id NOT IN (SELECT j.value FROM money_waiting w, json_each(COALESCE(w.files, '[]')) j
+                                  WHERE w.import_id = t.import_id)))`,
     )
     .bind(id, hh)
     .first<{ n: number }>();
@@ -845,6 +873,7 @@ export async function undoImport(ctx: MoneyCtx, id: string): Promise<string> {
       "changed_since",
       "Some of its entries were changed since, so it can't be undone as a whole.",
     );
+  const weekly = imp.source === WEEKLY ? await undoWeekly(ctx, id, imp.merged) : [];
   const created = JSON.parse(imp.created ?? "{}") as Record<string, string[]>;
   const bills = JSON.parse(imp.bills ?? "[]") as { id: string; next_date: string; to?: string }[];
   const ids = (k: string) => JSON.stringify(created[k] ?? []);
@@ -853,6 +882,7 @@ export async function undoImport(ctx: MoneyCtx, id: string): Promise<string> {
   const mine = "SELECT id FROM money_txn WHERE import_id = ?1 AND household_id = ?2";
   const stmts = [
     notePrivate(db, id),
+    ...weekly,
     db.prepare(`DELETE FROM money_txn_tag WHERE txn_id IN (${mine})`).bind(id, hh),
     db.prepare(`DELETE FROM money_split WHERE txn_id IN (${mine})`).bind(id, hh),
     db.prepare("DELETE FROM money_txn WHERE import_id = ?1 AND household_id = ?2").bind(id, hh),
@@ -941,6 +971,85 @@ export async function undoImport(ctx: MoneyCtx, id: string): Promise<string> {
     );
   await db.batch(stmts);
   return batchId;
+}
+
+/** What undoing a weekly statement also does: entries it filled in are emptied again, and its receipts wait. */
+async function undoWeekly(
+  ctx: MoneyCtx,
+  id: string,
+  json: string | null,
+): Promise<D1PreparedStatement[]> {
+  const db = ctx.env.DB;
+  const merged = JSON.parse(json ?? "[]") as {
+    id: string;
+    before: Row;
+    tagged: string[];
+    stamp: string;
+    moved?: Record<string, number>;
+  }[];
+  const list = JSON.stringify(merged);
+  const [later, waiting] = await db.batch([
+    db
+      .prepare(
+        `SELECT COUNT(*) AS n FROM json_each(?1) j LEFT JOIN money_txn t ON t.id = json_extract(j.value, '$.id')
+          WHERE t.updated_at IS NOT json_extract(j.value, '$.stamp')`,
+      )
+      .bind(list),
+    db
+      .prepare("SELECT id FROM money_waiting WHERE import_id = ? AND household_id = ?")
+      .bind(id, ctx.householdId),
+  ]);
+  if ((later!.results[0] as { n: number }).n)
+    throw new HttpError(
+      409,
+      "changed_since",
+      "Some of the entries it matched were changed since, so it can't be undone as a whole. Undo those changes first (they're in the History), or change the entries by hand.",
+    );
+  const cols = ["payee_id", "category_id", "note", "description", "items", "return_by"];
+  cols.push("import_key", "status", "amount_minor", "received_minor", "updated_at");
+  // A transfer between currencies took the bank's own figure: the account goes back by as much.
+  const moved = new Map<string, number>();
+  for (const m of merged)
+    for (const [a, n] of Object.entries(m.moved ?? {})) moved.set(a, (moved.get(a) ?? 0) - n);
+  return [
+    ...unjoinStatements(
+      db,
+      (waiting!.results as { id: string }[]).map((w) => w.id),
+      null,
+      nowIso(),
+    ),
+    ...(merged.length
+      ? [
+          db
+            .prepare(
+              `DELETE FROM money_txn_tag WHERE txn_id || '|' || tag_id IN
+                 (SELECT json_extract(j.value, '$.id') || '|' || g.value FROM json_each(?1) j, json_each(j.value, '$.tagged') g)`,
+            )
+            .bind(list),
+          db
+            .prepare(
+              // Only what was filled in is in `before`; a null there empties it again.
+              `UPDATE money_txn SET ${cols
+                .map(
+                  (c) =>
+                    `${c} = CASE WHEN json_type(j.value, '$.before.${c}') IS NULL THEN money_txn.${c}
+                              ELSE json_extract(j.value, '$.before.${c}') END`,
+                )
+                .join(", ")}
+                FROM json_each(?1) j
+                WHERE money_txn.household_id = ?2 AND money_txn.id = json_extract(j.value, '$.id')`,
+            )
+            .bind(list, ctx.householdId),
+          ...[...moved].map(([a, n]) =>
+            db
+              .prepare(
+                "UPDATE money_account SET moved_minor = moved_minor + ? WHERE id = ? AND household_id = ?",
+              )
+              .bind(n, a, ctx.householdId),
+          ),
+        ]
+      : []),
+  ];
 }
 
 /** DELETE money/imports/{id}: undo a whole import (also one left unfinished). */

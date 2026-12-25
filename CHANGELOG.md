@@ -4,6 +4,9 @@ Every change to OpenBaya, newest first. Each line is one merged change; the numb
 
 ## 2026-12-25
 
+- Money → Weekly: a new, quicker way to keep up. Receipts you photograph through the week wait there with nothing to fill in, outside every total; when the week's bank statement comes in, each line finds its receipt by amount and date and the two become one finished entry. Two that could fit are asked about, never guessed. What was paid in cash is one tap
+- Weekly has its own Excel sheet: choose the account, paste the bank's lines as they are, and add type, category, tags, shop, transfer to or notes beside any of them from your own lists. Or use the bank's own file, with no sheet at all. You see every line before it's saved, lines already in Money are passed over, and one Undo takes the week back and puts its receipts back to waiting. Import stays as it was, for moving in from other apps
+- Money → Receipt asks what happens next: keep for the bank statement, or check and save now. It remembers which, and "Only I see it" keeps a receipt from the other adult from the start
 - Money: receipts can be photographed now and added later. Receipt offers "Take a photo" or "Choose from your photos", several at once: each is read and checked in turn ("Receipt 2 of 5"), and can be skipped. With no date on the receipt, the day the photo was taken is suggested; a receipt that's already an entry (same shop, amount and day) is pointed out before it's saved twice
 - Fixed: going Back while a receipt was being read no longer brings its check screen up afterwards
 - Fixed: Week → Month could stop with "Couldn't reach the hub" once the calendar was busy. A month now takes the hub a tiny part of the work, and if a view ever fails, Week, Times and Month stay on screen and the message no longer blames your connection

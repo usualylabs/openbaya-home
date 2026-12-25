@@ -213,6 +213,149 @@ function returnReceipts(db: D1Database, ids: string[]): D1PreparedStatement[] {
   ];
 }
 
+// ---------- receipts waiting for the bank statement ----------
+//
+// A waiting receipt keeps its photos in its own table; joining an entry moves them to that entry
+// (same ids, remembered in `files`), so an Undo can bring them back.
+
+export interface Join {
+  id: string; // the waiting receipt
+  txn_id: string;
+}
+/** Statements that give waiting receipts to their entries, all or nothing. */
+export function joinStatements(
+  db: D1Database,
+  joins: Join[],
+  by: { batch_id: string } | { import_id: string },
+  now: string,
+): D1PreparedStatement[] {
+  if (!joins.length) return [];
+  const list = JSON.stringify(joins);
+  const ids = "SELECT json_extract(value, '$.id') FROM json_each(?1)";
+  return [
+    // Two adults at once: the second is told, not given a receipt that's already gone.
+    onlyIf(
+      db,
+      `(SELECT COUNT(*) FROM money_waiting WHERE state = 'waiting' AND id IN (${ids})) = ?2`,
+      list,
+      new Set(joins.map((j) => j.id)).size,
+    ),
+    db
+      .prepare(
+        `UPDATE money_waiting SET state = 'joined', updated_at = ?2, batch_id = ?3, import_id = ?4,
+            txn_id = (SELECT json_extract(value, '$.txn_id') FROM json_each(?1)
+                       WHERE json_extract(value, '$.id') = money_waiting.id),
+            past = json_insert(COALESCE(past, '[]'), '$[#]',
+                       (SELECT json_extract(value, '$.txn_id') FROM json_each(?1)
+                         WHERE json_extract(value, '$.id') = money_waiting.id)),
+            files = (SELECT json_group_array(f.id) FROM money_waiting_file f WHERE f.waiting_id = money_waiting.id)
+          WHERE id IN (${ids})`,
+      )
+      .bind(
+        list,
+        now,
+        "batch_id" in by ? by.batch_id : null,
+        "import_id" in by ? by.import_id : null,
+      ),
+    db
+      .prepare(
+        `INSERT INTO money_receipt (${RECEIPT})
+           SELECT f.id, f.household_id, w.txn_id, f.mime, f.size, f.data, f.created_at
+             FROM money_waiting_file f JOIN money_waiting w ON w.id = f.waiting_id
+            WHERE w.id IN (${ids})`,
+      )
+      .bind(list),
+    db.prepare(`DELETE FROM money_waiting_file WHERE waiting_id IN (${ids})`).bind(list),
+  ];
+}
+
+/** And statements that take them back: they wait again, with whatever photos are still there. */
+export function unjoinStatements(
+  db: D1Database,
+  ids: string[],
+  batchId: string | null,
+  now: string,
+): D1PreparedStatement[] {
+  if (!ids.length) return [];
+  const list = JSON.stringify(ids);
+  const files = `SELECT j.value FROM money_waiting w, json_each(COALESCE(w.files, '[]')) j
+                  WHERE w.id IN (SELECT value FROM json_each(?1))`;
+  const back = (table: string) =>
+    db
+      .prepare(
+        `INSERT OR IGNORE INTO money_waiting_file (id, household_id, waiting_id, mime, size, data, created_at)
+           SELECT r.id, r.household_id, w.id, r.mime, r.size, r.data, r.created_at
+             FROM money_waiting w, json_each(COALESCE(w.files, '[]')) j JOIN ${table} r ON r.id = j.value
+            WHERE w.id IN (SELECT value FROM json_each(?1))`,
+      )
+      .bind(list);
+  return [
+    back("money_receipt"),
+    back("money_receipt_kept"), // its entry was deleted, now or before
+    db.prepare(`DELETE FROM money_receipt WHERE id IN (${files})`).bind(list),
+    db.prepare(`DELETE FROM money_receipt_kept WHERE id IN (${files})`).bind(list),
+    db
+      .prepare(
+        `UPDATE money_waiting SET state = 'waiting', import_id = NULL, batch_id = ?2, files = NULL, updated_at = ?3
+          WHERE id IN (SELECT value FROM json_each(?1))`,
+      )
+      .bind(list, batchId, now),
+  ];
+}
+
+/**
+ * Undoing the action that joined a receipt sends it back to waiting; undoing that joins it again.
+ * One changed, removed or joined elsewhere since has forgotten the action, so it stays as it is.
+ */
+async function turnJoins(
+  ctx: MoneyCtx,
+  batchId: string,
+  next: string,
+  /** Entries this brings back from nothing. */
+  again: string[],
+): Promise<D1PreparedStatement[]> {
+  const db = ctx.env.DB;
+  if (again.length) {
+    // The receipt has gone on to another entry (or is being looked at afresh): bringing its old
+    // entry back would count the purchase twice.
+    const gone = await db
+      .prepare(
+        `SELECT 1 FROM money_waiting w, json_each(COALESCE(w.past, '[]')) p
+          WHERE w.household_id = ?1 AND p.value IN (SELECT value FROM json_each(?2))
+            AND (w.state = 'joined' OR (w.state = 'waiting' AND w.batch_id IS NOT ?3)) LIMIT 1`,
+      )
+      .bind(ctx.householdId, JSON.stringify(again), batchId)
+      .first();
+    if (gone)
+      throw new HttpError(
+        409,
+        "changed_since",
+        "Its receipt has been used or changed since, so this would count it twice.",
+      );
+  }
+  const { results } = await db
+    .prepare(
+      "SELECT id, state, txn_id FROM money_waiting WHERE batch_id = ? AND household_id = ? AND state != 'removed'",
+    )
+    .bind(batchId, ctx.householdId)
+    .all<{ id: string; state: string; txn_id: string }>();
+  const now = nowIso();
+  return [
+    ...unjoinStatements(
+      db,
+      results.filter((w) => w.state === "joined").map((w) => w.id),
+      next,
+      now,
+    ),
+    ...joinStatements(
+      db,
+      results.filter((w) => w.state === "waiting"),
+      { batch_id: next },
+      now,
+    ),
+  ];
+}
+
 /** What a transaction does to each account's running total. */
 export function effect(row: Row | undefined | null): Map<string, number> {
   const out = new Map<string, number>();
@@ -353,7 +496,7 @@ function unchangedStatement(db: D1Database, changes: Change[]): D1PreparedStatem
     .bind(...checks.flatMap((c) => [c.id, c.before!.row.updated_at ?? null]));
 }
 
-async function runBatch(db: D1Database, stmts: D1PreparedStatement[]): Promise<void> {
+export async function runBatch(db: D1Database, stmts: D1PreparedStatement[]): Promise<void> {
   try {
     await db.batch(stmts);
   } catch (e) {
@@ -386,6 +529,8 @@ export async function commit(
     batchId?: string;
     undoneBatch?: string;
     guard?: D1PreparedStatement;
+    /** More to do in the same step, after the records are written. */
+    also?: D1PreparedStatement[];
   } = {},
 ): Promise<string> {
   const db = ctx.env.DB;
@@ -427,6 +572,7 @@ export async function commit(
         ),
     );
   }
+  if (opts.also) stmts.push(...opts.also);
   if (opts.undoneBatch)
     stmts.push(
       db
@@ -585,7 +731,18 @@ export async function undoBatch(ctx: MoneyCtx, batchId: string): Promise<string>
       summary: r.summary ?? undefined,
     });
   }
-  const undone = await commit(ctx, changes, { action: "undone", undoneBatch: batchId });
+  const next = newId();
+  const undone = await commit(ctx, changes, {
+    action: "undone",
+    undoneBatch: batchId,
+    batchId: next,
+    also: await turnJoins(
+      ctx,
+      batchId,
+      next,
+      changes.filter((c) => c.entity === "txn" && !c.before && c.after).map((c) => c.id),
+    ),
+  });
   if (results.some((r) => r.entity === "settings")) await alignBudgets(ctx.env.DB, ctx.householdId);
   return undone;
 }
@@ -848,7 +1005,7 @@ const back = (s: Swap): Swap => ({ id: s.id, from: s.to, to: s.from });
  */
 export function noteStatement(
   ctx: MoneyCtx,
-  entity: Entity | "rate",
+  entity: Entity | "rate" | "waiting",
   id: string,
   action: "added" | "changed" | "deleted",
   summary: string,

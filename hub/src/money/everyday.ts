@@ -537,6 +537,7 @@ export async function mergeCategory(
         "UPDATE money_payee_rule SET category_id = ?, updated_at = ? WHERE category_id = ? AND household_id = ?",
       )
       .bind(into, now, id, hh),
+    db.prepare("UPDATE money_waiting SET category_id = ? WHERE category_id = ?").bind(into, id),
     db
       .prepare(
         "UPDATE money_payee SET default_category_id = ?, updated_at = ? WHERE default_category_id = ? AND household_id = ?",
@@ -714,6 +715,7 @@ export async function mergePayee(id: string, request: Request, ctx: MoneyCtx): P
     db
       .prepare("UPDATE OR IGNORE money_item_pref SET payee_id = ? WHERE payee_id = ?")
       .bind(into, id),
+    db.prepare("UPDATE money_waiting SET payee_id = ? WHERE payee_id = ?").bind(into, id),
     ...(skips.accounts.length ? [skipsStatement(db, hh, skips)] : []),
     db.prepare("DELETE FROM money_payee WHERE id = ?").bind(id),
   ];
@@ -1362,9 +1364,11 @@ const RECEIPT_TYPES = new Set(["image/jpeg", "image/png", "image/webp"]);
 const RECEIPT_MAX = 1.5 * 1024 * 1024;
 const RECORD_MAX = 32 * 1024;
 
-/** POST money/txns/{id}/receipts (the image as the body) */
-export async function addReceipt(id: string, request: Request, ctx: MoneyCtx): Promise<Response> {
-  await visible(ctx, "txn", id);
+/** A receipt photo or record sent as the body, checked, with room left to keep it. */
+export async function receiptBody(
+  request: Request,
+  ctx: MoneyCtx,
+): Promise<{ mime: string; data: ArrayBuffer }> {
   const mime = (request.headers.get("content-type") ?? "").split(";")[0]!.trim();
   const isRecord = mime === "application/json";
   if (!isRecord && !RECEIPT_TYPES.has(mime))
@@ -1389,7 +1393,8 @@ export async function addReceipt(id: string, request: Request, ctx: MoneyCtx): P
   const settings = await readSettings(ctx);
   const used = await ctx.env.DB.prepare(
     `SELECT (SELECT COALESCE(SUM(size), 0) FROM money_receipt WHERE household_id = ?1)
-          + (SELECT COALESCE(SUM(size), 0) FROM money_receipt_kept WHERE household_id = ?1) AS n`,
+          + (SELECT COALESCE(SUM(size), 0) FROM money_receipt_kept WHERE household_id = ?1)
+          + (SELECT COALESCE(SUM(size), 0) FROM money_waiting_file WHERE household_id = ?1) AS n`,
   )
     .bind(ctx.householdId)
     .first<{ n: number }>();
@@ -1399,6 +1404,13 @@ export async function addReceipt(id: string, request: Request, ctx: MoneyCtx): P
       "receipts_full",
       `Receipt photos are full (${String(settings.receipt_cap_mb)} MB). Remove some, or clear deleted entries under Settings, Housekeeping.`,
     );
+  return { mime, data };
+}
+
+/** POST money/txns/{id}/receipts (the image as the body) */
+export async function addReceipt(id: string, request: Request, ctx: MoneyCtx): Promise<Response> {
+  await visible(ctx, "txn", id);
+  const { mime, data } = await receiptBody(request, ctx);
   const rid = newId();
   await ctx.env.DB.batch([
     ctx.env.DB.prepare(

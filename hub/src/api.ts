@@ -127,6 +127,7 @@ import {
 import * as E from "./money/everyday";
 import * as M from "./money/model";
 import * as IM from "./money/imports";
+import * as WK from "./money/weekly";
 import * as PL from "./money/planning";
 import * as RP from "./money/reports";
 import * as IN from "./money/insights";
@@ -408,6 +409,48 @@ export const routes: [string, RegExp, Handler][] = [
     money((r, c, p) => IM.finishImport(p[0]!, r, c)),
   ],
   ["DELETE", new RegExp(`^money/imports/${ID}$`), money((_r, c, p) => IM.deleteImport(p[0]!, c))],
+  // The weekly statement, and the receipts waiting for it
+  ["GET", /^money\/waiting$/, money((r, c) => WK.listWaiting(r, c))],
+  ["POST", /^money\/waiting$/, money((r, c) => WK.addWaiting(r, c))],
+  ["PATCH", new RegExp(`^money/waiting/${ID}$`), money((r, c, p) => WK.updateWaiting(p[0]!, r, c))],
+  ["DELETE", new RegExp(`^money/waiting/${ID}$`), money((_r, c, p) => WK.removeWaiting(p[0]!, c))],
+  [
+    "POST",
+    new RegExp(`^money/waiting/${ID}/restore$`),
+    money((_r, c, p) => WK.restoreWaiting(p[0]!, c)),
+  ],
+  [
+    "POST",
+    new RegExp(`^money/waiting/${ID}/files$`),
+    money((r, c, p) => WK.addWaitingFile(p[0]!, r, c)),
+  ],
+  [
+    "POST",
+    new RegExp(`^money/waiting/${ID}/entry$`),
+    money((r, c, p) => WK.waitingEntry(p[0]!, r, c)),
+  ],
+  [
+    "POST",
+    new RegExp(`^money/waiting/${ID}/join$`),
+    money((r, c, p) => WK.joinWaiting(p[0]!, r, c)),
+  ],
+  [
+    "GET",
+    new RegExp(`^money/waiting-files/${ID}$`),
+    money((_r, c, p) => WK.getWaitingFile(p[0]!, c)),
+  ],
+  ["POST", /^money\/statement\/check$/, money((r, c) => WK.checkStatement(r, c))],
+  ["POST", /^money\/statement$/, money((r, c) => WK.startStatement(r, c))],
+  [
+    "POST",
+    new RegExp(`^money/statement/${ID}/rows$`),
+    money((r, c, p) => WK.addStatementRows(p[0]!, r, c)),
+  ],
+  [
+    "POST",
+    new RegExp(`^money/statement/${ID}/finish$`),
+    money((r, c, p) => WK.finishStatement(p[0]!, r, c)),
+  ],
   ["GET", /^money\/import-formats$/, money((_r, c) => IM.listFormats(c))],
   ["PUT", /^money\/import-formats$/, money((r, c) => IM.saveFormat(r, c))],
   [

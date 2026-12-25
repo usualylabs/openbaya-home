@@ -143,6 +143,18 @@ export function excelDate(serial: number): string {
 /** The first sheet of an .xlsx as rows of text. Dates in date-formatted cells become YYYY-MM-DD. */
 export async function readXlsx(bytes: Uint8Array): Promise<string[][]> {
   const files = await readZip(bytes);
+  const first = [...files.keys()]
+    .filter((n) => /^xl\/worksheets\/sheet\d+\.xml$/.test(n))
+    .sort()[0];
+  return sheetRows(files, first ?? "").rows;
+}
+
+/** One sheet's rows that have anything in them, and the number each has in Excel. */
+export function sheetRows(
+  files: Map<string, Uint8Array>,
+  sheetName: string,
+  dateOf = excelDate,
+): { rows: string[][]; at: number[] } {
   const dec = new TextDecoder();
   const text = (n: string) => (files.has(n) ? dec.decode(files.get(n)) : "");
   const shared = [...text("xl/sharedStrings.xml").matchAll(/<si>([\s\S]*?)<\/si>/g)].map((m) =>
@@ -163,12 +175,12 @@ export async function readXlsx(bytes: Uint8Array): Promise<string[][]> {
     const f = custom.get(id)?.replace(/"[^"]*"|\[[^\]]*\]/g, "") ?? "";
     return /[dy]/i.test(f) && !/0\.0/.test(f);
   });
-  const sheetName =
-    [...files.keys()].filter((n) => /^xl\/worksheets\/sheet\d+\.xml$/.test(n)).sort()[0] ?? "";
   const sheet = text(sheetName);
   const rows: string[][] = [];
+  const at: number[] = [];
   for (const rm of sheet.matchAll(/<row[^>]*>([\s\S]*?)<\/row>/g)) {
     const row: string[] = [];
+    let line = 0;
     for (const cm of rm[1]!.matchAll(/<c ([^>]*?)(?:\/>|>([\s\S]*?)<\/c>)/g)) {
       const attrs = cm[1]!;
       const ref = /r="([A-Z]+\d+)"/.exec(attrs)?.[1];
@@ -183,16 +195,19 @@ export async function readXlsx(bytes: Uint8Array): Promise<string[][]> {
         );
       else if (v !== undefined) {
         val = unxml(v);
-        if (type !== "str" && dateStyle[s] && /^\d+(\.\d+)?$/.test(val))
-          val = excelDate(Number(val));
+        if (type !== "str" && dateStyle[s] && /^\d+(\.\d+)?$/.test(val)) val = dateOf(Number(val));
         else if (type !== "str" && /^-?\d+\.\d{5,}(E-?\d+)?$/i.test(val))
           val = String(Math.round(Number(val) * 10000) / 10000); // 12.300000000001 → 12.3
       }
+      if (ref) line = Number(ref.replace(/\D+/g, ""));
       const i = ref ? colIndex(ref) : row.length;
       while (row.length < i) row.push("");
       row[i] = val.trim();
     }
-    if (row.some((f) => f !== "")) rows.push(row);
+    if (row.some((f) => f !== "")) {
+      rows.push(row);
+      at.push(line || (at.at(-1) ?? 0) + 1);
+    }
   }
-  return rows;
+  return { rows, at };
 }

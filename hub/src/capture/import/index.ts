@@ -30,6 +30,7 @@ export * from "./apps";
 export * from "./full";
 export * from "./zip";
 export * from "./xlsx";
+export * from "./weekly";
 
 export type Read =
   /** A whole history (accounts, categories, entries…). */

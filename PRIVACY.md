@@ -27,7 +27,8 @@ author never sees, receives or stores your data, and has no way to.
 
 Pasted messages, photos, PDFs and speech are read **on the phone** with open-source readers
 (Tesseract, pdf.js, chrono, and PaddleOCR for receipts). They are never uploaded, except a
-receipt's photo if you tick **Keep the photo too**, which goes to your own hub. Bank statements
+receipt's photo while **Keep the photo too** (or **Keep the photos too**, for receipts waiting for a
+statement) is ticked, which goes to your own hub. Bank statements
 you import are read on your phone or laptop too; only the entries go to your hub. Only the event you check and tap **Add**
 on is saved. Speech uses the phone's own speech recognition, which on some phones is done by
 Apple or Google.

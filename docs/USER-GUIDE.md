@@ -128,6 +128,7 @@ accounts and what's in them. Then set a lock: a **passkey** (Face ID, fingerprin
 | **Add**             | A keypad that also does sums (12+3.50), with suggestions from what you usually spend. Or tap **Say it**, or add a **Receipt**: photograph it now, or choose photos you took earlier, several at once. Any way up, it's read on your phone, says when the items add up to the total, and you check it. Put a shop's total or date right once and it remembers. |
 | **Entries**         | Search and filter everything. Tick several to change or delete them together, with one Undo.                                                                                                                                                                                                                                                                  |
 | **Plan**            | A budget for each period, repeats and bills, subscriptions, a forecast, savings goals, cards, loans and a debt plan.                                                                                                                                                                                                                                          |
+| **Weekly**          | Keep up in a few minutes a week. See below.                                                                                                                                                                                                                                                                                                                   |
 | **Reports**         | Ready-made reports, or your own. Save them, print them, or take them to Excel or CSV.                                                                                                                                                                                                                                                                         |
 | **Owed**            | Split a bill equally, by shares or by amounts. Track what you lent, borrowed and are owed.                                                                                                                                                                                                                                                                    |
 | **Returns**         | What can still go back to the shop, until when, and warranties still running.                                                                                                                                                                                                                                                                                 |
@@ -135,6 +136,25 @@ accounts and what's in them. Then set a lock: a **passkey** (Face ID, fingerprin
 | **History**         | Every change, who made it, and Undo.                                                                                                                                                                                                                                                                                                                          |
 | **Settings**        | The lock, reminders, categories, payees, currencies, exports, and Housekeeping for deleted items.                                                                                                                                                                                                                                                             |
 | **Private account** | Only its owner sees it and what's in it. The other adult sees nothing of it, or "Private transfer" where shared money moved.                                                                                                                                                                                                                                  |
+
+### The weekly statement
+
+1. **Through the week**, photograph your receipts: Receipt → **Keep for the bank statement**. There's
+   nothing to fill in. They wait under Money → **Weekly**, outside every total.
+2. **Once a week**, open Weekly and choose your bank statement. Use the file as your bank gives it, or
+   **Download the Excel sheet**, paste the bank's lines on the green cell with their headings, and add a
+   category, tags, shop, type, transfer or note beside any line. Everything there is optional.
+   Download a fresh sheet each week, so last week's categories don't end up beside this week's lines.
+3. **Look it over.** Each line has found its receipt by amount and date. Lines that need something are
+   under **To check**: tap one to change it. Lines already in Money are passed over, so weeks can overlap,
+   and one that only looks like an earlier import is left out until you say it's another payment.
+4. **Save.** Each line and its receipt become one entry. **Undo it all** takes the week back and puts the
+   receipts back to waiting.
+
+Cash never shows on a statement: tap **Paid in cash** on that receipt. If a tip or a card abroad made
+the amounts differ, the receipt is offered beside the line and you say yes or no. Tick **Only I see it** when adding a receipt
+to keep it from the other adult. Use **Import** instead
+for a long history or another app's export.
 
 Off until an adult turns them on: a "spent this month" line on the home TVs, Alexa answering what's
 been spent, Alexa saying balances, online exchange rates, and names and amounts in reminders.
