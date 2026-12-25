@@ -32,13 +32,10 @@ function download(name, blob) {
   setTimeout(() => URL.revokeObjectURL(a.href), 1000);
 }
 
-/** The Import screen: pick a file, earlier imports, saved formats and export. */
+/** The Import screen: pick a file, saved formats and export (earlier imports are on Data). */
 export async function importView(K, body) {
   const { h } = K.ui;
-  const [imports, formats] = await Promise.all([
-    K.mapi("GET", "imports"),
-    K.mapi("GET", "import-formats"),
-  ]);
+  const formats = await K.mapi("GET", "import-formats");
   const input = h("input", {
     type: "file",
     accept: ACCEPT,
@@ -70,52 +67,6 @@ export async function importView(K, body) {
   K.put(
     body,
     h("section.card", h("h2", "Import"), drop),
-    listsCard(K),
-    h(
-      "section.card",
-      h("h2", "Earlier imports"),
-      imports.imports.length
-        ? h(
-            "ul.money-list",
-            imports.imports.map((i) =>
-              h(
-                "li.row",
-                h(
-                  "span",
-                  h("strong", i.file_name),
-                  h(
-                    "span.muted",
-                    ` · ${i.source} · ${K.day(i.created_at.slice(0, 10))} · ${
-                      i.state === "undone"
-                        ? "undone"
-                        : i.state === "open"
-                          ? "not finished"
-                          : `${i.entries} ${i.entries === 1 ? "entry" : "entries"}`
-                    }`,
-                  ),
-                ),
-                i.state !== "undone"
-                  ? h(
-                      "button",
-                      {
-                        type: "button",
-                        onclick: () =>
-                          confirm(
-                            `Undo the import of ${i.file_name}? Its entries go, and anything it made that's unused.`,
-                          ) &&
-                          K.act(async () => {
-                            await K.mapi("DELETE", `imports/${i.id}`);
-                            K.setView("import");
-                          }, "Import undone"),
-                      },
-                      "Undo",
-                    )
-                  : null,
-              ),
-            ),
-          )
-        : h("p.muted", "Nothing imported yet."),
-    ),
     formats.formats.length
       ? h(
           "section.card",
@@ -171,7 +122,7 @@ async function allTxns(K) {
   }
 }
 
-async function exportAll(K) {
+export async function exportAll(K) {
   try {
     K.ui.toast("Getting everything ready…");
     const [P, data, txns] = await Promise.all([
@@ -209,6 +160,10 @@ async function start(K, body, file, formats) {
   const bytes = new Uint8Array(await file.arrayBuffer());
   let read;
   try {
+    if (await P.isSetupBook(bytes))
+      throw new Error(
+        "That's the setup workbook. It goes in on the Data screen, under Setup data.",
+      );
     read = await P.readMoneyFile(file.name, bytes, K.today());
   } catch (e) {
     K.ui.toast(ERRORS[e.message] || e.message);
@@ -795,7 +750,7 @@ function report(st, counts, made, batch) {
           onclick: () =>
             K.act(async () => {
               await K.mapi("POST", `history/${batch}/undo`);
-              K.setView("import");
+              K.leave("data");
             }, "Import undone"),
         },
         "Undo this import",
@@ -809,248 +764,4 @@ function fill(el, ...nodes) {
   el.replaceChildren(
     ...nodes.flat(Infinity).filter((x) => x !== null && x !== undefined && x !== false),
   );
-}
-
-// ---------- categories, sub-categories and accounts from a file ----------
-
-/** A small CSV reader: quotes, commas or semicolons, a header row. */
-export function readCsv(text) {
-  const rows = [];
-  let row = [];
-  let cell = "";
-  let q = false;
-  const sep =
-    (text.split("\n")[0].match(/;/g) || []).length > (text.split("\n")[0].match(/,/g) || []).length
-      ? ";"
-      : ",";
-  for (let i = 0; i < text.length; i++) {
-    const c = text[i];
-    if (q) {
-      if (c === '"' && text[i + 1] === '"') {
-        cell += '"';
-        i++;
-      } else if (c === '"') q = false;
-      else cell += c;
-    } else if (c === '"') q = true;
-    else if (c === sep) {
-      row.push(cell.trim());
-      cell = "";
-    } else if (c === "\n" || c === "\r") {
-      if (c === "\r" && text[i + 1] === "\n") i++;
-      row.push(cell.trim());
-      if (row.some((x) => x)) rows.push(row);
-      row = [];
-      cell = "";
-    } else cell += c;
-  }
-  row.push(cell.trim());
-  if (row.some((x) => x)) rows.push(row);
-  const head = (rows.shift() || []).map((x) => x.toLowerCase().replace(/[^a-z]/g, ""));
-  return rows.map((r) => Object.fromEntries(head.map((k, i) => [k, r[i] ?? ""])));
-}
-
-const ACC_TYPES = {
-  current: "current",
-  checking: "current",
-  bank: "current",
-  savings: "savings",
-  saving: "savings",
-  cash: "cash",
-  wallet: "wallet",
-  creditcard: "credit_card",
-  credit: "credit_card",
-  card: "credit_card",
-  loan: "loan",
-  mortgage: "mortgage",
-};
-const key = (t) =>
-  String(t || "")
-    .trim()
-    .toLowerCase();
-
-/** Works out what a categories or accounts file would add, skipping what Money has already. */
-export function planLists(rows, data) {
-  const out = { categories: [], accounts: [], skipped: 0, problems: [] };
-  const cats = data.categories || [];
-  const have = new Set(
-    cats.map((c) => {
-      const parent = c.parent_id ? cats.find((p) => p.id === c.parent_id) : null;
-      return `${c.kind}|${key(parent?.name)}|${key(c.name)}`;
-    }),
-  );
-  const accNames = new Set((data.accounts || []).map((a) => key(a.name)));
-  rows.forEach((r, i) => {
-    const line = i + 2;
-    const accName = r.account || r.accountname;
-    if (accName) {
-      if (accNames.has(key(accName))) return void out.skipped++;
-      const type = ACC_TYPES[key(r.type || r.accounttype).replace(/[^a-z]/g, "")] || "current";
-      const bal = String(r.openingbalance || r.balance || "").replace(/[£$€,\s]/g, "");
-      if (bal && !/^-?\d+(\.\d{1,2})?$/.test(bal))
-        return void out.problems.push(
-          `Line ${line}: "${r.openingbalance || r.balance}" isn't an amount`,
-        );
-      const date = r.openingdate || r.date || "";
-      if (date && !/^\d{4}-\d{2}-\d{2}$/.test(date))
-        return void out.problems.push(`Line ${line}: dates are written 2026-01-31`);
-      accNames.add(key(accName));
-      out.accounts.push({
-        name: accName.slice(0, 60),
-        type,
-        currency: (r.currency || "").toUpperCase() || undefined,
-        opening_minor: bal ? Math.round(Number(bal) * 100) : 0,
-        opening_date: date || undefined,
-      });
-      return;
-    }
-    const cat = r.category || r.categoryname || r.name;
-    if (!cat) return void out.problems.push(`Line ${line}: no category or account name`);
-    const kind = key(r.kind || r.type).startsWith("inc") ? "income" : "expense";
-    const sub = r.subcategory || r.sub || "";
-    if (!have.has(`${kind}||${key(cat)}`)) {
-      have.add(`${kind}||${key(cat)}`);
-      out.categories.push({ kind, name: cat.slice(0, 40), icon: r.icon || undefined });
-    } else if (!sub) out.skipped++;
-    if (sub) {
-      if (have.has(`${kind}|${key(cat)}|${key(sub)}`)) return void out.skipped++;
-      have.add(`${kind}|${key(cat)}|${key(sub)}`);
-      out.categories.push({ kind, name: sub.slice(0, 40), parent: cat });
-    }
-  });
-  return out;
-}
-
-const TEMPLATE =
-  "Category,Sub-category,Kind,Icon\nFood,Groceries,expense,🛒\nFood,Eating out,expense,🍽️\nSalary,,income,💼\n\nAccount,Type,Currency,Opening balance,Opening date\nJoint current,current,GBP,1250.00,2026-01-01\nRainy day saver,savings,GBP,3000.00,2026-01-01\n";
-
-/** The Import screen's card for categories and accounts. */
-export function listsCard(K) {
-  const { h } = K.ui;
-  const out = h("div");
-  const input = h("input", {
-    type: "file",
-    accept: ".csv,text/csv,text/plain",
-    "aria-label": "Categories or accounts file",
-    onchange: async (e) => {
-      const f = e.target.files[0];
-      if (!f) return;
-      const text = await f.text();
-      // a file may hold both lists, one after the other, each with its own header row
-      const parts = text.split(/\r?\n\s*\r?\n/).filter((x) => x.trim());
-      const rows = parts.flatMap((p) => readCsv(p));
-      show(planLists(rows, K.data()));
-      input.value = "";
-    },
-  });
-  function show(plan) {
-    out.replaceChildren();
-    const n = plan.categories.length + plan.accounts.length;
-    K.put(
-      out,
-      h(
-        "p",
-        n
-          ? `${plan.categories.length} categor${plan.categories.length === 1 ? "y" : "ies"} and ${plan.accounts.length} account${plan.accounts.length === 1 ? "" : "s"} to add`
-          : "Nothing new to add",
-        plan.skipped ? h("span.muted", ` · ${plan.skipped} already in Money, skipped`) : null,
-      ),
-      plan.problems.length
-        ? h(
-            "ul.error",
-            plan.problems.slice(0, 8).map((p) => h("li", p)),
-          )
-        : null,
-      n
-        ? h(
-            "ul.list",
-            [
-              ...plan.categories.map((c) =>
-                h(
-                  "li.item",
-                  `${c.icon ? c.icon + " " : ""}${c.parent ? `${c.parent} › ` : ""}${c.name}`,
-                  h("span.muted", c.kind === "income" ? " · income" : ""),
-                ),
-              ),
-              ...plan.accounts.map((a) =>
-                h(
-                  "li.item",
-                  `🏦 ${a.name}`,
-                  h(
-                    "span.muted",
-                    ` · ${a.type.replace("_", " ")}${a.opening_minor ? ` · opening ${K.fmt(a.opening_minor, a.currency || K.base())}` : ""}`,
-                  ),
-                ),
-              ),
-            ].slice(0, 60),
-          )
-        : null,
-      n
-        ? h(
-            "button.primary",
-            {
-              type: "button",
-              onclick: async (e) => {
-                e.target.disabled = true;
-                const done = await addLists(K, plan);
-                K.ui.toast(`Added ${done}`);
-                await K.refreshData();
-                K.setView("import");
-              },
-            },
-            `Add ${n}`,
-          )
-        : null,
-    );
-  }
-  return h(
-    "section.card",
-    h("h2", "Categories and accounts"),
-    h(
-      "p.muted",
-      "A CSV with Category, Sub-category, Kind (expense or income) and Icon, or with Account, Type, Currency, Opening balance and Opening date. Anything Money has already is skipped.",
-    ),
-    h(
-      "div.row",
-      h("label.money-filebtn", h("span", "Choose a file"), input),
-      h(
-        "button",
-        {
-          type: "button",
-          onclick: () => {
-            const a = document.createElement("a");
-            a.href = URL.createObjectURL(new Blob([TEMPLATE], { type: "text/csv" }));
-            a.download = "money-categories-and-accounts.csv";
-            a.click();
-          },
-        },
-        "Example file",
-      ),
-    ),
-    out,
-  );
-}
-
-async function addLists(K, plan) {
-  let n = 0;
-  const ids = new Map(
-    K.data()
-      .categories.filter((c) => !c.parent_id)
-      .map((c) => [`${c.kind}|${key(c.name)}`, c.id]),
-  );
-  for (const c of plan.categories.filter((x) => !x.parent)) {
-    const r = await K.mapi("POST", "categories", { kind: c.kind, name: c.name, icon: c.icon });
-    ids.set(`${c.kind}|${key(c.name)}`, r.id);
-    n++;
-  }
-  for (const c of plan.categories.filter((x) => x.parent)) {
-    const parent_id = ids.get(`${c.kind}|${key(c.parent)}`);
-    if (!parent_id) continue;
-    await K.mapi("POST", "categories", { kind: c.kind, name: c.name, parent_id });
-    n++;
-  }
-  for (const a of plan.accounts) {
-    await K.mapi("POST", "accounts", a);
-    n++;
-  }
-  return n;
 }

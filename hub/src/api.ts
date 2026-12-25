@@ -127,6 +127,8 @@ import {
 import * as E from "./money/everyday";
 import * as M from "./money/model";
 import * as IM from "./money/imports";
+import * as RS from "./money/reset";
+import * as SD from "./money/setup-data";
 import * as WK from "./money/weekly";
 import * as PL from "./money/planning";
 import * as RP from "./money/reports";
@@ -408,7 +410,16 @@ export const routes: [string, RegExp, Handler][] = [
     new RegExp(`^money/imports/${ID}/finish$`),
     money((r, c, p) => IM.finishImport(p[0]!, r, c)),
   ],
-  ["DELETE", new RegExp(`^money/imports/${ID}$`), money((_r, c, p) => IM.deleteImport(p[0]!, c))],
+  [
+    "DELETE",
+    new RegExp(`^money/imports/${ID}$`),
+    money((_r, c, p, u) => IM.deleteImport(p[0]!, c, u)),
+  ],
+  ["POST", new RegExp(`^money/imports/${ID}/redo$`), money((_r, c, p) => IM.redoImport(p[0]!, c))],
+  ["GET", /^money\/setup-data$/, money((_r, c) => SD.getSetupData(c))],
+  ["POST", /^money\/setup-data$/, money((r, c) => SD.applySetupData(r, c))],
+  ["GET", /^money\/reset$/, money((_r, c) => RS.resetPreview(c))],
+  ["POST", /^money\/reset$/, money((r, c, _p, u) => RS.resetMoney(r, c, u))],
   // The weekly statement, and the receipts waiting for it
   ["GET", /^money\/waiting$/, money((r, c) => WK.listWaiting(r, c))],
   ["POST", /^money\/waiting$/, money((r, c) => WK.addWaiting(r, c))],

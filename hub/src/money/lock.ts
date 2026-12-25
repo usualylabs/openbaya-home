@@ -165,7 +165,25 @@ export async function passkeyRegister(
 
 /** POST money/lock/unlock: unlocks with this device's passkey. */
 export async function passkeyUnlock(request: Request, ctx: MoneyCtx, url: URL): Promise<Response> {
-  const body = await readJson(request, 16 * 1024);
+  await checkPasskey(await readJson(request, 16 * 1024), ctx, url);
+  return newSession(ctx);
+}
+
+/**
+ * Asked again, though Money is unlocked, before something that can't be undone: the passkey or
+ * the PIN, checked the same way as at the lock.
+ */
+export async function proveAgain(
+  body: Record<string, unknown>,
+  ctx: MoneyCtx,
+  url: URL,
+): Promise<void> {
+  if (body.credential_id !== undefined) return checkPasskey(body, ctx, url);
+  if (body.pin !== undefined) return checkPin(body, ctx);
+  throw new HttpError(403, "prove_again", "Confirm it's you with your passkey or Money PIN");
+}
+
+async function checkPasskey(body: Record<string, unknown>, ctx: MoneyCtx, url: URL): Promise<void> {
   const challenge = await takeChallenge(ctx, body.challenge_id, "unlock");
   const row = await ctx.env.DB.prepare(
     "SELECT public_key, alg, sign_count FROM money_passkey WHERE id = ? AND device_id = ? AND person_id = ?",
@@ -190,7 +208,6 @@ export async function passkeyUnlock(request: Request, ctx: MoneyCtx, url: URL): 
   await ctx.env.DB.prepare("UPDATE money_passkey SET sign_count = ? WHERE id = ?")
     .bind(count, str(body, "credential_id"))
     .run();
-  return newSession(ctx);
 }
 
 async function pinHash(pin: string, salt: string): Promise<string> {
@@ -239,7 +256,11 @@ export async function setPin(request: Request, ctx: MoneyCtx): Promise<Response>
 
 /** POST money/lock/pin {pin}: unlocks with the PIN. Five wrong tries lock it for 15 minutes. */
 export async function pinUnlock(request: Request, ctx: MoneyCtx): Promise<Response> {
-  const body = await readJson(request);
+  await checkPin(await readJson(request), ctx);
+  return newSession(ctx);
+}
+
+async function checkPin(body: Record<string, unknown>, ctx: MoneyCtx): Promise<void> {
   // The try is counted before the PIN is looked at, in one step, so guesses sent all at once
   // can't slip past the limit. A right PIN clears the count again below.
   const now = nowIso();
@@ -272,7 +293,6 @@ export async function pinUnlock(request: Request, ctx: MoneyCtx): Promise<Respon
   )
     .bind(ctx.personId)
     .run();
-  return newSession(ctx);
 }
 
 /** POST money/lock/end: locks Money on this device now. */

@@ -27,7 +27,15 @@ import {
 
 const CURRENCY_RE = /^[A-Z]{3}$/;
 const COLOUR_RE = /^#[0-9a-fA-F]{6}$/;
-const ACCOUNT_TYPES = ["current", "savings", "cash", "wallet", "credit_card", "loan", "mortgage"];
+export const ACCOUNT_TYPES = [
+  "current",
+  "savings",
+  "cash",
+  "wallet",
+  "credit_card",
+  "loan",
+  "mortgage",
+];
 const TXN_TYPES = ["expense", "income", "transfer", "adjustment"];
 const STATUSES = ["pending", "cleared", "reconciled"];
 const SOURCES = ["manual", "voice", "receipt", "import", "recurring", "roundup"];
@@ -297,7 +305,7 @@ function readAccount(v: unknown, base: string, today: string): AccountInput {
   if (!v || typeof v !== "object") bad("bad_accounts");
   const a = v as Record<string, unknown>;
   return {
-    name: reqString(a, "name", 60),
+    name: reqString(a, "name", 80),
     type: pick(a.type, ACCOUNT_TYPES, "type"),
     currency: a.currency === undefined ? base : currency(a.currency),
     opening_minor:
@@ -370,6 +378,29 @@ export async function setupMoney(request: Request, ctx: MoneyCtx): Promise<Respo
     name,
     hidden: hideTags.has(name) ? 1 : 0,
   }));
+  // After a reset, what another adult's private account still uses is here already: not twice.
+  const there = await Promise.all([
+    ctx.env.DB.prepare(
+      "SELECT id, kind, parent_id, name FROM money_category WHERE household_id = ?",
+    )
+      .bind(hh)
+      .all<{ id: string; kind: string; parent_id: string | null; name: string }>(),
+    ctx.env.DB.prepare("SELECT name FROM money_tag WHERE household_id = ?")
+      .bind(hh)
+      .all<{ name: string }>(),
+  ]);
+  const catKey = (c: Record<string, unknown>) =>
+    `${String(c.kind)}|${String(c.parent_id ?? "")}|${String(c.name).toLowerCase()}`;
+  const had = new Map(there[0].results.map((c) => [catKey(c), c.id]));
+  if (had.size)
+    for (const c of [...cats]) {
+      const id = had.get(catKey(c));
+      if (!id) continue;
+      cats.splice(cats.indexOf(c), 1);
+      for (const s of cats) if (s.parent_id === c.id) s.parent_id = id;
+    }
+  const hadTags = new Set(there[1].results.map((t) => t.name.toLowerCase()));
+  for (const t of [...tags]) if (hadTags.has(t.name.toLowerCase())) tags.splice(tags.indexOf(t), 1);
   const groups = STARTER_GROUPS.map((name, i) => ({ id: newId(), name, sort: i }));
   const accts = accounts.map((a, i) => ({ id: newId(), ...a, round_ups: 0, sort: i }));
   const members = accts.map((a) => ({
@@ -741,7 +772,7 @@ export async function updateAccount(
   if (sent.base && !Object.keys(body).length) return respond(ctx, "account", id, null);
   const after = clone(before);
   const r = after.row;
-  if (body.name !== undefined) r.name = reqString(body, "name", 60);
+  if (body.name !== undefined) r.name = reqString(body, "name", 80);
   if (body.type !== undefined) r.type = pick(body.type, ACCOUNT_TYPES, "type");
   if (body.currency !== undefined) {
     if ((await inUse(ctx.env.DB, "account", id)) && body.currency !== r.currency)
@@ -868,7 +899,7 @@ export async function createCategory(request: Request, ctx: MoneyCtx): Promise<R
     household_id: ctx.householdId,
     kind,
     parent_id: parent,
-    name: reqString(body, "name", 40),
+    name: reqString(body, "name", 80),
     icon: optString(body, "icon", 8) ?? null,
     colour: colour(body.colour),
     hidden: 0,
@@ -892,7 +923,7 @@ export async function updateCategory(
   if (sent.base && !Object.keys(body).length) return respond(ctx, "category", id, null);
   const after = clone(before);
   const r = after.row;
-  if (body.name !== undefined) r.name = reqString(body, "name", 40);
+  if (body.name !== undefined) r.name = reqString(body, "name", 80);
   if (body.icon !== undefined) r.icon = optString(body, "icon", 8) ?? null;
   if (body.colour !== undefined) r.colour = colour(body.colour);
   if (body.hidden !== undefined) r.hidden = bool(body.hidden, "hidden");
@@ -979,7 +1010,7 @@ async function payeeFields(
   body: Record<string, unknown>,
   r: Record<string, unknown>,
 ) {
-  if (body.name !== undefined) r.name = reqString(body, "name", 80);
+  if (body.name !== undefined) r.name = reqString(body, "name", 120);
   if (body.kind !== undefined) r.kind = pick(body.kind, ["payee", "payer", "both"], "kind");
   if (body.aliases !== undefined) {
     if (!Array.isArray(body.aliases) || body.aliases.length > 50) bad("bad_aliases");

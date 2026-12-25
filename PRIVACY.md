@@ -29,7 +29,9 @@ Pasted messages, photos, PDFs and speech are read **on the phone** with open-sou
 (Tesseract, pdf.js, chrono, and PaddleOCR for receipts). They are never uploaded, except a
 receipt's photo while **Keep the photo too** (or **Keep the photos too**, for receipts waiting for a
 statement) is ticked, which goes to your own hub. Bank statements
-you import are read on your phone or laptop too; only the entries go to your hub. Only the event you check and tap **Add**
+you import, and the setup workbook, are read on your phone or laptop too; only the entries and changes
+you save go to your hub. An import you undo is kept on your hub so it can be put back, until you import
+something new or reset Money. Only the event you check and tap **Add**
 on is saved. Speech uses the phone's own speech recognition, which on some phones is done by
 Apple or Google.
 

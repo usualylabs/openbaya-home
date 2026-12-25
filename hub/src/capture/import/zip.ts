@@ -154,6 +154,8 @@ export function sheetRows(
   files: Map<string, Uint8Array>,
   sheetName: string,
   dateOf = excelDate,
+  /** Exchange rates need every figure; amounts only lose Excel's stray 0.000000001. */
+  exact = false,
 ): { rows: string[][]; at: number[] } {
   const dec = new TextDecoder();
   const text = (n: string) => (files.has(n) ? dec.decode(files.get(n)) : "");
@@ -196,7 +198,10 @@ export function sheetRows(
       else if (v !== undefined) {
         val = unxml(v);
         if (type !== "str" && dateStyle[s] && /^\d+(\.\d+)?$/.test(val)) val = dateOf(Number(val));
-        else if (type !== "str" && /^-?\d+\.\d{5,}(E-?\d+)?$/i.test(val))
+        else if (exact) {
+          if (type !== "str" && /[.e]/i.test(val) && Number.isFinite(Number(val)))
+            val = String(Number(Number(val).toPrecision(12)));
+        } else if (type !== "str" && /^-?\d+\.\d{5,}(E-?\d+)?$/i.test(val))
           val = String(Math.round(Number(val) * 10000) / 10000); // 12.300000000001 → 12.3
       }
       if (ref) line = Number(ref.replace(/\D+/g, ""));

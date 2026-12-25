@@ -11,7 +11,31 @@ import type { MoneyCtx } from "./access";
 import { allRates, convert } from "./everyday";
 import { nextDate, repeatDay, repeatKind } from "./model";
 import { hiddenAccounts, hiddenPayees, touchesHidden } from "./privacy";
-import { effect, hiddenImports, rebuildStatement, unjoinStatements, type Row } from "./store";
+import {
+  effect,
+  hiddenImports,
+  joinStatements,
+  onlyIf,
+  rebuildStatement,
+  runBatch,
+  unjoinStatements,
+  type Join,
+  type Row,
+} from "./store";
+import {
+  broughtSomething,
+  columnsOf,
+  dropUnused,
+  importNote,
+  keepRows,
+  kept,
+  letGo,
+  nothingBefore,
+  nothingLater,
+  putBackRows,
+  type KeptTable,
+} from "./parts";
+import { SETUP, redoSetup, undoSetup } from "./setup-data";
 
 const TYPES = new Set(["expense", "income", "transfer", "adjustment"]);
 const ACCOUNT_TYPES = new Set([
@@ -815,6 +839,7 @@ export async function finishImport(
     .bind(ctx.personId, ctx.deviceId)
     .first<{ device_name: string | null; person_name: string | null }>();
   await db.batch([
+    ...(moved.length || (await broughtSomething(db, id)) ? await letGo(ctx) : []),
     db
       .prepare(
         `UPDATE money_recurring SET next_date = (SELECT json_extract(value, '$.to') FROM json_each(?1) WHERE json_extract(value, '$.id') = money_recurring.id), updated_at = ?2
@@ -851,38 +876,59 @@ export async function finishImport(
 
 // ---------- undo ----------
 
-/** Takes a whole import back: its entries, the bills it marked paid, and what it made that's unused. */
-export async function undoImport(ctx: MoneyCtx, id: string): Promise<string> {
+/**
+ * Undoes an import: its entries go, and anything it made that's unused. What goes is kept, so it
+ * can be put back until something new is imported. Newest first (see parts.ts). When some of its
+ * entries were changed since, `anyway` takes those out too, with their changes.
+ */
+export async function undoImport(ctx: MoneyCtx, id: string, anyway = false): Promise<string> {
   const imp = await openImport(ctx, id);
   if (imp.state === "undone") throw new HttpError(409, "already_undone", "That was undone already");
+  // One that stopped half-way is only cleaned up: there's nothing whole to put back.
+  const whole = imp.state === "done";
+  if (whole) await nothingLater(ctx, id);
+  if (imp.source === SETUP) return undoSetup(ctx, imp, anyway);
   const db = ctx.env.DB;
   const hh = ctx.householdId;
-  const changed = await db
-    .prepare(
-      `SELECT COUNT(*) AS n FROM money_txn t WHERE import_id = ? AND household_id = ?
+  if (!anyway) {
+    const changed = await db
+      .prepare(
+        `SELECT COUNT(*) AS n FROM money_txn t WHERE import_id = ? AND household_id = ?
           AND (updated_at != created_at OR EXISTS (SELECT 1 FROM money_receipt r WHERE r.txn_id = t.id
                 -- a receipt it joined itself goes back to waiting
                 AND r.id NOT IN (SELECT j.value FROM money_waiting w, json_each(COALESCE(w.files, '[]')) j
                                   WHERE w.import_id = t.import_id)))`,
-    )
-    .bind(id, hh)
-    .first<{ n: number }>();
-  if (changed?.n)
-    throw new HttpError(
-      409,
-      "changed_since",
-      "Some of its entries were changed since, so it can't be undone as a whole.",
-    );
-  const weekly = imp.source === WEEKLY ? await undoWeekly(ctx, id, imp.merged) : [];
+      )
+      .bind(id, hh)
+      .first<{ n: number }>();
+    if (changed?.n)
+      throw new HttpError(
+        409,
+        "changed_since",
+        `${changed.n === 1 ? "One of its entries was" : `${changed.n} of its entries were`} changed since. To undo it with those changes, use Money, Data.`,
+        { changed: changed.n },
+      );
+  }
+  const weekly = imp.source === WEEKLY ? await undoWeekly(ctx, id, imp.merged, anyway) : [];
   const created = JSON.parse(imp.created ?? "{}") as Record<string, string[]>;
   const bills = JSON.parse(imp.bills ?? "[]") as { id: string; next_date: string; to?: string }[];
   const ids = (k: string) => JSON.stringify(created[k] ?? []);
   const now = nowIso();
   const batchId = newId();
   const mine = "SELECT id FROM money_txn WHERE import_id = ?1 AND household_id = ?2";
-  const stmts = [
+  await runBatch(db, [
+    onlyIf(db, "(SELECT state FROM money_import WHERE id = ?1) = ?2", id, imp.state),
     notePrivate(db, id),
+    ...(whole ? keepImport(db, hh, id, created, imp.source === WEEKLY) : []),
     ...weekly,
+    // Photos added to its entries by hand wait with them.
+    db
+      .prepare(
+        `INSERT OR REPLACE INTO money_receipt_kept (id, household_id, txn_id, mime, size, data, created_at)
+           SELECT id, household_id, txn_id, mime, size, data, created_at FROM money_receipt
+            WHERE txn_id IN (${mine})`,
+      )
+      .bind(id, hh),
     db.prepare(`DELETE FROM money_txn_tag WHERE txn_id IN (${mine})`).bind(id, hh),
     db.prepare(`DELETE FROM money_split WHERE txn_id IN (${mine})`).bind(id, hh),
     db.prepare("DELETE FROM money_txn WHERE import_id = ?1 AND household_id = ?2").bind(id, hh),
@@ -897,80 +943,262 @@ export async function undoImport(ctx: MoneyCtx, id: string): Promise<string> {
       .bind(JSON.stringify(bills), now, hh, imp.finished_at),
     db
       .prepare(
-        "DELETE FROM money_payee_rule WHERE household_id = ? AND id IN (SELECT value FROM json_each(?))",
-      )
-      .bind(hh, ids("rules")),
-    db
-      .prepare(
-        "DELETE FROM money_recurring WHERE household_id = ? AND id IN (SELECT value FROM json_each(?))",
-      )
-      .bind(hh, ids("recurring")),
-    db
-      .prepare(
         `DELETE FROM money_rate WHERE household_id = ? AND (currency || '|' || quote || '|' || date) IN (SELECT value FROM json_each(?)) AND source = 'csv'`,
       )
       .bind(hh, ids("rates")),
-    db
-      .prepare(
-        `DELETE FROM money_tag WHERE household_id = ? AND id IN (SELECT value FROM json_each(?))
-           AND NOT EXISTS (SELECT 1 FROM money_txn_tag WHERE tag_id = money_tag.id)`,
-      )
-      .bind(hh, ids("tags")),
-    db
-      .prepare(
-        `DELETE FROM money_payee WHERE household_id = ? AND id IN (SELECT value FROM json_each(?))
-           AND NOT EXISTS (SELECT 1 FROM money_txn WHERE payee_id = money_payee.id)
-           AND NOT EXISTS (SELECT 1 FROM money_payee_rule WHERE payee_id = money_payee.id)`,
-      )
-      .bind(hh, ids("payees")),
-  ];
-  const unusedCategory = `household_id = ?1 AND id IN (SELECT value FROM json_each(?2))
-           AND NOT EXISTS (SELECT 1 FROM money_txn WHERE category_id = money_category.id)
-           AND NOT EXISTS (SELECT 1 FROM money_split WHERE category_id = money_category.id)
-           AND NOT EXISTS (SELECT 1 FROM money_payee WHERE default_category_id = money_category.id)
-           AND NOT EXISTS (SELECT 1 FROM money_payee_rule WHERE category_id = money_category.id)`;
-  stmts.push(
-    db
-      .prepare(`DELETE FROM money_category WHERE ${unusedCategory} AND parent_id IS NOT NULL`)
-      .bind(hh, ids("categories")),
-    db
-      .prepare(
-        `DELETE FROM money_category WHERE ${unusedCategory} AND NOT EXISTS (SELECT 1 FROM money_category c WHERE c.parent_id = money_category.id)`,
-      )
-      .bind(hh, ids("categories")),
-    db
-      .prepare(
-        `DELETE FROM money_account WHERE household_id = ? AND id IN (SELECT value FROM json_each(?))
-           AND NOT EXISTS (SELECT 1 FROM money_txn WHERE account_id = money_account.id OR transfer_account_id = money_account.id)
-           AND NOT EXISTS (SELECT 1 FROM money_recurring WHERE household_id = money_account.household_id
-                            AND money_account.id IN (json_extract(template, '$.account_id'), json_extract(template, '$.transfer_account_id')))`,
-      )
-      .bind(hh, ids("accounts")),
+    ...dropUnused(db, hh, created),
     rebuildStatement(db, hh),
     db.prepare("UPDATE money_import SET state = 'undone' WHERE id = ?").bind(id),
+    importNote(ctx, batchId, id, "undone", `Undid the import of ${imp.file_name}`, now),
+    ...(imp.batch_id
+      ? [
+          db
+            .prepare(
+              "UPDATE money_history SET undone_by = ? WHERE batch_id = ? AND household_id = ?",
+            )
+            .bind(batchId, imp.batch_id, hh),
+        ]
+      : []),
+  ]);
+  return batchId;
+}
+
+/** Copies everything an Undo is about to take away or change, so Redo can put it back. */
+function keepImport(
+  db: D1Database,
+  hh: string,
+  id: string,
+  created: Record<string, string[]>,
+  weekly: boolean,
+): D1PreparedStatement[] {
+  const out: D1PreparedStatement[] = [
+    db.prepare("DELETE FROM money_import_part WHERE import_id = ?").bind(id),
+  ];
+  const listed = (table: KeptTable, key: string, column = "id") => {
+    const list = created[key] ?? [];
+    if (list.length)
+      out.push(
+        keepRows(
+          db,
+          hh,
+          id,
+          table,
+          `t.${column} IN (SELECT value FROM json_each(?4)) AND ?1 = ?1`,
+          [JSON.stringify(list)],
+        ),
+      );
+  };
+  listed("money_account", "accounts");
+  listed("money_category", "categories");
+  listed("money_payee", "payees");
+  listed("money_tag", "tags");
+  listed("money_payee_rule", "rules");
+  listed("money_recurring", "recurring");
+  listed("money_group_member", "accounts", "account_id");
+  listed("money_reconcile", "accounts", "account_id");
+  listed("money_import_format", "accounts", "account_id");
+  listed("money_item_pref", "payees", "payee_id");
+  if (created.rates?.length)
+    out.push(
+      keepRows(
+        db,
+        hh,
+        id,
+        "money_rate",
+        "t.household_id = ?1 AND t.source = 'csv' AND t.currency || '|' || t.quote || '|' || t.date IN (SELECT value FROM json_each(?4))",
+        [JSON.stringify(created.rates)],
+      ),
+    );
+  const mine = "SELECT id FROM money_txn WHERE import_id = ?2 AND household_id = ?1";
+  out.push(
+    // Always there, even with no entries: it's what says the import can be put back.
     db
       .prepare(
-        `INSERT INTO money_history (household_id, batch_id, entity, entity_id, action, summary, before_json, after_json, device_id, person_id, at)
-         VALUES (?, ?, 'import', ?, 'undone', ?, NULL, NULL, ?, ?, ?)`,
+        `INSERT INTO money_import_part (household_id, import_id, kind, n, data)
+           SELECT ?1, ?2, 'redo:joins', 0, COALESCE((SELECT json_group_array(json_object('id', w.id, 'txn_id', w.txn_id))
+             FROM money_waiting w WHERE w.import_id = ?2 AND w.household_id = ?1 AND w.state = 'joined'), '[]')`,
       )
-      .bind(
-        hh,
-        batchId,
-        id,
-        `Undid the import of ${imp.file_name}`,
-        ctx.deviceId,
-        ctx.personId,
-        now,
-      ),
+      .bind(hh, id),
+    keepRows(db, hh, id, "money_txn", "t.import_id = ?2 AND t.household_id = ?1"),
+    keepRows(db, hh, id, "money_split", `t.txn_id IN (${mine})`),
+    keepRows(db, hh, id, "money_txn_tag", `t.txn_id IN (${mine})`),
+    db
+      .prepare(
+        `INSERT INTO money_import_part (household_id, import_id, kind, n, data)
+           SELECT ?1, ?2, 'redo:owed', 0, json_group_array(json_object('id', i.id, 'txn_id', i.txn_id))
+             FROM money_iou i WHERE i.txn_id IN (${mine}) HAVING COUNT(*) > 0`,
+      )
+      .bind(hh, id),
   );
-  if (imp.batch_id)
-    stmts.push(
-      db
-        .prepare("UPDATE money_history SET undone_by = ? WHERE batch_id = ? AND household_id = ?")
-        .bind(batchId, imp.batch_id, hh),
+  if (weekly)
+    out.push(
+      keepRows(
+        db,
+        hh,
+        id,
+        "money_txn",
+        `t.household_id = ?1 AND EXISTS (SELECT 1 FROM money_import i, json_each(COALESCE(i.merged, '[]')) m
+            WHERE i.id = ?2 AND json_extract(m.value, '$.id') = t.id AND json_extract(m.value, '$.stamp') = t.updated_at)`,
+        [],
+        "redo:merged",
+      ),
     );
-  await db.batch(stmts);
-  return batchId;
+  return out;
+}
+
+/** POST money/imports/{id}/redo: puts an undone import back, as it was. */
+export async function redoImport(id: string, ctx: MoneyCtx): Promise<Response> {
+  const imp = await openImport(ctx, id);
+  if (imp.state !== "undone")
+    throw new HttpError(409, "not_undone", "That import is in Money already");
+  await nothingBefore(ctx, id);
+  if (imp.source === SETUP) return redoSetup(ctx, imp);
+  const db = ctx.env.DB;
+  const hh = ctx.householdId;
+  const now = nowIso();
+  const batchId = newId();
+  const part = (kind: string) =>
+    db
+      .prepare("SELECT data FROM money_import_part WHERE import_id = ? AND kind = ? ORDER BY n")
+      .bind(id, kind);
+  const [joinPart, lostAccount, stale] = await db.batch([
+    part("redo:joins"),
+    db
+      .prepare(
+        `SELECT 1 FROM money_import_part p, json_each(p.data) j
+          WHERE p.import_id = ?1 AND p.kind = 'redo:money_txn' AND EXISTS (
+            SELECT 1 FROM json_each(json_array(${kept("money_txn", "account_id")}, ${kept("money_txn", "transfer_account_id")})) a
+             WHERE a.value IS NOT NULL AND NOT EXISTS (SELECT 1 FROM money_account WHERE id = a.value)
+               AND NOT EXISTS (SELECT 1 FROM money_import_part q, json_each(q.data) k
+                                WHERE q.import_id = ?1 AND q.kind = 'redo:money_account'
+                                  AND ${kept("money_account", "id", "k.value")} = a.value)) LIMIT 1`,
+      )
+      .bind(id),
+    // Entries it had filled in, changed or removed since the Undo: they stay as they are now.
+    db
+      .prepare(
+        `SELECT COUNT(*) AS n FROM money_import i, json_each(COALESCE(i.merged, '[]')) m
+          WHERE i.id = ?1 AND NOT EXISTS (SELECT 1 FROM money_txn t WHERE t.id = json_extract(m.value, '$.id')
+            AND t.updated_at = COALESCE(json_extract(m.value, '$.before.updated_at'), t.updated_at))`,
+      )
+      .bind(id),
+  ]);
+  if (lostAccount!.results.length)
+    throw new HttpError(
+      409,
+      "account_gone",
+      "An account its entries were in has been removed since, so it can't be put back.",
+    );
+  const joins = JSON.parse(
+    (joinPart!.results[0] as { data: string } | undefined)?.data ?? "[]",
+  ) as Join[];
+  const { results: now_ } = joins.length
+    ? await db
+        .prepare(
+          "SELECT id, state FROM money_waiting WHERE household_id = ? AND id IN (SELECT value FROM json_each(?))",
+        )
+        .bind(hh, JSON.stringify(joins.map((j) => j.id)))
+        .all<{ id: string; state: string }>()
+    : { results: [] };
+  if (now_.some((w) => w.state === "joined"))
+    throw new HttpError(
+      409,
+      "changed_since",
+      "One of its receipts has gone to another entry since, so putting it back would count that twice.",
+    );
+  const waiting = new Set(now_.filter((w) => w.state === "waiting").map((w) => w.id));
+  const bills = JSON.parse(imp.bills ?? "[]") as { id: string; next_date: string; to?: string }[];
+  const cols = columnsOf("money_txn").filter(
+    (c) => !["id", "household_id", "created_at", "import_id"].includes(c),
+  );
+  const merged = "p.import_id = ?1 AND p.kind = 'redo:merged'";
+  // The state each filled-in entry was left in by the Undo.
+  const left = `EXISTS (SELECT 1 FROM money_import i, json_each(COALESCE(i.merged, '[]')) m
+                 WHERE i.id = ?1 AND json_extract(m.value, '$.id') = money_txn.id
+                   AND json_extract(m.value, '$.before.updated_at') = money_txn.updated_at)`;
+  await runBatch(db, [
+    db.prepare("PRAGMA defer_foreign_keys = true"),
+    onlyIf(db, "(SELECT state FROM money_import WHERE id = ?1) = 'undone'", id),
+    putBackRows(db, id, "money_account"),
+    putBackRows(db, id, "money_category", "{parent_id} IS NULL"),
+    putBackRows(db, id, "money_category", "{parent_id} IS NOT NULL"),
+    putBackRows(db, id, "money_payee"),
+    putBackRows(db, id, "money_tag"),
+    putBackRows(db, id, "money_payee_rule"),
+    putBackRows(db, id, "money_recurring"),
+    putBackRows(db, id, "money_rate"),
+    putBackRows(db, id, "money_group_member"),
+    putBackRows(db, id, "money_reconcile"),
+    putBackRows(db, id, "money_import_format"),
+    putBackRows(db, id, "money_item_pref"),
+    putBackRows(db, id, "money_txn"),
+    putBackRows(db, id, "money_split"),
+    putBackRows(db, id, "money_txn_tag"),
+    // Tags first: `left` looks at the entry as the Undo left it.
+    db
+      .prepare(
+        `INSERT OR IGNORE INTO money_txn_tag (txn_id, tag_id)
+           SELECT money_txn.id, g.value FROM money_import i, json_each(COALESCE(i.merged, '[]')) m, json_each(m.value, '$.tagged') g
+             JOIN money_txn ON money_txn.id = json_extract(m.value, '$.id')
+            WHERE i.id = ?1 AND json_extract(m.value, '$.before.updated_at') = money_txn.updated_at
+              AND EXISTS (SELECT 1 FROM money_tag WHERE id = g.value)`,
+      )
+      .bind(id),
+    db
+      .prepare(
+        `UPDATE money_txn SET ${cols
+          .map((c) => {
+            const v = kept("money_txn", c);
+            const table =
+              c === "payee_id" ? "money_payee" : c === "category_id" ? "money_category" : null;
+            return `${c} = ${table ? `(SELECT id FROM ${table} WHERE id = ${v})` : v}`;
+          })
+          .join(", ")}
+          FROM money_import_part p, json_each(p.data) j
+          WHERE ${merged} AND money_txn.household_id = ?2 AND money_txn.id = ${kept("money_txn", "id")} AND ${left}`,
+      )
+      .bind(id, hh),
+    db
+      .prepare(
+        `INSERT OR IGNORE INTO money_receipt (id, household_id, txn_id, mime, size, data, created_at)
+           SELECT id, household_id, txn_id, mime, size, data, created_at FROM money_receipt_kept
+            WHERE txn_id IN (SELECT id FROM money_txn WHERE import_id = ?1)`,
+      )
+      .bind(id),
+    db
+      .prepare(
+        "DELETE FROM money_receipt_kept WHERE txn_id IN (SELECT id FROM money_txn WHERE import_id = ?1)",
+      )
+      .bind(id),
+    ...joinStatements(
+      db,
+      joins.filter((j) => waiting.has(j.id)),
+      { import_id: id },
+      now,
+    ),
+    db
+      .prepare(
+        `UPDATE money_iou SET txn_id = (SELECT json_extract(j.value, '$.txn_id') FROM money_import_part p, json_each(p.data) j
+              WHERE p.import_id = ?1 AND p.kind = 'redo:owed' AND json_extract(j.value, '$.id') = money_iou.id)
+          WHERE txn_id IS NULL AND household_id = ?2 AND id IN (SELECT json_extract(j.value, '$.id')
+              FROM money_import_part p, json_each(p.data) j WHERE p.import_id = ?1 AND p.kind = 'redo:owed')`,
+      )
+      .bind(id, hh),
+    db
+      .prepare(
+        `UPDATE money_recurring SET next_date = (SELECT json_extract(value, '$.to') FROM json_each(?1) WHERE json_extract(value, '$.id') = money_recurring.id), updated_at = ?2
+          WHERE household_id = ?3 AND EXISTS (SELECT 1 FROM json_each(?1) WHERE json_extract(value, '$.id') = money_recurring.id
+                 AND json_extract(value, '$.to') IS NOT NULL AND json_extract(value, '$.next_date') = money_recurring.next_date)`,
+      )
+      .bind(JSON.stringify(bills), now, hh),
+    db.prepare("DELETE FROM money_import_part WHERE import_id = ?").bind(id),
+    rebuildStatement(db, hh),
+    db
+      .prepare("UPDATE money_import SET state = 'done', batch_id = ? WHERE id = ?")
+      .bind(batchId, id),
+    importNote(ctx, batchId, id, "added", `Put back the import of ${imp.file_name}`, now),
+  ]);
+  return json({ batch_id: batchId, left: (stale!.results[0] as { n: number }).n });
 }
 
 /** What undoing a weekly statement also does: entries it filled in are emptied again, and its receipts wait. */
@@ -978,6 +1206,7 @@ async function undoWeekly(
   ctx: MoneyCtx,
   id: string,
   json: string | null,
+  anyway = false,
 ): Promise<D1PreparedStatement[]> {
   const db = ctx.env.DB;
   const merged = JSON.parse(json ?? "[]") as {
@@ -999,18 +1228,16 @@ async function undoWeekly(
       .prepare("SELECT id FROM money_waiting WHERE import_id = ? AND household_id = ?")
       .bind(id, ctx.householdId),
   ]);
-  if ((later!.results[0] as { n: number }).n)
+  const since = (later!.results[0] as { n: number }).n;
+  if (since && !anyway)
     throw new HttpError(
       409,
       "changed_since",
-      "Some of the entries it matched were changed since, so it can't be undone as a whole. Undo those changes first (they're in the History), or change the entries by hand.",
+      `${since === 1 ? "One of the entries it matched was" : `${since} of the entries it matched were`} changed since. To undo it all the same, and leave ${since === 1 ? "that one" : "those"} as now, use Money, Data.`,
+      { matched: since },
     );
   const cols = ["payee_id", "category_id", "note", "description", "items", "return_by"];
   cols.push("import_key", "status", "amount_minor", "received_minor", "updated_at");
-  // A transfer between currencies took the bank's own figure: the account goes back by as much.
-  const moved = new Map<string, number>();
-  for (const m of merged)
-    for (const [a, n] of Object.entries(m.moved ?? {})) moved.set(a, (moved.get(a) ?? 0) - n);
   return [
     ...unjoinStatements(
       db,
@@ -1023,7 +1250,9 @@ async function undoWeekly(
           db
             .prepare(
               `DELETE FROM money_txn_tag WHERE txn_id || '|' || tag_id IN
-                 (SELECT json_extract(j.value, '$.id') || '|' || g.value FROM json_each(?1) j, json_each(j.value, '$.tagged') g)`,
+                 (SELECT json_extract(j.value, '$.id') || '|' || g.value FROM json_each(?1) j, json_each(j.value, '$.tagged') g
+                    JOIN money_txn t ON t.id = json_extract(j.value, '$.id')
+                   WHERE t.updated_at = json_extract(j.value, '$.stamp'))`,
             )
             .bind(list),
           db
@@ -1037,24 +1266,19 @@ async function undoWeekly(
                 )
                 .join(", ")}
                 FROM json_each(?1) j
-                WHERE money_txn.household_id = ?2 AND money_txn.id = json_extract(j.value, '$.id')`,
+                WHERE money_txn.household_id = ?2 AND money_txn.id = json_extract(j.value, '$.id')
+                  -- One changed since keeps the change.
+                  AND money_txn.updated_at = json_extract(j.value, '$.stamp')`,
             )
             .bind(list, ctx.householdId),
-          ...[...moved].map(([a, n]) =>
-            db
-              .prepare(
-                "UPDATE money_account SET moved_minor = moved_minor + ? WHERE id = ? AND household_id = ?",
-              )
-              .bind(n, a, ctx.householdId),
-          ),
         ]
       : []),
   ];
 }
 
 /** DELETE money/imports/{id}: undo a whole import (also one left unfinished). */
-export async function deleteImport(id: string, ctx: MoneyCtx): Promise<Response> {
-  return json({ batch_id: await undoImport(ctx, id) });
+export async function deleteImport(id: string, ctx: MoneyCtx, url: URL): Promise<Response> {
+  return json({ batch_id: await undoImport(ctx, id, url.searchParams.get("anyway") === "1") });
 }
 
 /** GET money/imports */
@@ -1062,8 +1286,12 @@ export async function listImports(ctx: MoneyCtx): Promise<Response> {
   const hidden = await hiddenImports(ctx, await hiddenAccounts(ctx));
   const { results } = await ctx.env.DB.prepare(
     `SELECT id, file_name, source, state, counts, batch_id, created_at, finished_at,
-            (SELECT COUNT(*) FROM money_txn t WHERE t.import_id = money_import.id) AS entries
-       FROM money_import WHERE household_id = ? ORDER BY created_at DESC LIMIT 50`,
+            (SELECT COUNT(*) FROM money_txn t WHERE t.import_id = money_import.id) AS entries,
+            (SELECT display_name FROM person p WHERE p.id = money_import.person_id) AS person_name,
+            state = 'undone' AND EXISTS (SELECT 1 FROM money_import_part p
+              WHERE p.import_id = money_import.id AND p.kind LIKE 'redo:%') AS can_redo
+       FROM money_import WHERE household_id = ?
+      ORDER BY COALESCE(finished_at, created_at) DESC, created_at DESC, id DESC LIMIT 500`,
   )
     .bind(ctx.householdId)
     .all<Record<string, unknown>>();

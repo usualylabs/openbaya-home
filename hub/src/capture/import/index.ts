@@ -31,6 +31,7 @@ export * from "./full";
 export * from "./zip";
 export * from "./xlsx";
 export * from "./weekly";
+export * from "./setup";
 
 export type Read =
   /** A whole history (accounts, categories, entries…). */

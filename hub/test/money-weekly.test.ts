@@ -569,6 +569,20 @@ describe("a week's statement", () => {
     expect(await txns(alex)).toHaveLength(0);
     expect(await balance(alex, "Joint")).toBe(100000);
     expect((await waiting(alex))[0]).toMatchObject({ id: w.id, amount_minor: 2340 });
+    // And in again: the receipt joins its entry once more.
+    const redo = () => alex("POST", `imports/${r.imp.id}/redo`);
+    expect((await redo()).status).toBe(200);
+    expect(await balance(alex, "Joint")).toBe(100000 - 2340 + 5000 - 10000);
+    expect(await waiting(alex)).toHaveLength(0);
+    const e = (await txns(alex)).find((x) => x.amount_minor === 2340);
+    expect(e.id).toBe(t.id);
+    // Taken out, and the receipt paid in cash meanwhile: putting it back would count it twice.
+    expect((await alex("DELETE", `imports/${r.imp.id}`)).status).toBe(200);
+    const cash = (await alex("POST", "accounts", { name: "Purse", type: "cash" })).body.id;
+    expect((await alex("POST", `waiting/${w.id}/entry`, { account_id: cash })).status).toBeLessThan(
+      300,
+    );
+    expect((await redo()).body.error).toBe("changed_since");
   });
   it("matches what was typed, adding only what was empty, and Undo empties it again", async () => {
     const { alex, acc, cat } = await twoAdults();
@@ -604,6 +618,16 @@ describe("a week's statement", () => {
     expect(back).toHaveLength(1);
     expect(back[0]).toMatchObject({ category_id: cat("Eating out"), note: null });
     expect(await waiting(alex)).toHaveLength(1);
+    const redo = await alex("POST", `imports/${r.imp.id}/redo`);
+    expect(redo.body).toMatchObject({ left: 0 });
+    expect((await txns(alex))[0]).toEqual(now);
+    expect(await waiting(alex)).toHaveLength(0);
+    expect((await alex("DELETE", `imports/${r.imp.id}`)).status).toBe(200);
+    // Changed between the two: it stays as it is, and the answer says so.
+    await new Promise((x) => setTimeout(x, 5));
+    await alex("PATCH", `txns/${t.id}`, { note: "mine now" });
+    expect((await alex("POST", `imports/${r.imp.id}/redo`)).body).toMatchObject({ left: 1 });
+    expect((await txns(alex))[0].note).toBe("mine now");
   });
   it("won't undo over a change made since", async () => {
     const { alex, acc } = await twoAdults();
@@ -619,6 +643,9 @@ describe("a week's statement", () => {
     await new Promise((x) => setTimeout(x, 5));
     expect((await alex("PATCH", `txns/${t.id}`, { note: "mine now" })).status).toBeLessThan(300);
     expect((await alex("POST", `history/${r.fin.body.batch_id}/undo`)).status).toBe(409);
+    expect((await txns(alex))[0].note).toBe("mine now");
+    // Agreed to on the Data screen, it's undone around that change.
+    expect((await alex("DELETE", `imports/${r.imp.id}?anyway=1`)).status).toBe(200);
     expect((await txns(alex))[0].note).toBe("mine now");
   });
   it("sent twice, or with a receipt that's gone, writes nothing more", async () => {

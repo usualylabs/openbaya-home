@@ -11,6 +11,7 @@ const LAST_ACCOUNT = "openbaya.money.lastAccount";
 /** "12+3.50×2" → minor units (sums done left to right, × and ÷ first); null if unfinished. */
 const IMPORT_JS = "/money-import.js";
 const WEEKLY_JS = "/money-weekly.js";
+const DATA_JS = "/money-data.js";
 const PLAN_JS = "/money-plan.js";
 const REPORTS_JS = "/money-reports.js";
 const FAMILY_JS = "/money-family.js";
@@ -109,6 +110,15 @@ export async function planHomeCard(K, box) {
 export async function weeklyView(K, body) {
   const m = await import(/* @vite-ignore */ WEEKLY_JS);
   return m.weeklyView(K, body);
+}
+/** Data: imports, the setup and Reset, with the screens under it (loaded when opened). */
+const fromData = (name) => async (K, body) =>
+  (await import(/* @vite-ignore */ DATA_JS))[name](K, body);
+export const dataView = fromData("dataView");
+export const setupFileView = fromData("setupFileView");
+export const accountList = fromData("accountList");
+export async function rulesView(K, body) {
+  body.append(await rulesCard(K));
 }
 /** The Import screen lives in its own file (loaded when opened). */
 export async function importView(K, body) {
@@ -3548,7 +3558,7 @@ export function dueCard(K) {
     d.waiting?.n
       ? h(
           "button.link",
-          { type: "button", onclick: () => K.setView("weekly") },
+          { type: "button", onclick: () => K.setView("data") },
           `🧾 ${d.waiting.n} ${d.waiting.n === 1 ? "receipt" : "receipts"} waiting for the statement, ${K.fmt(d.waiting.minor, K.base())}`,
         )
       : null,

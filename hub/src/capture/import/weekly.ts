@@ -94,7 +94,7 @@ export function writeWeekly(l: WeeklyLists): Uint8Array {
       "3. If you like, fill in the columns on the left beside any line: type, category, tags, shop, transfer to, notes. Everything you leave empty is worked out from your receipts and the shops Money knows, and you can change it on screen before it's saved.",
       0,
     ],
-    ["4. Save, then in OpenBaya open Money, Weekly, and choose this file.", 0],
+    ["4. Save, then in OpenBaya open Money, Data, and choose this file.", 0],
     ["", 0],
     ["Good to know", 6],
     [

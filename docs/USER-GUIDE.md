@@ -128,20 +128,19 @@ accounts and what's in them. Then set a lock: a **passkey** (Face ID, fingerprin
 | **Add**             | A keypad that also does sums (12+3.50), with suggestions from what you usually spend. Or tap **Say it**, or add a **Receipt**: photograph it now, or choose photos you took earlier, several at once. Any way up, it's read on your phone, says when the items add up to the total, and you check it. Put a shop's total or date right once and it remembers. |
 | **Entries**         | Search and filter everything. Tick several to change or delete them together, with one Undo.                                                                                                                                                                                                                                                                  |
 | **Plan**            | A budget for each period, repeats and bills, subscriptions, a forecast, savings goals, cards, loans and a debt plan.                                                                                                                                                                                                                                          |
-| **Weekly**          | Keep up in a few minutes a week. See below.                                                                                                                                                                                                                                                                                                                   |
+| **Data**            | Everything that comes in or goes out: the week's statement, every import with Undo and Redo, your accounts and lists, moving from another app, and Reset. See below.                                                                                                                                                                                          |
 | **Reports**         | Ready-made reports, or your own. Save them, print them, or take them to Excel or CSV.                                                                                                                                                                                                                                                                         |
 | **Owed**            | Split a bill equally, by shares or by amounts. Track what you lent, borrowed and are owed.                                                                                                                                                                                                                                                                    |
 | **Returns**         | What can still go back to the shop, until when, and warranties still running.                                                                                                                                                                                                                                                                                 |
-| **Import**          | A bank statement (CSV, Excel, OFX, QFX, QIF, CAMT.053 or MT940) or another money app's export. You see everything before it's added; what's already there is skipped.                                                                                                                                                                                         |
 | **History**         | Every change, who made it, and Undo.                                                                                                                                                                                                                                                                                                                          |
-| **Settings**        | The lock, reminders, categories, payees, currencies, exports, and Housekeeping for deleted items.                                                                                                                                                                                                                                                             |
+| **Settings**        | The lock, reminders, and Housekeeping for deleted items.                                                                                                                                                                                                                                                                                                      |
 | **Private account** | Only its owner sees it and what's in it. The other adult sees nothing of it, or "Private transfer" where shared money moved.                                                                                                                                                                                                                                  |
 
 ### The weekly statement
 
 1. **Through the week**, photograph your receipts: Receipt → **Keep for the bank statement**. There's
-   nothing to fill in. They wait under Money → **Weekly**, outside every total.
-2. **Once a week**, open Weekly and choose your bank statement. Use the file as your bank gives it, or
+   nothing to fill in. They wait under Money → **Data**, outside every total.
+2. **Once a week**, open Data and choose your bank statement at the top. Use the file as your bank gives it, or
    **Download the Excel sheet**, paste the bank's lines on the green cell with their headings, and add a
    category, tags, shop, type, transfer or note beside any line. Everything there is optional.
    Download a fresh sheet each week, so last week's categories don't end up beside this week's lines.
@@ -153,8 +152,33 @@ accounts and what's in them. Then set a lock: a **passkey** (Face ID, fingerprin
 
 Cash never shows on a statement: tap **Paid in cash** on that receipt. If a tip or a card abroad made
 the amounts differ, the receipt is offered beside the line and you say yes or no. Tick **Only I see it** when adding a receipt
-to keep it from the other adult. Use **Import** instead
-for a long history or another app's export.
+to keep it from the other adult. For a long history or another app's export, use **Migration import**,
+further down the same screen: CSV, Excel, OFX, QFX, QIF, CAMT.053 or MT940.
+
+### Undo and redo an import
+
+Data → **Import history** lists everything you've brought in. **Undo** takes one out, together with
+everything imported after it, and shows you the list first. **Redo** puts it back, until you import
+something new.
+
+### Your setup data
+
+Accounts, categories, payees, payee rules, currencies and exchange rates are under Data → **Setup data**.
+Change them one by one, or all together:
+
+1. **Download the workbook.** It has a tab each for bank accounts, categories, sub-categories, payees,
+   tags, payee rules, currencies and forex rates.
+2. Change it in Excel. Type over a name to rename it, add rows at the bottom, or put Yes under Remove.
+3. **Bring the workbook back.** You see every change and untick any you don't want, then Save. Something
+   that's in use is hidden or closed instead of removed, so your entries stay whole.
+
+The workbook has your account names in it, so keep it somewhere private.
+
+### Starting again
+
+Data → **Reset** clears every entry and keeps the setup, or clears everything. It asks for your passkey
+or PIN, and it can't be undone: **export everything** first, from Migration import, if you might want it.
+The other adult's private accounts are left alone.
 
 Off until an adult turns them on: a "spent this month" line on the home TVs, Alexa answering what's
 been spent, Alexa saying balances, online exchange rates, and names and amounts in reminders.

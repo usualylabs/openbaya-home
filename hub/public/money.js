@@ -121,6 +121,24 @@ function K() {
     icon,
     setView,
     openAccountForm,
+    openGroups,
+    typeLabel,
+    isLocked: (e) => e instanceof Locked,
+    startAgain: () => renderMoney(ui),
+    /** The screen to be on once what's running now is done. */
+    leave: (v) => {
+      view = v;
+      sessionStorage.setItem(VIEW_KEY, v);
+    },
+    passkey: {
+      prepare: () => prefetchPasskey("unlock"),
+      button: passkeyButton,
+      prove: () =>
+        provePasskey().catch((e) => {
+          prefetchPasskey("unlock");
+          throw new Error(passkeyError(e, "unlock", e?.fresh));
+        }),
+    },
     loadParser: async () => (parser ??= await import("/vendor/capture.js")),
     upload: async (path, blob) => {
       const res = await fetch(`/api/v0/money/${path}`, {
@@ -160,7 +178,7 @@ export async function quickAddFrom(preset) {
   }
   const m = await more();
   if (preset.scan) return m.scanReceipt(K(), preset.file);
-  if (preset.type === "import") return setView("import");
+  if (preset.type === "import") return setView("data");
   m.quickAdd(K(), preset);
 }
 
@@ -207,6 +225,8 @@ function setView(v) {
 async function reload() {
   try {
     data = await mapi("GET", "overview");
+    // Reset on another device: back to the first screen here too.
+    if (!data.settings.setup_done) return showSetup();
     draw();
   } catch (e) {
     if (e instanceof Locked) showLock(e.message);
@@ -392,7 +412,8 @@ const REDRAW = new Set([
   "history",
   "finish",
   "returns",
-  "weekly",
+  "data",
+  "accountlist",
 ]);
 let looking = false;
 async function look() {
@@ -834,7 +855,8 @@ async function registerPasskey() {
   }
 }
 
-async function unlockPasskey(then = () => renderMoney(ui)) {
+/** Asks for the passkey, and gives what the hub checks it by. */
+async function provePasskey() {
   let fresh = false;
   try {
     const got = takeReady("unlock") ?? (await passkeyOptions("unlock"));
@@ -849,18 +871,27 @@ async function unlockPasskey(then = () => renderMoney(ui)) {
         timeout: 60000,
       },
     });
-    const r = await mapi("POST", "lock/unlock", {
+    return {
       challenge_id: o.challenge_id,
       credential_id: b64e(cred.rawId),
       client_data_json: b64e(cred.response.clientDataJSON),
       authenticator_data: b64e(cred.response.authenticatorData),
       signature: b64e(cred.response.signature),
-    });
+    };
+  } catch (e) {
+    e.fresh = fresh;
+    throw e;
+  }
+}
+
+async function unlockPasskey(then = () => renderMoney(ui)) {
+  try {
+    const r = await mapi("POST", "lock/unlock", await provePasskey());
     sessionStorage.setItem(SESSION_KEY, r.session);
     then();
   } catch (e) {
     prefetchPasskey("unlock");
-    const msg = passkeyError(e, "unlock", fresh);
+    const msg = passkeyError(e, "unlock", e?.fresh);
     ui.toast(msg);
     return `${msg} (${e?.name || "Error"}${e?.message ? `: ${e.message}` : ""})`;
   }
@@ -1017,13 +1048,12 @@ async function showSetup() {
 const VIEWS = [
   ["accounts", "home", "Home", "Overview"],
   ["entries", "list", "Entries", "Overview"],
-  ["weekly", "receipt", "Weekly", "Overview"],
+  ["data", "upload", "Data", "Overview"],
   ["plan", "target", "Plan", "Overview"],
   ["reports", "chart", "Reports", "Overview"],
   ["calendar", "cal", "Calendar", "Overview"],
   ["owed", "users", "Owed", "Family money"],
   ["returns", "back", "Returns", "Family money"],
-  ["import", "upload", "Import", "Set up"],
   ["history", "clock", "History", "Set up"],
   ["settings", "cog", "Settings", "Set up"],
 ];
@@ -1076,13 +1106,28 @@ export function icon(name, size = 20) {
 const TITLES = {
   accounts: "Money",
   finish: "To finish",
-  weekly: "Weekly",
+  weekly: "Statement",
+  setupfile: "Setup workbook",
+  accountlist: "Accounts",
   categories: "Categories",
   payees: "Payees",
-  currencies: "Currencies",
+  rules: "Payee rules",
+  currencies: "Currencies and rates",
+  import: "Migration import",
 };
-// Screens kept under Settings: the rail and menu show Settings as current on them.
-const UNDER = { categories: "settings", payees: "settings", currencies: "settings" };
+// Screens kept under Data: the rail and menu show Data as current on them.
+const UNDER = Object.fromEntries(
+  [
+    "weekly",
+    "setupfile",
+    "accountlist",
+    "categories",
+    "payees",
+    "rules",
+    "currencies",
+    "import",
+  ].map((v) => [v, "data"]),
+);
 
 let drawn = null;
 function closeMenu() {
@@ -1202,6 +1247,9 @@ function draw() {
     ),
   );
   const body = h("div.money-main");
+  const back = UNDER[view]
+    ? h("button.link.mx-back", { type: "button", onclick: go(UNDER[view]) }, "‹ Data")
+    : null;
   const strip = view === "accounts" ? actionStrip() : null;
   const same =
     drawn === view
@@ -1209,7 +1257,7 @@ function draw() {
       : null;
   drawn = view;
   if (same?.tall) body.style.minHeight = `${same.tall}px`; // no jump while it's read again
-  render(h("div.money.mx", rail, h("div.mx-main", head, strip, body), scrim, drawer));
+  render(h("div.money.mx", rail, h("div.mx-main", head, strip, back, body), scrim, drawer));
   if (view === "accounts") homeHero(head);
   const later = (name) => (b) => more().then((m) => m[name](K(), b));
   const screen =
@@ -1220,6 +1268,10 @@ function draw() {
       currencies: later("currenciesView"),
       import: later("importView"),
       weekly: later("weeklyView"),
+      data: later("dataView"),
+      setupfile: later("setupFileView"),
+      accountlist: later("accountList"),
+      rules: later("rulesView"),
       plan: later("planView"),
       reports: later("reportsView"),
       owed: later("owedView"),
@@ -1469,7 +1521,14 @@ function accounts(body) {
     h(
       "div.row.money-adds",
       addButton("+ Entry", () => openTxn()),
-      h("button", { type: "button", onclick: () => openAccountForm() }, "+ Account"),
+      // Accounts are added under Data; only a home with none yet is shown the way.
+      live.length
+        ? null
+        : h(
+            "button",
+            { type: "button", onclick: () => setView("accountlist") },
+            "Add your accounts",
+          ),
     ),
     h("button.link", { type: "button", onclick: arrangeHome }, "Arrange this screen"),
     data.accounts.some((a) => a.archived)
@@ -2300,8 +2359,9 @@ async function history(body, older = null) {
     rate: "Exchange rate",
     waiting: "Waiting receipt",
     deleted: "Deleted items",
+    reset: "Money",
   };
-  const DID = { cleared: "removed for good" };
+  const DID = { cleared: "removed for good", redone: "put back" };
   /** One line for each action, however many records it touched. */
   const steps = [];
   for (const x of r.history) {
@@ -2517,20 +2577,17 @@ async function settings(body) {
     body,
     h(
       "section.card.mx-setup",
-      h("h2", "Set up"),
-      [
-        ["categories", "tag", "Categories", "Spending and income, with sub-categories"],
-        ["payees", "store", "Payees", "Shops and people, and their usual category"],
-        ["currencies", "coin", "Currencies", "Other currencies and their rates"],
-        ["import", "upload", "Import", "Bank statements, or categories and accounts from a file"],
-      ].map(([v, ic, label, hint]) =>
+      h("h2", "Setup and imports"),
+      h(
+        "button.mx-row",
+        { type: "button", onclick: () => setView("data") },
+        icon("upload"),
         h(
-          "button.mx-row",
-          { type: "button", onclick: () => setView(v) },
-          icon(ic),
-          h("span", h("strong", label), h("small", hint)),
-          h("span.mx-chev", "›"),
+          "span",
+          h("strong", "Data"),
+          h("small", "Accounts, categories, payees, currencies, imports and reset are there now"),
         ),
+        h("span.mx-chev", { "aria-hidden": "true" }, "›"),
       ),
     ),
   );
@@ -2596,22 +2653,8 @@ async function settings(body) {
         "Anyone in the room can hear it. Private accounts are never read.",
       ),
     ),
-    h(
-      "section.card",
-      h("h2", "Main currency"),
-      h("p", s.base_currency),
-      h(
-        "button.link",
-        { type: "button", onclick: () => setView("currencies") },
-        "Currencies and exchange rates",
-      ),
-    ),
     housekeeping(),
   );
-  more()
-    .then((m) => m.rulesCard(K()))
-    .then((card) => body.append(card))
-    .catch(() => {});
   try {
     const r = await mapi("GET", "lock/passkeys");
     fill(

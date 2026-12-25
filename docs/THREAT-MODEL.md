@@ -88,6 +88,13 @@ Nothing is sent to OpenBaya's authors: there is no central service.
 - **Removed Money items** stay in the history, so they can be put back, until an adult removes them
   for good in Money → Settings → Housekeeping. That can't be undone, and never touches the other
   adult's private ones.
+- **An import that's undone** is kept in the family's database so it can be put back, until something
+  new is imported or Money is reset. Another adult's private imports aren't listed, undone or counted.
+- **Resetting Money** (Money → Data → Reset) needs an unlocked adult, the word RESET, and the passkey or
+  PIN again at that moment; wrong PINs count towards the same lock. It never touches the other adult's
+  private accounts, and leaves a line in the history saying who did it.
+- **The setup workbook** is made and read on the device. It holds account names and opening balances, so
+  it should be kept private; the hub checks every row again, and refuses anything that isn't the family's.
 - **Backups** are the owner's job: `npx wrangler d1 export openbaya --remote`.
 - **Deleting everything:** delete the D1 database and the Worker in Cloudflare.
 

@@ -5206,3 +5206,131 @@ body.waiting::after {
     padding: 0 !important;
   }
 }
+
+/* ---------- Money: Data (every import, the setup, moving in and Reset) ---------- */
+.mx-back {
+  align-self: flex-start;
+  margin: 10px 14px -6px;
+  padding: 6px 2px;
+  width: auto;
+}
+.money-data {
+  display: grid;
+  gap: 14px;
+  grid-column: 1 / -1;
+  min-width: 0;
+}
+.money-data-pair {
+  display: grid;
+  gap: 14px;
+  align-items: start;
+  min-width: 0;
+}
+body:has(.mx) .money-data .card {
+  margin: 0;
+  min-width: 0;
+}
+.money-data h3 {
+  margin: 4px 0 6px;
+}
+.money-data-two {
+  display: grid;
+  gap: 18px;
+}
+.money-data-two .money-drop {
+  margin-top: 10px;
+}
+.money-imports li.item > button {
+  flex: 0 0 auto;
+  width: auto;
+}
+.money-imports .title {
+  overflow-wrap: anywhere;
+}
+.money-undone .main {
+  color: var(--muted);
+}
+.money-undone .title {
+  text-decoration: line-through;
+}
+.money-names {
+  margin: 6px 0 10px;
+  padding-left: 1.2em;
+  overflow-wrap: anywhere;
+}
+.money-reset .row,
+.money-data .row {
+  flex-wrap: wrap;
+}
+.money-data .row > button {
+  flex: 0 0 auto;
+  width: auto;
+}
+.money-changes {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+}
+.money-change {
+  border-top: 1px solid var(--line);
+}
+.money-change:first-child {
+  border-top: 0;
+}
+.money-change label {
+  display: flex;
+  gap: 10px;
+  align-items: flex-start;
+  margin: 0;
+  padding: 9px 2px;
+  font-weight: 400;
+  cursor: pointer;
+}
+.money-change label > input {
+  flex: 0 0 auto;
+  margin-top: 2px;
+}
+.money-change label > span {
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  flex-wrap: wrap;
+  gap: 2px 10px;
+  align-items: baseline;
+  overflow-wrap: anywhere;
+}
+.money-change .muted,
+.money-change .money-warn {
+  flex: 1 1 100%;
+  margin: 0;
+  font-size: 0.9em;
+}
+.money-did {
+  font-size: 0.8em;
+  color: var(--muted);
+}
+.money-did.remove,
+.money-did.hide {
+  color: var(--bad);
+}
+@media (min-width: 900px) {
+  .mx-back {
+    margin: 14px 28px -8px;
+  }
+  .money-data-pair,
+  .money-data-two {
+    grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
+  }
+  .money-data-pair > :only-child {
+    grid-column: 1 / -1;
+  }
+}
+.money-data h3 {
+  font-size: 1rem;
+}
+.money-data .money-drop {
+  max-width: none;
+}
+.money-change strong {
+  color: var(--paper);
+}

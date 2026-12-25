@@ -805,6 +805,7 @@ export const FAMILY_DATA_TABLES = [
   "money_waiting_file",
   "money_waiting",
   "money_reconcile",
+  "money_import_part",
   "money_import",
   "money_import_format",
   "money_budget",

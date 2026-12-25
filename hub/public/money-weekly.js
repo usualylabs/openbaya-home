@@ -81,7 +81,26 @@ async function tidy(K) {
   return !imp ? null : imp.state === "open" ? "open" : imp.state === "undone" ? null : "saved";
 }
 
+/** Leaves the open statement be: Money was reset, and its accounts are gone. */
+export function forgetStatement() {
+  st = null;
+  last = null;
+  localStorage.removeItem(HALF);
+}
+
+/** The last one was undone from the history: only its workbook's next tab is still of use. */
+export function lastUndone() {
+  if (last) last = last.next ? { words: "Undone.", next: last.next } : null;
+}
+
+/** The statement being gone through, as a screen of its own under Data. */
 export async function weeklyView(K, body) {
+  if (!st) return K.setView("data");
+  return review(K, body);
+}
+
+/** The top of the Data screen: this week's statement, and the receipts waiting for it. */
+export async function weeklySection(K, body) {
   let ended;
   try {
     ended = await tidy(K);
@@ -98,7 +117,7 @@ export async function weeklyView(K, body) {
           "p.muted",
           "What had gone in will be taken out again, and what you typed is kept while the app stays open.",
         ),
-        h("button.primary", { type: "button", onclick: () => K.setView("weekly") }, "Try again"),
+        h("button.primary", { type: "button", onclick: () => K.setView("data") }, "Try again"),
       ),
     );
   }
@@ -107,7 +126,6 @@ export async function weeklyView(K, body) {
     st = null;
     K.ui.toast("That statement was saved after all. It's in the History.");
   } else if (ended) K.ui.toast("A save stopped half-way. What it had added is taken out again.");
-  if (st) return review(K, body);
   const { h } = K.ui;
   const { waiting } = await K.mapi("GET", "waiting");
   const input = h("input", {
@@ -133,7 +151,7 @@ export async function weeklyView(K, body) {
   );
   K.put(
     body,
-    last ? lastCard(K) : null,
+    st ? openCard(K) : last ? lastCard(K) : null,
     h(
       "section.card",
       h("h2", "This week's statement"),
@@ -141,7 +159,19 @@ export async function weeklyView(K, body) {
         "p.muted",
         "Each line finds its receipt by amount and date. You see everything before it's saved, and lines that are in Money already are passed over.",
       ),
-      drop,
+      usable(K).length
+        ? drop
+        : [
+            h("p", "First add the account it's for, with what was in it before the first line."),
+            h(
+              "div.row",
+              h(
+                "button.primary",
+                { type: "button", onclick: () => K.setView("accountlist") },
+                "Add your accounts",
+              ),
+            ),
+          ],
       h(
         "div.row.money-weekly-sheet",
         h("button", { type: "button", onclick: () => getSheet(K) }, "Download the Excel sheet"),
@@ -152,6 +182,24 @@ export async function weeklyView(K, body) {
       ),
     ),
     pile(K, waiting),
+  );
+}
+
+/** A statement left part-way through, to go on with. */
+function openCard(K) {
+  const { h } = K.ui;
+  return h(
+    "section.card",
+    h("h2", "A statement is open"),
+    h("p", `${st.tab ? `${st.tab.name}, ` : ""}${st.file}. Nothing of it is saved yet.`),
+    h(
+      "div.row",
+      h(
+        "button.primary",
+        { type: "button", onclick: () => K.setView("weekly") },
+        "Carry on with it",
+      ),
+    ),
   );
 }
 
@@ -337,7 +385,7 @@ function paidInCash(K, w) {
       ? null
       : h(
           "p.muted",
-          "There's no cash account yet. You can add one under Money, Home; or choose the account the cash came from.",
+          "There's no cash account yet. You can add one under Money, Data; or choose the account the cash came from.",
         ),
     h("label", "Account", pick),
     h("button.primary", { type: "button", onclick: () => save(pick.value) }, "Save"),
@@ -467,7 +515,9 @@ async function open(K, body, file) {
   try {
     const P = (await K.loadParser()).moneyImport;
     if (file.size > 10 * 1024 * 1024)
-      throw new Error("That file is very big for a week. Use Import for a long history.");
+      throw new Error(
+        "That file is very big for a week. For a long history use Migration import, further down.",
+      );
     const bytes = new Uint8Array(await file.arrayBuffer());
     if (
       last?.next &&
@@ -476,6 +526,8 @@ async function open(K, body, file) {
       )
     )
       return;
+    if (await P.isSetupBook(bytes))
+      throw new Error("That's the setup workbook. It goes in further down, under Setup data.");
     const base = { P, file: file.name, tab: null, rows: null, table: null };
     if (P.isZip(bytes)) {
       const tabs = await P.readWeekly(bytes);
@@ -490,7 +542,9 @@ async function open(K, body, file) {
     }
     const read = await P.readMoneyFile(file.name, bytes, K.today());
     if (read.kind === "full" || read.multi || (read.kind === "rows" && read.table))
-      throw new Error("That's another app's export. Bring it in under Import instead.");
+      throw new Error(
+        "That's another app's export. Bring it in with Migration import, further down.",
+      );
     if (read.kind === "table") base.table = read.table;
     else base.rows = read.rows;
     await begin(K, body, base);
@@ -646,7 +700,9 @@ async function check(K) {
     });
   st.old = null;
   if (st.lines.length > 1000)
-    throw new Error("That's over 1,000 lines. Use Import for a long history.");
+    throw new Error(
+      "That's over 1,000 lines. For a long history use Migration import, on the Data screen.",
+    );
   const { waiting } = await K.mapi("GET", "waiting");
   st.waiting = waiting;
   const { at, results } = await K.mapi("POST", "statement/check", {
@@ -803,7 +859,7 @@ async function review(K, body) {
               return;
             if (st.next) last = { words: `${st.tab.name}: nothing saved.`, next: st.next };
             st = null;
-            again();
+            K.setView("data");
           },
         },
         "Cancel",
@@ -1484,6 +1540,7 @@ async function save(K, button) {
         next: s.next ?? null,
       };
       st = null;
+      K.leave("data"); // where it says what was saved
     }, "Statement saved");
   } finally {
     saving = false;
