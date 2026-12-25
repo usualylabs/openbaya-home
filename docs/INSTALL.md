@@ -147,7 +147,8 @@ app-specific password from appleid.apple.com. Links are encrypted on the hub and
 | "running scripts is disabled" (Windows) | PowerShell is blocking `npm`: use Command Prompt instead.                                                                                                                                                             |
 | "npm" or "git" isn't recognised         | Install Node.js or Git (section 0), then open a new window.                                                                                                                                                           |
 | Setup: "email address confirmed first"  | Click the link in Cloudflare's email, then `npm run setup` again.                                                                                                                                                     |
-| `Missing script: "setup"`               | Copies downloaded on 24 or 25 December 2026 had this fault. In the `openbaya` folder: `git pull`, then `npm run setup`.                                                                                               |
+| `Missing script: "setup"`               | Copies downloaded on 24 or 25 December 2026 had this fault. Follow "Catching up an older copy" below, then `npm run setup`.                                                                                           |
+| "Not possible to fast-forward"          | Your copy is from before 26 December 2026: follow "Catching up an older copy" below.                                                                                                                                  |
 | Setup: no workers.dev address           | Cloudflare dashboard → Workers → openbaya-hub → Settings → Domains → enable workers.dev.                                                                                                                              |
 | `/health` shows `"db":"error"`          | The database id in `hub/wrangler.toml` doesn't match, or migrations didn't run: run setup again.                                                                                                                      |
 | "Setup is switched off"                 | `SETUP_KEY` isn't set: run setup again.                                                                                                                                                                               |
@@ -161,6 +162,23 @@ app-specific password from appleid.apple.com. Links are encrypted on the hub and
 | TV screen saver during a playlist       | Close and reopen OpenBaya on the TV so it has the latest version: it keeps the TV awake while it shows something.                                                                                                     |
 | TV top bar: "This TV can't read aloud"  | The TV has no text-to-speech voice for its browser; check the TV's accessibility or speech settings. Pages still work on phones.                                                                                      |
 | Echo doesn't speak                      | It's quiet 9 pm–7 am and after the daily limit; Family → Test the Echos says which.                                                                                                                                   |
+
+### Catching up an older copy
+
+The history of this repository was rebuilt on 25 December 2026, so a copy downloaded before then can't
+update by itself. Your family's data isn't affected. In the `openbaya` folder, run these once, one at a time:
+
+```
+git checkout -- package-lock.json
+git stash
+git fetch
+git reset --hard origin/main
+git stash pop
+```
+
+They keep your own settings in `hub/wrangler.toml`. "No local changes to save" and "No stash entries
+found" are fine: you had no settings to keep. Then run `npm run update` as usual. If you have made your
+own commits, download a fresh copy instead and bring your changes across.
 
 ## For developers
 
