@@ -4,6 +4,7 @@ Every change to OpenBaya, newest first. Each line is one merged change; the numb
 
 ## 2026-12-25
 
+- Fixed: Week → Month could stop with "Couldn't reach the hub" once the calendar was busy. A month now takes the hub a tiny part of the work, and if a view ever fails, Week, Times and Month stay on screen and the message no longer blames your connection
 - The public repository's history was rebuilt (the code is the same). A copy downloaded before 26 December 2026 needs one catch-up before it can update: see "Not possible to fast-forward" in the install guide
 - Installing: `npm run setup`, `setup:alexa` and `update` work again (missing from the public copy since 24 December); setup helps a new Cloudflare account get its web address, works from folders with a space in the name, and says what to do when a step fails
 - Updating keeps your own settings without git trouble on Windows

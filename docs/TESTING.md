@@ -267,6 +267,8 @@ In the demo hub (`npm run dev` in `hub`, port 8800, with a demo family and **inv
 - [ ] Two devices: open an event on both, change the time on one, then the title on the other. Both changes stay. The same for a list item. Saving an untouched form sends nothing.
 - [ ] "This and later ones" on a repeating event still gives every later one what the form says.
 - [ ] Slow connection (browser tools, Slow 3G): tap tabs quickly. The last one tapped is the one shown, with a line at the top until it is.
+- [ ] Week → Month with a busy calendar (100+ timed events): opens at once, and ‹ › through six months each way, also tapped quickly, always ends on the month in the heading.
+- [ ] Hub unreachable while on Month: the message shows with Week, Times and Month still there, and Week can be chosen.
 - [ ] Week → Month with a screen reader: a day says how many events it has, and "1 event" for one.
 - [ ] No connection: every tab says it couldn't reach the hub and offers Try again; it works once back.
 - [ ] Hostile names (`<img onerror>`, 120 letters with no space, Arabic, Tamil, emoji) as an event, chore, shop, stock item, gift, Library card, and Money account, payee, tag, goal and lend: every screen and pop-up at 390 and 1366 px, and the TV, shows them as plain words with nothing off the edge.

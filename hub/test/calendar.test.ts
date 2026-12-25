@@ -1,6 +1,6 @@
 import { env } from "cloudflare:test";
 import { describe, expect, it } from "vitest";
-import { dedupeKey, mergeEvents, onDay, type EventRow } from "../src/events";
+import { dedupeKey, byDay, mergeEvents, onDay, type EventRow } from "../src/events";
 import { expandIcs } from "../src/ics";
 import { encryptJson } from "../src/secrets";
 import { normaliseFeedUrl, syncSource } from "../src/sources";
@@ -21,6 +21,52 @@ describe("time", () => {
       "2026-03-29T01:30:00.000Z",
     );
     expect(localDate("2026-06-30T23:30:00Z", LONDON)).toBe("2026-07-01");
+  });
+});
+
+describe("a month of events", () => {
+  // Every kind of event, across both clock changes and in zones either side of London.
+  const make = (from: string, n: number) =>
+    Array.from({ length: n }, (_, i) => {
+      const start =
+        Date.parse(addDays(from, (i * 5) % 48) + "T00:00:00Z") - 3 * 864e5 + i * 47 * 6e4;
+      const iso = (ms: number) => new Date(ms).toISOString().slice(0, 19) + "Z";
+      const day = iso(start).slice(0, 10);
+      const long = [0, 1, 24, 24 * 9][i % 4]! * 36e5;
+      return i % 3 === 0
+        ? {
+            all_day: true,
+            starts_at: day,
+            ends_at: [null, day, addDays(day, 1), addDays(day, 6)][i % 4]!,
+          }
+        : { all_day: false, starts_at: iso(start), ends_at: i % 5 ? iso(start + long) : null };
+    });
+
+  it("puts each event on the same days as onDay does", () => {
+    for (const tz of [LONDON, "America/New_York", "Asia/Kolkata", "UTC"])
+      for (const from of ["2026-03-02", "2026-09-28", "2026-11-30"]) {
+        const events = make(from, 120);
+        const want = Array.from({ length: 42 }, (_, i) =>
+          events.filter((e) => onDay(e, addDays(from, i), tz)),
+        );
+        expect(byDay(events, from, 42, tz)).toEqual(want);
+      }
+  });
+
+  it("makes no new date formatters for each event", () => {
+    const events = make("2026-11-30", 1000);
+    byDay(events, "2026-11-30", 42, LONDON);
+    let made = 0;
+    const Real = Intl.DateTimeFormat;
+    Intl.DateTimeFormat = new Proxy(Real, {
+      construct: (t, a) => (made++, new t(...(a as []))),
+    });
+    try {
+      byDay(events, "2026-11-30", 42, LONDON);
+    } finally {
+      Intl.DateTimeFormat = Real;
+    }
+    expect(made).toBe(0);
   });
 });
 

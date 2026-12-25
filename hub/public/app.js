@@ -201,7 +201,9 @@ async function api(method, path, body) {
     body: body === undefined ? undefined : JSON.stringify(body),
   }).catch(() => {
     // Offline: say so, not "Failed to fetch".
-    throw Object.assign(new Error(friendlyError(null)), { hub: true });
+    throw Object.assign(new Error("Couldn't reach the hub. Check your connection."), {
+      hub: true,
+    });
   });
   if (res.status === 401 && token()) {
     localStorage.removeItem(TOKEN_KEY);
@@ -234,7 +236,8 @@ function keepPendingPlan() {
 }
 
 function friendlyError(data) {
-  if (!data) return "Couldn't reach the hub. Check your connection.";
+  // Nothing readable came back: the hub was reached but broke off, so it isn't the connection.
+  if (!data) return "The hub couldn't finish that. Try again in a moment.";
   const messages = {
     bad_code: "That code is wrong or has expired. Ask for a new one.",
     bad_setup_key: "That setup key doesn't match the one set on the hub.",
@@ -881,7 +884,12 @@ async function refresh() {
     if (mine !== refreshes && state.tab !== tab && !sheetOpen()) await refresh();
   } catch (err) {
     if (state.tab === tab && err.message !== "Signed out")
-      render(h("p.error", err.message), h("button.primary", { onclick: refresh }, "Try again"));
+      render(
+        // Week, Times and Month stay in reach: one that won't load mustn't hide the others.
+        tab === "week" ? h("div.month-head", h("h1", "Calendar"), weekToggle()) : null,
+        h("p.error", err.message),
+        h("button.primary", { onclick: refresh }, "Try again"),
+      );
   } finally {
     clearTimeout(slow);
     if (mine === refreshes) document.body.classList.remove("waiting");
@@ -1154,9 +1162,9 @@ function personCards(day, now) {
     }),
   );
 }
-async function renderWeek() {
+function weekToggle() {
   const mode = localStorage.getItem("openbaya.weekmode") || "week";
-  const toggle = h(
+  return h(
     "div.segmented",
     { role: "group", "aria-label": "Week or month" },
     ...[
@@ -1178,6 +1186,11 @@ async function renderWeek() {
       ),
     ),
   );
+}
+
+async function renderWeek() {
+  const mode = localStorage.getItem("openbaya.weekmode") || "week";
+  const toggle = weekToggle();
   if (mode === "month") return renderMonth(toggle);
   if (mode === "times") return renderWeekTimes(toggle);
   const today = localDate();
@@ -1402,7 +1415,9 @@ async function renderMonth(toggle) {
   // Start the grid on the Monday on or before the 1st; always six weeks.
   const lead = (first.getUTCDay() + 6) % 7;
   const start = addDays(first.toISOString().slice(0, 10), -lead);
+  const asked = monthOffset;
   const agenda = await api("GET", `agenda?from=${start}&days=42`);
+  if (asked !== monthOffset) return; // tapped on to another month meanwhile: that one draws
   const picked = monthPicked && monthPicked.startsWith(monthKey) ? monthPicked : null;
   const title = new Intl.DateTimeFormat("en-GB", {
     month: "long",

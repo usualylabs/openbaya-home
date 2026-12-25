@@ -3,6 +3,18 @@
 const DATE_RE = /^\d{4}-\d{2}-\d{2}$/;
 const INSTANT_RE = /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}(:\d{2}(\.\d{1,3})?)?(Z|[+-]\d{2}:\d{2})$/;
 
+/**
+ * Making a date formatter costs far more than using one, and a request on Cloudflare's free plan
+ * has about 10 ms of computing: each is made once and kept.
+ */
+const formatters = new Map<string, Intl.DateTimeFormat>();
+function formatter(name: string, locale: string, options: Intl.DateTimeFormatOptions) {
+  const key = `${name}|${options.timeZone}`;
+  let f = formatters.get(key);
+  if (!f) formatters.set(key, (f = new Intl.DateTimeFormat(locale, options)));
+  return f;
+}
+
 export function isDate(value: unknown): value is string {
   if (typeof value !== "string" || !DATE_RE.test(value)) return false;
   const d = new Date(value + "T00:00:00Z");
@@ -31,7 +43,7 @@ export function isTimeZone(value: unknown): value is string {
 /** Calendar date of an instant in a timezone. */
 export function localDate(instant: Date | string, tz: string): string {
   const d = typeof instant === "string" ? new Date(instant) : instant;
-  return new Intl.DateTimeFormat("en-CA", {
+  return formatter("date", "en-CA", {
     timeZone: tz,
     year: "numeric",
     month: "2-digit",
@@ -41,7 +53,7 @@ export function localDate(instant: Date | string, tz: string): string {
 
 /** Offset of tz from UTC at an instant, in minutes (Europe/London in summer = 60). */
 export function offsetMinutes(instantMs: number, tz: string): number {
-  const parts = new Intl.DateTimeFormat("en-US", {
+  const parts = formatter("offset", "en-US", {
     timeZone: tz,
     hourCycle: "h23",
     year: "numeric",
@@ -94,7 +106,7 @@ export function addDays(date: string, days: number): string {
 
 /** e.g. "Fri 4 Dec" */
 export function shortDay(date: string): string {
-  return new Intl.DateTimeFormat("en-GB", {
+  return formatter("shortDay", "en-GB", {
     weekday: "short",
     day: "numeric",
     month: "short",
@@ -104,7 +116,7 @@ export function shortDay(date: string): string {
 
 /** e.g. "8:15" or "17:30" in tz. */
 export function clock(instant: string, tz: string): string {
-  return new Intl.DateTimeFormat("en-GB", {
+  return formatter("clock", "en-GB", {
     timeZone: tz,
     hour: "numeric",
     minute: "2-digit",

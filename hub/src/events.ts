@@ -200,6 +200,36 @@ export function onDay(
   return start < dayStart && end > dayStart;
 }
 
+/**
+ * The events on each of `days` days from `from`, in the same order: what onDay says for every
+ * day, working out each event's times and each day's start once. A month is 42 days, and asking
+ * onDay about every event on every day ran past what Cloudflare's free plan allows a request.
+ */
+export function byDay<E extends Pick<EventView, "starts_at" | "ends_at" | "all_day">>(
+  events: E[],
+  from: string,
+  days: number,
+  tz: string,
+): E[][] {
+  const dates = Array.from({ length: days + 1 }, (_, i) => addDays(from, i));
+  const starts = dates.map((d) => startOfDay(d, tz).getTime());
+  const out: E[][] = Array.from({ length: days }, () => []);
+  for (const e of events) {
+    if (e.all_day) {
+      const start = e.starts_at.slice(0, 10);
+      const end = e.ends_at ? e.ends_at.slice(0, 10) : start;
+      for (let i = 0; i < days; i++)
+        if (dates[i] === start || (start < dates[i]! && dates[i]! < end)) out[i]!.push(e);
+      continue;
+    }
+    const start = Date.parse(e.starts_at);
+    const end = e.ends_at ? Date.parse(e.ends_at) : start;
+    for (let i = 0; i < days; i++)
+      if (start < starts[i + 1]! && (start >= starts[i]! || end > starts[i]!)) out[i]!.push(e);
+  }
+  return out;
+}
+
 export async function loadPeople(ctx: Ctx): Promise<Map<string, Person>> {
   const { results } = await ctx.env.DB.prepare(
     "SELECT id, display_name, colour, role FROM person WHERE household_id = ?",

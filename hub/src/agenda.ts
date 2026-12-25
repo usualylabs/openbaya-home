@@ -1,6 +1,6 @@
 // Agenda and morning/evening briefs: what the phone, TV and voice modes read.
 import { openChores, type ChoreView } from "./chores";
-import { eventsBetween, loadPeople, onDay, today, type EventView } from "./events";
+import { byDay, eventsBetween, loadPeople, onDay, today, type EventView } from "./events";
 import type { Ctx } from "./household";
 import { bad, json } from "./http";
 import { dinnerLine, mealsBetween } from "./meals";
@@ -23,12 +23,13 @@ export async function getAgenda(url: URL, ctx: Ctx): Promise<Response> {
   let meals = await mealsBetween(ctx, from, days);
   if (person) meals = meals.filter((m) => !m.person_id || m.person_id === person);
 
+  const eventsOn = byDay(events, from, days, ctx.tz);
   const out = [];
   for (let i = 0; i < days; i++) {
     const date = addDays(from, i);
     out.push({
       date,
-      events: events.filter((e) => onDay(e, date, ctx.tz)),
+      events: eventsOn[i],
       // Overdue and undated chores show on today; future ones on their due date.
       chores: chores.filter((c) =>
         c.due_on ? c.due_on === date || (date === now && c.due_on < now) : date === now,
