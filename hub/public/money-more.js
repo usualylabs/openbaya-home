@@ -1192,20 +1192,101 @@ export function receiptRecordView(K, rec) {
   );
 }
 
+/** The most photos picked at once: about as many as anyone checks in one sitting. */
+const MOST_RECEIPTS = 30;
+
+/** A receipt from the camera, or photos taken earlier, one or several at once. */
 export function scanReceipt(K, file) {
-  if (file) return readReceipt(K, file);
-  const input = document.createElement("input");
-  input.type = "file";
-  input.accept = "image/*";
-  input.capture = "environment";
-  input.onchange = () => input.files[0] && readReceipt(K, input.files[0]);
-  input.click();
+  if (file) return readReceipt(K, batchOf([file]));
+  const { h } = K.ui;
+  const picker = (extra) => {
+    const input = h("input", { type: "file", accept: "image/*", hidden: true, ...extra });
+    input.onchange = () => {
+      const files = [...input.files];
+      if (!files.length) return;
+      if (files.length > MOST_RECEIPTS)
+        K.ui.toast(`Up to ${MOST_RECEIPTS} at once: the first ${MOST_RECEIPTS} are used`);
+      readReceipt(K, batchOf(files.slice(0, MOST_RECEIPTS)));
+    };
+    return input;
+  };
+  const camera = picker({ capture: "environment" });
+  const photos = picker({ multiple: true });
+  // A laptop has no camera to point at a receipt: only its files.
+  const phone = matchMedia("(pointer: coarse)").matches;
+  K.ui.openSheet(
+    h("h1", "Add a receipt"),
+    phone
+      ? h("button.primary", { type: "button", onclick: () => camera.click() }, "📷 Take a photo")
+      : null,
+    h(
+      phone ? "button" : "button.primary",
+      { type: "button", onclick: () => photos.click() },
+      "🖼️ Choose from your photos",
+    ),
+    h(
+      "p.muted",
+      "Pick one or several. They're read on this device, and you check each one before it's saved.",
+    ),
+    camera,
+    photos,
+  );
 }
 
-async function readReceipt(K, file) {
+/** Receipts being gone through one after another. */
+const batchOf = (files) => ({ files, at: 0, saved: 0, skipped: 0 });
+
+/** "Receipt 2 of 5", or the plain title when there's only one. */
+const batchTitle = (batch, title) =>
+  batch.files.length > 1 ? `Receipt ${batch.at + 1} of ${batch.files.length}` : title;
+
+/** On to the next receipt, or, after the last of several, how it went. */
+function nextReceipt(K, batch) {
+  batch.at++;
+  if (batch.at < batch.files.length) return readReceipt(K, batch);
+  K.ui.closeSheet();
+  if (batch.files.length > 1)
+    K.ui.toast(
+      `${batch.saved} ${batch.saved === 1 ? "receipt" : "receipts"} saved` +
+        (batch.skipped ? `, ${batch.skipped} skipped` : ""),
+    );
+}
+
+/** Leaves this receipt out; only offered when there are several. */
+const skipButton = (K, batch) =>
+  batch.files.length > 1
+    ? K.ui.h(
+        "button",
+        {
+          type: "button",
+          onclick: () => {
+            batch.skipped++;
+            nextReceipt(K, batch);
+          },
+        },
+        batch.at + 1 < batch.files.length ? "Skip this one" : "Skip and finish",
+      )
+    : null;
+
+/** The day a photo was taken: from the camera's details, or else the file's own date. */
+async function dayOfPhoto(K, cap, file) {
+  const today = K.today();
+  const head = await file.slice(0, 1024 * 1024).arrayBuffer();
+  const changed = file.lastModified ? new Date(file.lastModified) : null;
+  const pad = (n) => String(n).padStart(2, "0");
+  const day =
+    cap.photoTaken(head) ||
+    (changed &&
+      `${changed.getFullYear()}-${pad(changed.getMonth() + 1)}-${pad(changed.getDate())}`);
+  return day && day <= today && day > "2000" ? day : null;
+}
+
+async function readReceipt(K, batch) {
   const { h } = K.ui;
+  const file = batch.files[batch.at];
   const status = h("p.muted", "Reading the receipt on this phone… nothing is sent anywhere.");
-  K.ui.openSheet(h("h1", "Scan a receipt"), status);
+  const skip = skipButton(K, batch);
+  K.ui.openSheet(h("h1", batchTitle(batch, "Scan a receipt")), status, skip);
   const d = K.data();
   const shops = d.payees.map((p) => ({ id: p.id, name: p.name, aliases: p.aliases || [] }));
   const today = K.today();
@@ -1222,13 +1303,21 @@ async function readReceipt(K, file) {
   try {
     ({ canvas, lines } = await readPhoto(K, file, parse, (t) => (status.textContent = t)));
   } catch (e) {
-    status.textContent = `Couldn't read it: ${e.message}`;
+    console.warn("Receipt photo not read", e);
+    status.textContent =
+      e.name === "InvalidStateError" || e.name === "EncodingError"
+        ? "This photo couldn't be opened. iPhone photos (HEIC) may not open on a laptop: add it from the phone instead."
+        : `Couldn't read it: ${e.message}`;
     return;
   }
   const cap = await K.loadParser();
   const read = parse(cap, lines);
   const photo = await smallBlob(canvas);
+  const taken = read.date ? null : await dayOfPhoto(K, cap, file).catch(() => null);
+  if (!status.isConnected) return; // left, or skipped, while it was being read
   checkReceipt(K, {
+    batch,
+    taken,
     canvas,
     lines,
     read,
@@ -1276,7 +1365,19 @@ function checkReceipt(K, st) {
     value: read.total_minor != null ? (read.total_minor / 100).toFixed(2) : "",
     "aria-label": "Total",
   });
-  const date = h("input", { type: "date", value: read.date || K.today(), "aria-label": "Date" });
+  const date = h("input", {
+    type: "date",
+    value: read.date || st.taken || K.today(),
+    "aria-label": "Date",
+  });
+  const dateNote = read.date
+    ? null
+    : h(
+        "p.muted",
+        st.taken && st.taken !== K.today()
+          ? "No date could be read, so this is the day the photo was taken. Check it."
+          : "No date could be read, so this is today. Check it.",
+      );
   const refund = h("input", { type: "checkbox", checked: read.refund });
   // How far to trust the total, in one line.
   const verdict = h("p", { role: "status" });
@@ -1372,6 +1473,65 @@ function checkReceipt(K, st) {
   const returnNote = read.return_days
     ? h("p.muted", `Returns within ${read.return_days} days: a return-by date is added.`)
     : null;
+  // The same photo picked twice, or a receipt already typed in: say so, and let them decide.
+  const twinBox = h("div", { role: "status" });
+  let twinOk = null; // the shop, total and date they said to add anyway
+  const thisOne = () => ({
+    type: refund.checked ? "income" : "expense",
+    date: date.value,
+    amount_minor: K.toMinor(total.value) || 0,
+    payee_id: payeeByText(K, shop.value)?.id ?? null,
+  });
+  async function lookForTwin() {
+    const mine = thisOne();
+    const key = JSON.stringify(mine);
+    if (!mine.date || !mine.amount_minor || twinOk === key) return (fill(twinBox), null);
+    const { txns } = await K.mapi(
+      "GET",
+      `txns?from=${mine.date}&to=${mine.date}&type=${mine.type}&limit=200&q=${(mine.amount_minor / 100).toFixed(2)}`,
+    );
+    const twin = cap.sameReceipt(txns, mine);
+    if (JSON.stringify(thisOne()) !== key) return twin; // changed meanwhile: Save looks again
+    if (!twin) return (fill(twinBox), null);
+    const who = K.byId(K.data().payees, twin.payee_id)?.name || "An entry with no shop";
+    fill(
+      twinBox,
+      h(
+        "p.money-warn",
+        `Already there? ${who}, ${K.fmt(Math.abs(twin.amount_minor), K.byId(d.accounts, twin.account_id)?.currency || K.base())}, on the same day.`,
+      ),
+      h(
+        "button",
+        {
+          type: "button",
+          onclick: () => {
+            twinOk = key;
+            store();
+          },
+        },
+        "It's a different one: save it",
+      ),
+    );
+    return twin;
+  }
+  for (const box of [shop, total, date, refund])
+    box.addEventListener("change", () => lookForTwin().catch(() => {}));
+  async function store() {
+    let ok = false;
+    await K.act(async () => {
+      if (await lookForTwin()) {
+        twinBox.scrollIntoView({ block: "center" });
+        throw new Error("Not saved yet: it looks like it's already there");
+      }
+      const t = await save();
+      ok = true;
+      return t;
+    }, "Receipt saved");
+    if (!ok) return;
+    sessionStorage.setItem(LAST_ACCOUNT, account.value);
+    st.batch.saved++;
+    if (st.batch.files.length > 1) nextReceipt(K, st.batch);
+  }
   async function save() {
     const m = K.toMinor(total.value);
     if (!m || m <= 0) throw new Error("Check the total");
@@ -1453,8 +1613,8 @@ function checkReceipt(K, st) {
   total.addEventListener("input", judge);
   judge();
   K.ui.openSheet(
-    h("h1", "Check what was read"),
-    h("p.muted", "Orange: the total. Blue: the shop. Green: items."),
+    h("h1", batchTitle(st.batch, "Check what was read")),
+    h("p.muted", "Check what was read. Orange: the total. Blue: the shop. Green: items."),
     pic,
     h("label", "Shop"),
     shop,
@@ -1465,6 +1625,7 @@ function checkReceipt(K, st) {
     h("label.money-keep-photo", refund, " This is a refund (money back)"),
     h("label", "Date"),
     date,
+    dateNote,
     h("label", "Account"),
     account,
     returnNote,
@@ -1477,8 +1638,15 @@ function checkReceipt(K, st) {
       : null,
     sizeNote,
     h("label.money-keep-photo", keepPhoto, " Keep the photo too (cleaned, black and white)"),
-    h("button.primary", { type: "button", onclick: () => K.act(save, "Receipt saved") }, "Save"),
+    twinBox,
+    h(
+      "button.primary",
+      { type: "button", onclick: store },
+      st.batch.at + 1 < st.batch.files.length ? "Save, then the next one" : "Save",
+    ),
+    skipButton(K, st.batch),
   );
+  lookForTwin().catch(() => {}); // Save looks again
 }
 
 // ---------- the full entry form ----------

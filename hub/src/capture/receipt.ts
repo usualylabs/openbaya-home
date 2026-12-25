@@ -322,6 +322,72 @@ function readShop(texts: string[], shops: Named[]): { shop: string | null; line:
   );
 }
 
+// ---------- a photo picked later ----------
+
+/**
+ * The day a photo was taken, from the details the camera wrote in it (EXIF, in JPEG and HEIC), or
+ * null. The camera's own clock is used, so it's the day where the photo was taken.
+ */
+export function photoTaken(file: ArrayBuffer): string | null {
+  const b = new Uint8Array(file);
+  const v = new DataView(file);
+  const last = Math.min(b.length, 1024 * 1024) - 14;
+  for (let i = 0; i < last; i++) {
+    // "Exif", two zeros, then the byte order: II or MM.
+    if (b[i] !== 0x45 || b[i + 1] !== 0x78 || b[i + 2] !== 0x69 || b[i + 3] !== 0x66) continue;
+    const at = i + 6;
+    const order = v.getUint16(at);
+    if (order !== 0x4949 && order !== 0x4d4d) continue;
+    const little = order === 0x4949;
+    const u16 = (o: number) => v.getUint16(at + o, little);
+    const u32 = (o: number) => v.getUint32(at + o, little);
+    const tag = (dir: number, id: number): number | null => {
+      for (let n = u16(dir), k = 0; k < n; k++)
+        if (u16(dir + 2 + k * 12) === id) return u32(dir + 2 + k * 12 + 8);
+      return null;
+    };
+    try {
+      const main = u32(4);
+      const sub = tag(main, 0x8769);
+      // Taken, then digitised, then last changed.
+      const where = (sub && (tag(sub, 0x9003) ?? tag(sub, 0x9004))) || tag(main, 0x0132);
+      if (!where) return null;
+      const text = String.fromCharCode(...b.subarray(at + where, at + where + 10));
+      const day = text.replace(/:/g, "-");
+      const ok = /^\d{4}-\d\d-\d\d$/.test(day) && !Number.isNaN(Date.parse(day));
+      return ok && new Date(day).toISOString().startsWith(day) && day > "2000" ? day : null;
+    } catch {
+      return null; // cut short or not really EXIF
+    }
+  }
+  return null;
+}
+
+export interface EntryLike {
+  type: string;
+  date: string;
+  amount_minor: number;
+  payee_id: string | null;
+}
+
+/**
+ * An entry that looks like the same receipt: same day, amount and kind, and the same shop. A shop
+ * missing on either side could be anyone's, so that counts too.
+ */
+export function sameReceipt<E extends EntryLike>(entries: E[], r: EntryLike): E | null {
+  const like = entries.filter(
+    (e) =>
+      e.type === r.type &&
+      e.date === r.date &&
+      Math.abs(e.amount_minor) === Math.abs(r.amount_minor),
+  );
+  return (
+    like.find((e) => e.payee_id && e.payee_id === r.payee_id) ??
+    like.find((e) => !e.payee_id || !r.payee_id) ??
+    null
+  );
+}
+
 // ---------- the whole receipt ----------
 
 /** What a shop taught us: its total line's wording, and its date line's, kept as "total\ndate". */

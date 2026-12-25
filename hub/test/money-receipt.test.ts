@@ -4,7 +4,9 @@ import {
   dateWording,
   hintParts,
   parseReceipt,
+  photoTaken,
   receiptLines,
+  sameReceipt,
   type ReceiptWord,
 } from "../src/capture/receipt";
 import { twoAdults } from "./two-adults";
@@ -179,6 +181,94 @@ describe("teaching a shop", () => {
       total_sure: true,
     });
     expect(hintParts("BALANCE DUE")).toEqual({ total: "balance due", date: "" }); // the older kind
+  });
+});
+
+describe("photos picked later", () => {
+  /** A photo's first bytes, with camera details holding these dates (tag → text). */
+  const jpeg = (little: boolean, main: [number, string][], sub: [number, string][]) => {
+    const b = new Uint8Array(400);
+    const v = new DataView(b.buffer);
+    b.set([0xff, 0xd8, 0xff, 0xe1, 0, 0, 0x45, 0x78, 0x69, 0x66, 0, 0]);
+    const at = 12;
+    v.setUint16(at, little ? 0x4949 : 0x4d4d);
+    v.setUint16(at + 2, 42, little);
+    v.setUint32(at + 4, 8, little);
+    let text = 200;
+    const dir = (o: number, tags: [number, string | number][]) => {
+      v.setUint16(at + o, tags.length, little);
+      tags.forEach(([id, value], k) => {
+        const e = at + o + 2 + k * 12;
+        v.setUint16(e, id, little);
+        if (typeof value === "string") {
+          b.set(new TextEncoder().encode(value), at + text);
+          v.setUint32(e + 8, text, little);
+          text += 20;
+        } else v.setUint32(e + 8, value, little);
+      });
+    };
+    dir(8, sub.length ? [...main, [0x8769, 100]] : main);
+    if (sub.length) dir(100, sub);
+    return b.buffer;
+  };
+
+  it("knows the day a photo was taken, from either kind of camera", () => {
+    for (const little of [true, false]) {
+      const changed: [number, string][] = [[0x0132, "2026:06:19 10:00:00"]];
+      expect(photoTaken(jpeg(little, changed, [[0x9003, "2026:06:12 18:30:00"]]))).toBe(
+        "2026-06-12",
+      );
+      expect(photoTaken(jpeg(little, changed, []))).toBe("2026-06-19");
+    }
+  });
+
+  it("says nothing when there's no date, a silly one, or the details are cut short", () => {
+    expect(photoTaken(new ArrayBuffer(0))).toBeNull();
+    expect(photoTaken(new Uint8Array(500).buffer)).toBeNull();
+    for (const d of ["0000:00:00 00:00:00", "2026:02:31 09:00:00", "    :  :     :  :  "])
+      expect(photoTaken(jpeg(true, [], [[0x9003, d]]))).toBeNull();
+    const whole = jpeg(true, [], [[0x9003, "2026:06:12 18:30:00"]]);
+    for (let n = 0; n < 230; n += 7) expect(() => photoTaken(whole.slice(0, n))).not.toThrow();
+  });
+
+  it("spots a receipt that's already there, and not its lookalikes", () => {
+    const mine = { type: "expense", date: "2026-06-12", amount_minor: 1230, payee_id: "a" };
+    const has = (over: object, me: object = {}) =>
+      sameReceipt([{ ...mine, ...over }], { ...mine, ...me }) !== null;
+    expect(has({})).toBe(true);
+    expect(has({ payee_id: null })).toBe(true);
+    expect(has({}, { payee_id: null })).toBe(true); // a shop not known yet, or misread
+    expect(has({ payee_id: "b" })).toBe(false);
+    expect(has({ date: "2026-06-13" })).toBe(false);
+    expect(has({ amount_minor: 1231 })).toBe(false);
+    expect(has({ type: "income" })).toBe(false);
+  });
+
+  it("finds the entry a receipt would repeat, by its day and amount", async () => {
+    const { alex } = await twoAdults();
+    const account_id = (
+      await alex("POST", "accounts", { name: "Current", type: "current", opening_minor: 0 })
+    ).body.id;
+    for (const [amount_minor, date] of [
+      [1230, "2026-06-12"],
+      [1230, "2026-06-13"],
+      [999, "2026-06-12"],
+    ])
+      expect(
+        (await alex("POST", "txns", { type: "expense", account_id, amount_minor, date })).status,
+      ).toBeLessThan(300);
+    const { txns } = (
+      await alex("GET", "txns?from=2026-06-12&to=2026-06-12&type=expense&limit=200&q=12.30")
+    ).body;
+    expect(txns).toHaveLength(1);
+    expect(
+      sameReceipt(txns, {
+        type: "expense",
+        date: "2026-06-12",
+        amount_minor: 1230,
+        payee_id: null,
+      }),
+    ).toMatchObject({ amount_minor: 1230 });
   });
 });
 
