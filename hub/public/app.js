@@ -1421,7 +1421,7 @@ async function renderMonth(toggle) {
       {
         type: "button",
         "aria-pressed": String(d.date === picked),
-        "aria-label": `${dayLabel(d.date)}: ${events.length} events`,
+        "aria-label": `${dayLabel(d.date)}: ${events.length} ${events.length === 1 ? "event" : "events"}`,
         onclick: () => {
           monthPicked = d.date;
           refresh();

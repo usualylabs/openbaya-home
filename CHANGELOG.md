@@ -4,6 +4,7 @@ Every change to OpenBaya, newest first. Each line is one merged change; the numb
 
 ## 2026-12-25
 
+- Screen readers say "1 event", not "1 events", for a day in the month
 - Two people editing the same event or list item at once: saving sends only what you changed, so it no longer undoes the other person's change
 - Money → Entries: searching for a long phrase (about 50 letters or more) no longer fails, and the same for gift ideas and birthday gift reminders
 - Money no longer accepts days that don't exist, such as 30 February
