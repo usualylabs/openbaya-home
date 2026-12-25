@@ -4,6 +4,9 @@ Every change to OpenBaya, newest first. Each line is one merged change; the numb
 
 ## 2026-12-25
 
+- Money → Settings on a laptop: the two sides stack their own cards, so there is no gap under a short one. On a phone, Reminders now comes after Lock and Other screens
+- Money → Data on a laptop: This week's statement and Receipts waiting are the same height, with no gap under the shorter one
+- Money's menu: Data sits just above Settings, and the screen you're on stands out from the one under the mouse
 - Privacy page in the app: says how the setup workbook, undone imports and Reset treat your data
 - Website: Money tells its whole story, with pictures and a recording, and every phone on the site is now an iPhone with the Dynamic Island
 - Money → Data: one place for everything that comes in or goes out. The week's statement is at the top, then every import, the setup data, moving from another app, and Reset. It replaces Weekly and Import in the menu; adding an account, categories, payees, payee rules, currencies and exchange rates moved here from Home and Settings

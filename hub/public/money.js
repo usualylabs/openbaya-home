@@ -1048,13 +1048,13 @@ async function showSetup() {
 const VIEWS = [
   ["accounts", "home", "Home", "Overview"],
   ["entries", "list", "Entries", "Overview"],
-  ["data", "upload", "Data", "Overview"],
   ["plan", "target", "Plan", "Overview"],
   ["reports", "chart", "Reports", "Overview"],
   ["calendar", "cal", "Calendar", "Overview"],
   ["owed", "users", "Owed", "Family money"],
   ["returns", "back", "Returns", "Family money"],
   ["history", "clock", "History", "Set up"],
+  ["data", "upload", "Data", "Set up"],
   ["settings", "cog", "Settings", "Set up"],
 ];
 
@@ -2573,8 +2573,12 @@ function openPin() {
 async function settings(body) {
   prefetchPasskey("register"); // so "Add a passkey" works from the tap on iPhones
   const { h } = ui;
+  // Two columns that each stack on their own, so a short card leaves no gap under it
+  const left = h("div.money-side");
+  const right = h("div.money-side");
+  put(body, h("div.money-sides", left, right));
   put(
-    body,
+    left,
     h(
       "section.card.mx-setup",
       h("h2", "Setup and imports"),
@@ -2617,8 +2621,7 @@ async function settings(body) {
     .then((m) => m.remindersCard(K(), reminders))
     .catch(() => null);
   put(
-    body,
-    reminders,
+    left,
     h(
       "section.card",
       h("h2", "Lock"),
@@ -2653,8 +2656,8 @@ async function settings(body) {
         "Anyone in the room can hear it. Private accounts are never read.",
       ),
     ),
-    housekeeping(),
   );
+  put(right, reminders, housekeeping());
   try {
     const r = await mapi("GET", "lock/passkeys");
     fill(

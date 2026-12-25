@@ -4200,9 +4200,12 @@ body:has(.mx) .money-group {
     color: rgba(var(--mx-rc), 0.68);
     flex: none;
   }
-  .mx-rail button[aria-current="page"],
   .mx-rail button:hover {
-    background: rgba(var(--mx-rc), 0.12);
+    background: rgba(var(--mx-rc), 0.05);
+    color: rgb(var(--mx-rc));
+  }
+  .mx-rail button[aria-current="page"] {
+    background: rgba(var(--mx-rc), 0.14);
     color: rgb(var(--mx-rc));
   }
   .mx-rail button:focus-visible {
@@ -5223,7 +5226,6 @@ body.waiting::after {
 .money-data-pair {
   display: grid;
   gap: 14px;
-  align-items: start;
   min-width: 0;
 }
 body:has(.mx) .money-data .card {
@@ -5333,4 +5335,28 @@ body:has(.mx) .money-data .card {
 }
 .money-change strong {
   color: var(--paper);
+}
+
+/* Money → Settings: two columns, each stacking its own cards */
+.money-sides {
+  display: grid;
+  grid-column: 1 / -1;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 0 16px;
+  align-items: start;
+  min-width: 0;
+}
+.money-side {
+  min-width: 0;
+}
+@media (min-width: 900px) {
+  .money-sides {
+    grid-template-columns: repeat(auto-fit, minmax(min(100%, 340px), 1fr));
+    gap: 16px;
+  }
+  .money-side {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr);
+    gap: 16px;
+  }
 }
