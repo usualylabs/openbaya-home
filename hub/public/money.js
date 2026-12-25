@@ -624,6 +624,7 @@ async function showLock(reason) {
   render(
     h(
       "div.mx.mx-locked",
+      h("span.brand-mark", { "aria-hidden": "true" }),
       h(
         "section.card.money-lock",
         h("h2", "🔒 Money is locked"),
@@ -670,6 +671,7 @@ function showLockedElsewhere() {
   render(
     h(
       "div.mx.mx-locked",
+      h("span.brand-mark", { "aria-hidden": "true" }),
       h(
         "section.card.money-lock",
         h("h2", "🔒 Money is locked on your other device"),
@@ -707,6 +709,7 @@ function showFirstLock(hasPasskeyApi) {
   render(
     h(
       "div.mx.mx-locked",
+      h("span.brand-mark", { "aria-hidden": "true" }),
       h(
         "section.card.money-lock",
         h("h2", "Lock Money first"),
@@ -977,6 +980,7 @@ async function showSetup() {
   render(
     h(
       "div.mx.mx-locked",
+      h("span.brand-mark", { "aria-hidden": "true" }),
       h(
         "section.card.money-lock.money-setup",
         h("h2", "Set up Money"),
@@ -1222,6 +1226,7 @@ function draw() {
         },
         icon("menu"),
       ),
+      h("span.brand-mark", { "aria-hidden": "true" }),
       h("h1.mx-title", TITLES[view] || current?.[2] || "Money"),
       ui.themePick(),
       h(

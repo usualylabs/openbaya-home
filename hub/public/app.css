@@ -3766,6 +3766,26 @@ body:has(.mx) .theme-pick select {
   align-items: center;
   gap: 8px;
 }
+.mx .brand-mark {
+  flex: none;
+  margin: 0;
+}
+/* Money's header is dark in these light themes, so it takes the mark drawn for a dark one. */
+[data-theme="emerald"] .mx .brand-mark {
+  --logo: url(/brand/logo-money.svg);
+}
+[data-theme="blossom"] .mx .brand-mark {
+  --logo: url(/brand/logo-sunset.svg);
+}
+[data-theme="meadow"] .mx .brand-mark {
+  --logo: url(/brand/logo-forest.svg);
+}
+/* The smallest phones need the room for the buttons. */
+@media (max-width: 359px) {
+  .mx-bar .brand-mark {
+    display: none;
+  }
+}
 .mx-title {
   flex: 1;
   margin: 0;
@@ -4896,6 +4916,10 @@ body:has(.mx) .sheet-body label > select,
   min-height: 60vh;
   padding: 72px 16px 32px;
   background: var(--mx-lock) no-repeat top / 100% 190px;
+}
+.mx.mx-locked > .brand-mark {
+  display: block;
+  margin: -54px auto 18px;
 }
 body:has(.mx) .mx-locked .money-lock {
   max-width: 420px;

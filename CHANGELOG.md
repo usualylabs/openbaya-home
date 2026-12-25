@@ -4,6 +4,7 @@ Every change to OpenBaya, newest first. Each line is one merged change; the numb
 
 ## 2026-12-25
 
+- Money: the OpenBaya logo is on every Money screen, the lock included, in the colours of each theme
 - Fixed: a receipt that needs a look now sends you to Data (it still said Weekly), and the receipt on an entry shows its day in the usual style with a gap between item and price
 - Money → Settings on a laptop: the two sides stack their own cards, so there is no gap under a short one. On a phone, Reminders now comes after Lock and Other screens
 - Money → Data on a laptop: This week's statement and Receipts waiting are the same height, with no gap under the shorter one
