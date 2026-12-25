@@ -4,6 +4,8 @@ Every change to OpenBaya, newest first. Each line is one merged change; the numb
 
 ## 2026-12-25
 
+- Privacy page in the app: says how the setup workbook, undone imports and Reset treat your data
+- Website: Money tells its whole story, with pictures and a recording, and every phone on the site is now an iPhone with the Dynamic Island
 - Money → Data: one place for everything that comes in or goes out. The week's statement is at the top, then every import, the setup data, moving from another app, and Reset. It replaces Weekly and Import in the menu; adding an account, categories, payees, payee rules, currencies and exchange rates moved here from Home and Settings
 - Data → Import history: Undo any import, not only the last. Those that came after it are undone with it, newest first, and you see the list before you say yes. Redo puts them back, until something new is imported. If something was changed since, you're told what would happen first
 - Data → Setup data: download all of it as one Excel workbook, with a tab each for bank accounts, categories, sub-categories, payees, tags, payee rules, currencies and forex rates, with drop-downs. Change, add or remove as many rows as you like and bring it back: you see every change and untick what you don't want before anything is saved. A rename is followed everywhere, something in use is hidden rather than removed, and one Undo takes it all back. The old lists import (CSV) made way for it
