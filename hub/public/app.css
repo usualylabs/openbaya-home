@@ -2488,6 +2488,9 @@ li.menu-special textarea {
 .money-receipt-record td {
   padding: 2px 0;
 }
+.money-receipt-record td + td {
+  padding-left: 12px;
+}
 .money-receipt-record td.money-amt,
 .money-receipt-total {
   text-align: right;

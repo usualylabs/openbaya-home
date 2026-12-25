@@ -1183,7 +1183,7 @@ export function receiptRecordView(K, rec) {
   return h(
     "div.money-receipt-record",
     h("div.title", rec.shop || "Receipt"),
-    rec.date ? h("div.muted", rec.date) : null,
+    rec.date ? h("div.muted", K.day(rec.date)) : null,
     rec.items.length
       ? h(
           "table",
@@ -1401,9 +1401,9 @@ async function keepWaiting(K, files) {
     r.meta.textContent = lost
       ? `Kept, but not its photo: ${lost}`
       : !w.amount_minor
-        ? "Kept, but its total couldn't be read: add it under Weekly"
+        ? "Kept, but its total couldn't be read: add it under Data"
         : read.date
-          ? `Kept · ${K.day(date)}${read.total_sure || read.items_match ? "" : " · check the total under Weekly"}`
+          ? `Kept · ${K.day(date)}${read.total_sure || read.items_match ? "" : " · check the total under Data"}`
           : `Kept · no date read, so ${K.day(date)}`;
     r.meta.classList.toggle("money-warn", !!lost || !w.amount_minor);
   };
