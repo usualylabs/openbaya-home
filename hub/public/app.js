@@ -404,22 +404,38 @@ function eventItem(e, status = null) {
     .join(" · ");
   return h(
     `li.item${status ? `.is-${status}` : ""}`,
-    e.editable
+    e.editable || amAdult()
       ? tappable(
-          () => openEventSheet(e),
-          `${status ? `${STATUS_LABEL[status]}: ` : ""}${time}, ${named(e)}${meta ? `, ${meta}` : ""}. Edit`,
+          () => openEvent(e),
+          `${status ? `${STATUS_LABEL[status]}: ` : ""}${time}, ${named(e)}${meta ? `, ${meta}` : ""}${e.payment ? `, payment, ${e.payment.paid_at ? "paid" : "to pay"}` : ""}. ${e.editable ? "Edit" : "Open"}`,
         )
       : null,
     h("span.bar", { style: { background: colour } }),
     h("span.time", time, status ? h("span.status", STATUS_LABEL[status]) : null),
     h(
       "div.main",
-      h("div.title", e.meta?.critical ? "‼️ " : "", named(e)),
+      h("div.title", e.meta?.critical ? "‼️ " : "", named(e), payTag(e)),
       meta ? h("div.meta", meta) : null,
     ),
     whoDots(e),
   );
 }
+
+const amAdult = () => peopleById().get(state.me?.person_id)?.role !== "child";
+
+/** Your own events open to edit; a linked calendar's only for marking as a payment. */
+function openEvent(e) {
+  if (e.editable) openEventSheet(e);
+  else if (amAdult()) openLinkedSheet(e);
+}
+
+const payTag = (e) =>
+  e.payment
+    ? h(
+        e.payment.paid_at ? "span.pay-tag.paid" : "span.pay-tag",
+        e.payment.paid_at ? "Paid" : "To pay",
+      )
+    : null;
 
 function sourceLabel(kind) {
   return { google: "Google", caldav: "iCloud", ics: "Feed" }[kind] || kind;
@@ -794,6 +810,7 @@ function showApp() {
   tabs.querySelector('[data-tab="money"]').hidden = !adult;
   state.tab = tabFromHash() || state.tab;
   refresh();
+  openPayFromHash();
   clearInterval(state.refreshTimer);
   state.refreshTimer = setInterval(
     () => document.visibilityState === "visible" && !sheetOpen() && quietRefresh(),
@@ -1019,10 +1036,11 @@ async function spentLine(box) {
 }
 
 async function renderToday() {
-  const [agenda, coming, running, daily] = await Promise.all([
+  const [agenda, coming, running, bills, daily] = await Promise.all([
     api("GET", `agenda?from=${localDate()}&days=1`),
     api("GET", "coming-up").catch(() => ({ items: [] })),
     api("GET", "alerts").catch(() => ({ alerts: [] })),
+    api("GET", "payments").catch(() => ({ payments: [] })),
     api("GET", "library/daily").catch(() => ({ items: [] })),
   ]);
   const day = agenda.days[0];
@@ -1076,6 +1094,7 @@ async function renderToday() {
           ),
         )
       : null,
+    paymentsCard(bills.payments),
     moneyLine,
     personCards(day, now),
     h(
@@ -1128,7 +1147,7 @@ function personCards(day, now) {
         ...events.map((e) =>
           h(
             `li${status.get(eventKey(e)) ? `.is-${status.get(eventKey(e))}` : ""}`,
-            { onclick: () => e.editable && openEventSheet(e) },
+            { onclick: () => openEvent(e) },
             h("span.time", e.all_day ? "All day" : clock(e.starts_at)),
             h(
               "div",
@@ -1296,7 +1315,7 @@ async function renderWeekTimes(toggle) {
               width: `calc(${width}% - 2px)`,
               borderLeftColor: e.owner?.colour || "var(--muted)",
             },
-            onclick: () => e.editable && openEventSheet(e),
+            onclick: () => openEvent(e),
           },
           h("b", named(e)),
           h("small", [clock(e.starts_at), e.location].filter(Boolean).join(" · ")),
@@ -1355,7 +1374,7 @@ async function renderWeekTimes(toggle) {
                 {
                   type: "button",
                   style: { borderLeftColor: e.owner?.colour || "var(--muted)" },
-                  onclick: () => e.editable && openEventSheet(e),
+                  onclick: () => openEvent(e),
                 },
                 named(e),
               ),
@@ -3432,6 +3451,7 @@ async function renderFamily() {
     homeEquipment(equipment),
     h("h2", "Reminders"),
     h("ul.list", rules.map(ruleItem)),
+    paymentSettings(),
     criticalSettings(),
     h(
       "p.sub",
@@ -4253,8 +4273,14 @@ function notificationControls(status) {
   );
 }
 
+// Paid or Snooze pressed on a notification while the app is open: show it.
+navigator.serviceWorker?.addEventListener("message", (ev) => {
+  if (ev.data === "payments" && !tabs.hidden && !sheetOpen()) quietRefresh();
+});
+
 // Tapping a notification opens a link like /#today; switch to that tab if the app is already open.
 window.addEventListener("hashchange", () => {
+  if (openPayFromHash()) return;
   const tab = tabFromHash();
   if (!tabs.hidden && tab && tab !== state.tab) {
     state.tab = tab;
@@ -4765,6 +4791,341 @@ function criticalSettings() {
           ),
         ),
       ),
+    ),
+  );
+}
+
+const HOUR_WORDS = {
+  15: "15 minutes",
+  30: "30 minutes",
+  60: "1 hour",
+  120: "2 hours",
+  180: "3 hours",
+};
+const timesWords = (n) => (n === 1 ? "once a day" : `${n} times a day`);
+
+/** Family → Reminders → Payments: how often they remind until they're marked paid. */
+function paymentSettings() {
+  const hh = state.household;
+  const shown = h("p.sub", { role: "status" });
+  const say = () => {
+    const mins = (t) => Number(t.slice(0, 2)) * 60 + Number(t.slice(3));
+    const [a, b] = [mins(hh.pay_from), mins(hh.pay_to)];
+    const at = Array.from({ length: hh.pay_times }, (_, i) => {
+      const m = Math.round(a + (hh.pay_times > 1 ? ((b - a) / (hh.pay_times - 1)) * i : 0));
+      return `${String(Math.floor(m / 60)).padStart(2, "0")}:${String(m % 60).padStart(2, "0")}`;
+    });
+    shown.textContent = `Reminds at ${at.length > 1 ? `${at.slice(0, -1).join(", ")} and ${at.at(-1)}` : at[0]}.`;
+  };
+  const save = async (body, el) => {
+    try {
+      Object.assign(hh, await api("PATCH", "household", body));
+      say();
+      toast("Saved");
+    } catch (e) {
+      toast(e.message);
+      const k = Object.keys(body)[0];
+      el.value = String(hh[k]); // back to what's kept
+    }
+  };
+  const pick = (key, label, options) =>
+    h(
+      "select",
+      {
+        "aria-label": label,
+        onchange: (ev) => save({ [key]: Number(ev.target.value) }, ev.target),
+      },
+      options.map(([v, l]) => h("option", { value: String(v), selected: v === hh[key] }, l)),
+    );
+  const time = (key, label) =>
+    h("input", {
+      type: "time",
+      value: hh[key],
+      "aria-label": label,
+      onchange: (ev) => save({ [key]: ev.target.value }, ev.target),
+    });
+  say();
+  return h(
+    "div.critical-settings",
+    h("h3", "💳 Payments"),
+    h(
+      "p.sub",
+      "Events ticked as a payment keep reminding the adults they're for, every day, until someone marks them paid. On Android the notification has Paid and Snooze buttons; on an iPhone, tap it to choose.",
+    ),
+    h(
+      "div.row",
+      h(
+        "label",
+        "Remind ",
+        pick(
+          "pay_times",
+          "Reminders a day",
+          [1, 2, 3, 4, 5, 6].map((n) => [n, timesWords(n)]),
+        ),
+      ),
+      h(
+        "label",
+        "Starting ",
+        pick("pay_before", "When they start", [
+          [0, "the day it's due"],
+          [1, "a day before"],
+          [2, "2 days before"],
+          [3, "3 days before"],
+          [7, "a week before"],
+        ]),
+      ),
+    ),
+    h(
+      "div.row",
+      h("label", "First at ", time("pay_from", "First reminder")),
+      h("label", "Last at ", time("pay_to", "Last reminder")),
+      h(
+        "label",
+        "Snooze button ",
+        pick(
+          "pay_snooze",
+          "How long Snooze waits",
+          Object.entries(HOUR_WORDS).map(([v, l]) => [Number(v), l]),
+        ),
+      ),
+    ),
+    shown,
+  );
+}
+
+const payAct = (item, what, minutes) => api("POST", "payments", { item, do: what, minutes });
+
+/** Today: what's still to pay, with Paid beside each. Tapping one offers the rest. */
+function paymentsCard(list) {
+  if (!list.length) return null;
+  return card(
+    h("h2", "To pay"),
+    h(
+      "ul.list",
+      list.map((p) =>
+        h(
+          "li.item.pay-row",
+          h(
+            "div.main",
+            tappable(() => openPaymentSheet(p.item), `${p.title}. ${payState(p)}. Snooze and more`),
+            h("div.title", `💳 ${p.title}`),
+            h(p.overdue ? "div.meta.overdue" : "div.meta", payState(p)),
+          ),
+          h(
+            "button.primary",
+            {
+              type: "button",
+              "aria-label": `Mark ${p.title} paid`,
+              onclick: async (ev) => {
+                ev.currentTarget.disabled = true;
+                await markPaid(p);
+              },
+            },
+            "Paid",
+          ),
+        ),
+      ),
+    ),
+  );
+}
+
+const payState = (p) =>
+  [
+    p.due,
+    p.snoozed_until ? `snoozed until ${historyWhen(p.snoozed_until)}` : null,
+    p.stopped ? "reminders stopped for you" : null,
+  ]
+    .filter(Boolean)
+    .join(" · ");
+
+async function markPaid(p) {
+  try {
+    await payAct(p.item, "paid");
+    toast(`${p.title}: paid`, () =>
+      payAct(p.item, "unpaid").then(refresh, (e) => toast(e.message)),
+    );
+  } catch (e) {
+    toast(e.message);
+  }
+  refresh();
+}
+
+/** Tapping a payment's notification opens /#pay=…: the choices an iPhone can't show on it. */
+function openPayFromHash() {
+  const m = /^#pay=(.+)$/.exec(location.hash);
+  if (!m || tabs.hidden) return false;
+  // Something half typed isn't lost to a notification without asking.
+  if (sheetOpen() && typed && !confirm("Close without saving?")) return true;
+  history.replaceState(null, "", "/#today");
+  state.tab = "today";
+  refresh();
+  openPaymentSheet(decodeURIComponent(m[1]));
+  return true;
+}
+
+async function openPaymentSheet(item) {
+  let p;
+  try {
+    p = (await api("GET", "payments")).payments.find((x) => x.item === item);
+  } catch (e) {
+    return toast(e.message);
+  }
+  if (!p) return toast("That one is already paid, or it isn't there any more");
+  const go = (what, minutes, said) => async () => {
+    try {
+      const r = await payAct(item, what, minutes);
+      closeSheet();
+      toast(r.snoozed_until ? `Snoozed until ${historyWhen(r.snoozed_until)}` : said);
+      refresh();
+    } catch (e) {
+      toast(e.message);
+    }
+  };
+  openSheet(
+    h("h1", `💳 ${p.title}`),
+    h("p.sub", payState(p)),
+    h(
+      "button.primary.wide",
+      { type: "button", onclick: () => (closeSheet(), markPaid(p)) },
+      "Paid",
+    ),
+    h("h2", "Snooze"),
+    h(
+      "div.chips",
+      [
+        [30, "30 minutes"],
+        [60, "1 hour"],
+        [180, "3 hours"],
+        ["tomorrow", "Until tomorrow"],
+      ].map(([v, l]) => h("button.chip", { type: "button", onclick: go("snooze", v) }, l)),
+    ),
+    p.stopped
+      ? null
+      : h(
+          "button.wide",
+          { type: "button", onclick: go("stop", undefined, "No more reminders for you") },
+          "Got it, stop reminding me",
+        ),
+    h(
+      "p.sub",
+      "Paid stops it for everyone. Snooze and Got it are only for you, and it stays under To pay until it's paid.",
+    ),
+  );
+}
+
+/** The payment tick box, with how often it reminds, for the event form and linked events. */
+function paymentFields(on, times) {
+  const hh = state.household;
+  const box = h("input", { type: "checkbox", id: "epay", checked: on });
+  const often = h(
+    "select",
+    { id: "epaytimes" },
+    h("option", { value: "" }, `The family's setting (${timesWords(hh.pay_times ?? 3)})`),
+    [1, 2, 3, 4, 5, 6].map((n) =>
+      h("option", { value: String(n), selected: n === times }, timesWords(n)),
+    ),
+  );
+  const more = h(
+    "div.pay-more",
+    h("label", { for: "epaytimes" }, "Payment reminders"),
+    often,
+    h(
+      "p.sub",
+      `Between ${hh.pay_from ?? "09:00"} and ${hh.pay_to ?? "20:00"}, every day until it's paid. Change the times in Family → Reminders → Payments.`,
+    ),
+  );
+  const sync = () => (more.hidden = !box.checked);
+  box.addEventListener("change", sync);
+  sync();
+  return {
+    box,
+    nodes: [
+      h("label.check.payment", { for: "epay" }, box, " 💳 Payment: keep reminding until it's paid"),
+      more,
+    ],
+    times: () => Number(often.value) || null,
+  };
+}
+
+/** Under a payment that's saved: whether it's paid, and changing that. */
+function paidRow(e) {
+  if (!e.payment) return null;
+  const { item, paid_at: at, paid_by: by } = e.payment;
+  return h(
+    "div.row.paid-row",
+    h("span", at ? `✅ Paid${by ? ` by ${by}` : ""}, ${historyWhen(at)}` : "Not paid yet"),
+    h(
+      "button",
+      {
+        type: "button",
+        onclick: async () => {
+          closeSheet();
+          if (!at) return markPaid({ item, title: e.title });
+          await payAct(item, "unpaid").then(
+            () => toast("Marked as not paid"),
+            (err) => toast(err.message),
+          );
+          refresh();
+        },
+      },
+      at ? "Not paid after all" : "Mark as paid",
+    ),
+  );
+}
+
+/** An event from a linked calendar can't be changed here, but it can be marked as a payment. */
+function openLinkedSheet(e) {
+  const pay = paymentFields(Boolean(e.payment), e.payment?.times);
+  const all = h("input", { type: "checkbox", id: "epayall", checked: Boolean(e.payment?.all) });
+  const allRow = h(
+    "label.check",
+    { for: "epayall" },
+    all,
+    ` Every later "${e.title}" in the calendar too`,
+  );
+  const sync = () => (allRow.hidden = !pay.box.checked);
+  pay.box.addEventListener("change", sync);
+  sync();
+  const err = h("p.error");
+  const day = e.all_day ? e.starts_at.slice(0, 10) : localDate(e.starts_at);
+  openSheet(
+    h(
+      "form",
+      {
+        onsubmit: async (ev) => {
+          ev.preventDefault();
+          try {
+            await api("PUT", "payments/mark", {
+              title: e.title,
+              starts_at: e.starts_at,
+              on: pay.box.checked,
+              times: pay.times(),
+              all: all.checked,
+            });
+            closeSheet();
+            toast("Saved");
+            refresh();
+          } catch (x) {
+            err.textContent = x.message;
+          }
+        },
+      },
+      h("h1", e.title),
+      h(
+        "p.sub",
+        [dayLabel(day), e.all_day ? "All day" : clock(e.starts_at), forNames(e), e.location]
+          .filter(Boolean)
+          .join(" · "),
+      ),
+      h(
+        "p.sub",
+        `From your ${sourceLabel(e.source)} calendar, so its name and time are changed there.`,
+      ),
+      paidRow(e),
+      pay.nodes,
+      allRow,
+      err,
+      h("button.primary.wide", { type: "submit" }, "Save"),
     ),
   );
 }
@@ -6261,6 +6622,8 @@ function copyDraft(e) {
     remind: e.remind,
     meta: e.meta?.born ? { born: e.meta.born } : undefined,
     critical: e.meta?.critical === true,
+    payment: e.meta?.payment === true,
+    pay_times: e.meta?.pay_times,
     copy: true,
   };
 }
@@ -6290,6 +6653,10 @@ function openEventSheet(existing, draft) {
     id: "ecritical",
     checked: existing?.meta?.critical === true || draft?.critical === true,
   });
+  const pay = paymentFields(
+    existing ? existing.meta?.payment === true : draft?.payment === true,
+    existing?.meta?.pay_times ?? draft?.pay_times,
+  );
   const allDay = h("input", {
     type: "checkbox",
     checked: existing?.all_day || draft?.all_day || false,
@@ -6421,6 +6788,7 @@ function openEventSheet(existing, draft) {
   const showGone = () =>
     (gone.textContent =
       !isEdit &&
+      !pay.box.checked &&
       repeat.value === "none" &&
       date.value &&
       (allDay.checked
@@ -6436,7 +6804,7 @@ function openEventSheet(existing, draft) {
     if (!startChosen && date.value) start.value = usualStart(date.value);
     showGone();
   });
-  for (const box of [untilDay, allDay, repeat]) box.addEventListener("change", showGone);
+  for (const box of [untilDay, allDay, repeat, pay.box]) box.addEventListener("change", showGone);
   showGone();
   // Remind me: any of these, per event.
   const remindPicked = new Set(
@@ -6579,6 +6947,17 @@ function openEventSheet(existing, draft) {
       else delete meta.critical;
       body.meta = Object.keys(meta).length ? meta : null;
     }
+    if (pay.box.checked || existing?.meta?.payment) {
+      const meta = { ...(existing?.meta ?? {}), ...(body.meta ?? {}) };
+      // A cleared critical tick stays cleared: the merge above starts from what was saved.
+      if (!critical.checked) delete meta.critical;
+      delete meta.pay_times;
+      if (pay.box.checked) {
+        meta.payment = true;
+        if (pay.times()) meta.pay_times = pay.times();
+      } else delete meta.payment;
+      body.meta = Object.keys(meta).length ? meta : null;
+    }
     if (!isEdit && repeat.value !== "none") {
       body.repeat = repeat.value;
       if (repeatUntil.value) body.repeat_until = repeatUntil.value;
@@ -6665,6 +7044,8 @@ function openEventSheet(existing, draft) {
         " ‼️ Critical: keep alerting until someone taps Got it",
       ),
       criticalNote(critical, () => who.value()),
+      amAdult() ? pay.nodes : null,
+      isEdit && amAdult() ? paidRow(existing) : null,
       h("label", "Who's it for (tap more than one if it's for several)"),
       who,
       h("label", { for: "eloc" }, "Where"),

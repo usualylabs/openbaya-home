@@ -17,6 +17,8 @@ export interface Notice {
   critical?: boolean;
   /** Path that acknowledges a critical notice, e.g. /api/v0/alerts/ack?id=…&key=… */
   ack?: string;
+  /** A payment: Paid and Snooze buttons, each posting to act with &do=… */
+  pay?: { act: string; snooze: number };
   /** What the Echos hear instead, or null when it's private and they mustn't hear it at all. */
   voice?: { title: string; body?: string } | null;
 }

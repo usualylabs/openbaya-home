@@ -3,6 +3,7 @@ import { openChores, type ChoreView } from "./chores";
 import { byDay, eventsBetween, loadPeople, onDay, today, type EventView } from "./events";
 import type { Ctx } from "./household";
 import { bad, json } from "./http";
+import { withPayments } from "./payments";
 import { dinnerLine, mealsBetween } from "./meals";
 import { addDays, clock, isDate, shortDay } from "./time";
 
@@ -15,7 +16,7 @@ export async function getAgenda(url: URL, ctx: Ctx): Promise<Response> {
   const person = url.searchParams.get("person");
 
   const now = today(ctx);
-  let events = await eventsBetween(ctx, from, days);
+  let events = await withPayments(ctx, await eventsBetween(ctx, from, days));
   if (person) events = events.filter((e) => e.for_ids.includes(person));
   const last = addDays(from, days - 1);
   let chores = await openChores(ctx, last);

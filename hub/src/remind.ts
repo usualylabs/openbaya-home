@@ -7,6 +7,7 @@ import { eventsBetween, type EventView } from "./events";
 import type { Ctx } from "./household";
 import { bad, newId } from "./http";
 import { notifyPerson, type Notice } from "./notify";
+import { paidItems, payItem } from "./payments";
 import { startCritical } from "./critical";
 import { addDays, clock, localDate, zonedToUtc } from "./time";
 
@@ -147,6 +148,14 @@ export async function runEventAlerts(env: Env, ctx: Ctx, now: number): Promise<n
     (e) => e.remind?.length || e.meta?.critical === true,
   );
   if (!events.length) return 0;
+  // Paid early: its own reminders have nothing left to say.
+  const paid = await paidItems(
+    env,
+    ctx.householdId,
+    events
+      .filter((e) => e.meta?.payment === true)
+      .map((e) => ({ item: payItem(e), starts_at: e.starts_at })),
+  );
   const { results: people } = await env.DB.prepare(
     "SELECT id, role FROM person WHERE household_id = ?",
   )
@@ -155,6 +164,7 @@ export async function runEventAlerts(env: Env, ctx: Ctx, now: number): Promise<n
   const adults = people.filter((p) => p.role === "adult").map((p) => p.id);
   let sent = 0;
   for (const e of events) {
+    if (paid.has(payItem(e))) continue;
     // A critical event with no reminder chosen alerts when it starts.
     const critical = e.meta?.critical === true;
     const codes = e.remind?.length ? e.remind : critical ? ["start"] : [];

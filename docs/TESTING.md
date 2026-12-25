@@ -219,6 +219,12 @@ In the demo hub (`npm run dev` in `hub`, port 8800, with a demo family and **inv
 - [ ] Nothing is sent twice after a cron retry or a deploy (the `claim()` keys).
 - [ ] Push subscribe and unsubscribe on a device; a dead subscription is cleaned up (`push.test.ts`).
 - [ ] **Critical alerts** (`critical.test.ts`): repeat every Family gap (30 s, 1, 2 or 5 min) up to the Family count (1 to 10); go to each person it is for who has notifications, else the adults; stay on screen and buzz; **Got it** (on the notification, tapping it, or the red banner on Today) stops them for everyone; a wrong ack key is refused; a deleted, done or un-critical item stops by itself; Echos announce it once, not every repeat; 30-second gaps work inside the one-minute cron.
+- [ ] **Payments** (`payments.test.ts`): 💳 Payment shows on a new event, an existing one and a copy, for adults only; ticked, it reminds at the family's times (or its own number a day) from the day it's due, every day, overdue included, until **Paid**. Unticking, deleting or paying stops it, its own Remind me reminders included; moved to a new date it's due again. Each date of a repeating payment is paid on its own.
+- [ ] Payments go to the adults it's for who have notifications on, else every adult; never to a child's phone, a TV or an Echo. **Paid** is for everyone; **Snooze** and **Got it** are only for the person who tapped.
+- [ ] Payment notifications: Paid and Snooze on Android; pressed with no connection, the notification comes back and says it wasn't saved; tapping it (the only way on an iPhone) opens Paid, Snooze (30 minutes, 1 hour, 3 hours, until tomorrow) and Got it, whether the app was open or closed. A wrong key is refused.
+- [ ] Today → **To pay** lists what's due and overdue, with Paid and Undo; events show **To pay** or **Paid**, and the event says who paid it and when.
+- [ ] Payments from a linked calendar: tapping the event offers the tick box, for one date or every later one of the name; the tick and Paid survive every sync; one deleted in the calendar stops, one too old for the calendar is still chased.
+- [ ] Family → Reminders → **Payments**: times a day, first and last time, when they start and the Snooze button save, and the line under them shows the times of day; a last time before the first is refused.
 - [ ] **(I)** Deleting an event or a person stops their reminders.
 
 ### VOX: voice
@@ -366,6 +372,8 @@ In the demo hub (`npm run dev` in `hub`, port 8800, with a demo family and **inv
 - [ ] Reports on a phone: Save / CSV / Excel / Print sit on their own row with full words; "Before:" is on its own line under the total.
 - [ ] Laptop: the app tabs run down the left on every tab and the bottom bar is gone; on a phone the bottom bar is unchanged. In Money the icon rail stays put while scrolling, with Lock visible.
 - [ ] Money → Data → Setup data opens Accounts, Categories, Payees, Payee rules and Currencies; the rail shows Data as current there and "‹ Data" goes back. Settings has one row that leads to Data, and Home offers "Add your accounts" only while there are none.
+- [ ] Laptop (1500 and 1024 wide): Money → Settings stacks each side on its own, with no gap under a short card; This week's statement and Receipts waiting in Data are the same height. Phone: Setup and imports, Lock, Other screens, Reminders, Housekeeping, in that order.
+- [ ] Money's menu, laptop and phone: History, Data, Settings are the last three. With the mouse on another item, the screen you're on still stands out.
 - [ ] Data, the workbook: Download, open in Excel: eight tabs with drop-downs. Rename a category, add a payee, change a rate, delete a row, save and choose the file: each change is listed with what it was; the deleted row starts unticked; an unticked category unticks what needs it. Save, then Undo: all as before; Redo: all back (automated: money-data.test.ts, money-data-screen.test.ts).
 - [ ] Data, the workbook spoilt: two names swapped, a twin name, a misspelt category, a wrong date or amount: listed by tab and row under "passed over", and the rest can go in. An unchanged file says nothing is different (automated: money-data-hostile.test.ts).
 - [ ] Data, the wrong file: the weekly sheet under Setup data, the workbook under This week's statement or Migration import, an old .xls, one with a password, an empty one and one cut short each say what to do (automated in part: money-data-hostile.test.ts).
@@ -409,6 +417,8 @@ In the demo hub (`npm run dev` in `hub`, port 8800, with a demo family and **inv
 - [ ] Weekly, the Excel sheet: Download, open it in Excel; the account, type, category, tags, shop and transfer to cells drop down with the family's own lists; paste a bank's lines, headings included, on the green cell; fill in a few cells on the left; save and choose the file. What was typed is beside the right lines, a category that doesn't exist is asked about, and "Leave out" leaves it out (automated: money-weekly.test.ts).
 - [ ] Weekly, matching: a line with a receipt shows it; the same amount at two shops goes by the shop's name; a round sum under another name, or a tip, is offered with the receipt's name on a button; an entry typed earlier only gets what it was missing; a due bill is marked paid (automated: money-weekly.test.ts).
 - [ ] Weekly, saving: the numbers match "Statement saved", the entry shows the receipt, and choosing the same file again has nothing to save. "Undo it all" removes the entries, empties what it filled in and puts the receipts back to waiting (automated: money-weekly.test.ts).
+- [ ] A saved entry's receipt: its day reads like 23 Dec, and there's a clear gap between each item and its price on a phone. A photo whose total can't be read says to add it under Data.
+- [ ] The OpenBaya logo shows on every Money screen, laptop and phone, and above the lock card; it's clear to see in all eleven themes. On a phone under 360 wide it leaves the header so the buttons keep their size.
 - [ ] Weekly, other files: a bank's CSV with no sheet works; a credit card file that shows spending as plain numbers is turned round by itself, and Swap turns it back; "Turn day and month round" changes the dates and turning it again brings them back; a file with unknown headings asks which column is which, once.
 - [ ] Weekly, half-way: change a line, look at Entries, come back: the change is still there. Let Money lock, unlock, save: nothing is lost or doubled.
 - [ ] Weekly, changes kept: change a line's shop, category and note, then Swap twice, turn the dates twice and use Change the columns: the changes are still there. Empty a shop or category that was worked out: it stays empty.
@@ -459,6 +469,8 @@ In the demo hub (`npm run dev` in `hub`, port 8800, with a demo family and **inv
 - [ ] Demo test keys added for a check are deleted afterwards (none left in the demo database).
 - [ ] Docs in step: each recent feature (for example the Library, YouTube, the yellow light, Do not disturb) is mentioned wherever it belongs: both READMEs, the public USER-GUIDE.md, INSTALL.md and PRIVACY.md, the app's privacy page and the website pages (see docs/RELEASE-SYNC.md).
 - [ ] Website (usualylabs.github.io): home, OpenBaya, Guide, Install, Privacy, How it works, the tour video, Interactive HTMLs and Android apps all load; screenshots keep their phone shape (not stretched) on every page; How it works is linked from every OpenBaya page; no real names or schools.
+- [ ] Website → Money: the recording plays and has controls, its pictures load, and each claim (apps recognised, preview, Undo and Redo, reports, forecast, no bank login) is still true in the app.
+- [ ] `docs/REGISTER.md` has this release's requests, bugs and decisions, with no names, places or health details.
 - [ ] The changed files are copied to the public repository (`openbaya-home`), with its docs updated.
 
 ## 7. Backwards compatibility checks

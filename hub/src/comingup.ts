@@ -2,6 +2,7 @@
 // lead time (a birthday a week out, a renewal two months out), or that have prep items
 // to do this week. Today's "Coming up" section and the Friday look-ahead push (#60)
 // both use this, so they always agree.
+import { withPayments } from "./payments";
 import type { Env } from "./env";
 import { eventsBetween, KINDS, type EventView, type Kind } from "./events";
 import type { Ctx } from "./household";
@@ -68,7 +69,10 @@ export async function comingUp(
 ): Promise<ComingItem[]> {
   const horizon = Math.max(PREP_WINDOW, ...Object.values(leads));
   const tomorrow = addDays(today, 1);
-  const events = await eventsBetween(ctx, tomorrow, horizon);
+  // A payment made early has nothing left to come up.
+  const events = (await withPayments(ctx, await eventsBetween(ctx, tomorrow, horizon))).filter(
+    (e) => !e.payment?.paid_at,
+  );
   const dated = events
     .map((event) => {
       const date = event.all_day

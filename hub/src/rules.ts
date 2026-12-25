@@ -2,6 +2,7 @@
 // The cron runs every minute; notification_log makes each reminder go out at most once.
 import { dinnerFor, speech } from "./agenda";
 import { runEventAlerts, runThankYous } from "./remind";
+import { runPayments } from "./payments";
 import { runCriticalChores } from "./critical";
 import { mealsBetween } from "./meals";
 import { openChores } from "./chores";
@@ -741,7 +742,7 @@ export async function runRules(env: Env, now = Date.now()): Promise<number> {
     // Rules read the calendar as the household, not as any one device.
     const ctx: Ctx = { env, householdId: hh.id, deviceId: "", personId: null, tz: hh.timezone };
     // Each on its own, so one that fails never holds back the others.
-    for (const job of [runEventAlerts, runThankYous, runCriticalChores] as const)
+    for (const job of [runEventAlerts, runPayments, runThankYous, runCriticalChores] as const)
       try {
         const n = await job(env, ctx, now);
         if (job !== runCriticalChores) sent += n;

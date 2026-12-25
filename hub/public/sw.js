@@ -1,5 +1,5 @@
 // App shell cache so the app opens instantly and offline. API calls always go to the network.
-const CACHE = "openbaya-shell-v123";
+const CACHE = "openbaya-shell-v124";
 // PDF and photo readers (~7 MB): cached on first use, kept across app updates.
 const READERS = "openbaya-readers-v1";
 const SHELL = [
@@ -140,6 +140,30 @@ async function receiveShare(request) {
   return Response.redirect("/?shared", 303);
 }
 
+const waitWords = (mins) => (mins % 60 ? `${mins} min` : `${mins / 60} h`);
+
+/** Paid or Snooze pressed on a payment's notification. If the hub can't be reached, it says so. */
+async function payButton(what, data) {
+  try {
+    const res = await fetch(`${data.pay.act}&do=${what}`, { method: "POST" });
+    if (!res.ok && res.status !== 404) throw new Error(res.status);
+    for (const c of await self.clients.matchAll({ type: "window" })) c.postMessage("payments");
+  } catch {
+    await self.registration.showNotification(data.title, {
+      body: "That wasn't saved: no connection. Try again.",
+      tag: data.tag,
+      icon: "/icon-192.png",
+      badge: "/icon-192.png",
+      data,
+      requireInteraction: true,
+      actions: [
+        { action: "paid", title: "Paid" },
+        { action: "snooze", title: `Snooze ${waitWords(data.pay.snooze)}` },
+      ],
+    });
+  }
+}
+
 // Web Push (issue #17). The hub sends an encrypted JSON payload: { title, body, url, tag }.
 self.addEventListener("push", (event) => {
   let data = {};
@@ -154,7 +178,13 @@ self.addEventListener("push", (event) => {
       tag: data.tag,
       icon: "/icon-192.png",
       badge: "/icon-192.png",
-      data: { url: data.url || "/", ack: data.ack },
+      data: {
+        url: data.url || "/",
+        ack: data.ack,
+        pay: data.pay,
+        title: data.title,
+        tag: data.tag,
+      },
       // Critical: stays until tapped, buzzes again on every repeat, with a Got it button.
       ...(data.critical
         ? {
@@ -164,12 +194,28 @@ self.addEventListener("push", (event) => {
             actions: [{ action: "ack", title: "Got it" }],
           }
         : {}),
+      // A payment: stays until dealt with. iPhones show no buttons, so tapping opens the choices.
+      ...(data.pay
+        ? {
+            requireInteraction: true,
+            renotify: Boolean(data.tag),
+            actions: [
+              { action: "paid", title: "Paid" },
+              { action: "snooze", title: `Snooze ${waitWords(data.pay.snooze)}` },
+            ],
+          }
+        : {}),
     }),
   );
 });
 
 self.addEventListener("notificationclick", (event) => {
   event.notification.close();
+  const { pay } = event.notification.data || {};
+  if (pay && (event.action === "paid" || event.action === "snooze")) {
+    event.waitUntil(payButton(event.action, event.notification.data));
+    return;
+  }
   // Tapping a critical notification, or its Got it, stops the repeats for everyone.
   const ack = event.notification.data?.ack;
   const acked = ack ? fetch(ack, { method: "POST" }).catch(() => {}) : Promise.resolve();

@@ -1645,6 +1645,42 @@ h1 .rename {
     animation: none;
   }
 }
+/* Payments: the tag on an event, and To pay on Today. */
+.check.payment {
+  font-weight: 600;
+}
+.pay-tag {
+  display: inline-block;
+  margin-left: 8px;
+  padding: 1px 8px;
+  border-radius: 999px;
+  border: 1px solid currentColor;
+  font-size: 0.75rem;
+  font-weight: 600;
+  white-space: nowrap;
+  vertical-align: 1px;
+  color: var(--bad);
+}
+.pay-tag.paid {
+  color: var(--ok);
+}
+.pay-row .primary {
+  flex: none;
+  width: auto;
+  padding-inline: 22px;
+}
+.pay-row .meta.overdue {
+  color: var(--bad);
+}
+.paid-row {
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+}
+.paid-row button {
+  flex: none;
+  width: auto;
+}
 .critical-settings .row {
   flex-wrap: wrap;
   align-items: center;

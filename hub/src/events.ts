@@ -88,6 +88,15 @@ export interface EventView {
   remind?: string[] | null;
   /** Birthdays with a birth year (meta.born): the age they turn that day. */
   turns?: number | null;
+  /** Marked as a payment (added by withPayments): paid or not, and its own reminders a day. */
+  payment?: {
+    item: string;
+    times: number | null;
+    /** A linked calendar's event: every later one of this name is marked too. */
+    all: boolean;
+    paid_at: string | null;
+    paid_by: string | null;
+  };
 }
 
 /** The age a birthday's person turns on that date, from meta.born (a year). */

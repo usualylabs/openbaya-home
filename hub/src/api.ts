@@ -42,6 +42,7 @@ import {
 } from "./library";
 import type { Env } from "./env";
 import { createEvent, deleteEvent, updateEvent } from "./events";
+import { actFromNotice, actOnPayment, listPayments, markLinked } from "./payments";
 import { ackAlert, getSource, listAlerts, putSource, testCritical } from "./critical";
 import {
   addPerson,
@@ -226,6 +227,9 @@ export const routes: [string, RegExp, Handler][] = [
     new RegExp(`^events/${ID}/source$`),
     historied("event", "source", (r, c, p) => putSource(p[0]!, r, c)),
   ],
+  ["GET", /^payments$/, (_r, c) => listPayments(c)],
+  ["POST", /^payments$/, (r, c) => actOnPayment(r, c)],
+  ["PUT", /^payments\/mark$/, (r, c) => markLinked(r, c)],
   ["GET", /^alerts$/, (_r, c) => listAlerts(c)],
   ["POST", new RegExp(`^alerts/${ID}/ack$`), (_r, c, p) => ackAlert(c.env, p[0]!, null, c)],
   ["DELETE", new RegExp(`^events/${ID}$`), replanning((r, c, p) => deleteEvent(p[0]!, c, r))],
@@ -583,6 +587,8 @@ export async function handleApi(request: Request, env: Env): Promise<Response> {
     // A critical notification's Got it: the key in the link is the permission.
     if (request.method === "POST" && path === "alerts/ack")
       return await ackAlert(env, url.searchParams.get("id") ?? "", url.searchParams.get("key"));
+    // A payment notification's Paid or Snooze, likewise.
+    if (request.method === "POST" && path === "payments/act") return await actFromNotice(env, url);
     if (request.method === "POST" && path === "pair/tv") return await startTvPair(env);
     if (request.method === "POST" && path === "pair/tv/poll") return await pollTvPair(request, env);
     if (request.method === "GET" && path === "status") {

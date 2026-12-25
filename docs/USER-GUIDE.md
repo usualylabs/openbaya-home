@@ -36,15 +36,16 @@ The next seven days, or a month view. Tap a day to see it, tap an event to edit 
 
 ## Events
 
-| Field                   |                                                                                                                                                                         |
-| ----------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| **What, When, All day** | The basics. The day of the week is shown as you pick a date.                                                                                                            |
-| **Repeats**             | Daily, weekly, fortnightly, monthly or yearly, until a date if you like. When you change or delete one, choose this one, a few weeks (holidays) or this and later ones. |
-| **Remind me**           | At the start, 15 or 30 minutes, 1 or 2 hours, a day or a week before, the evening before, or that morning. Several at once.                                             |
-| **Who's it for**        | Tap one or more people. Each of them sees it on their card, in their agenda and gets its reminders.                                                                     |
-| **Where, Kind**         | Kinds: birthday, appointment, school, social, bins, festival, renewal, other.                                                                                           |
-| **Born in (year)**      | Birthdays only: shows the age they turn. Birthdays repeat yearly and remind the evening before and that morning by default.                                             |
-| **Prep**                | Things to do before: they appear in the Car park and Coming up.                                                                                                         |
+| Field                   |                                                                                                                                                                                                                                |
+| ----------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| **What, When, All day** | The basics. The day of the week is shown as you pick a date.                                                                                                                                                                   |
+| **Repeats**             | Daily, weekly, fortnightly, monthly or yearly, until a date if you like. When you change or delete one, choose this one, a few weeks (holidays) or this and later ones.                                                        |
+| **Remind me**           | At the start, 15 or 30 minutes, 1 or 2 hours, a day or a week before, the evening before, or that morning. Several at once.                                                                                                    |
+| **💳 Payment**          | Keeps reminding the adults it's for, several times a day, until someone taps **Paid**. Works on events already in the calendar and on those from a linked calendar. **Payment reminders** gives this one its own number a day. |
+| **Who's it for**        | Tap one or more people. Each of them sees it on their card, in their agenda and gets its reminders.                                                                                                                            |
+| **Where, Kind**         | Kinds: birthday, appointment, school, social, bins, festival, renewal, other.                                                                                                                                                  |
+| **Born in (year)**      | Birthdays only: shows the age they turn. Birthdays repeat yearly and remind the evening before and that morning by default.                                                                                                    |
+| **Prep**                | Things to do before: they appear in the Car park and Coming up.                                                                                                                                                                |
 
 ## Lists
 
@@ -87,6 +88,13 @@ Family → Reminders lists them; tap one to change when it runs or who gets it:
 - **Event reminder** (before timed events), **Morning summary**, **Bins out tonight**,
   **Renewals coming up**, **Due today**, **Week ahead**, **Load next year's calendars**.
 - Each event's own **Remind me** choices, birthdays, and gift thank-yous.
+- **Payments**: events ticked **💳 Payment** remind from the day they're due, 3 times a day between
+  09:00 and 20:00 to start with, overdue ones included, until someone marks them paid. Change the
+  times, how early they start and how long Snooze waits in Family → Reminders → **Payments**.
+  - On Android the notification has **Paid** and **Snooze** buttons. iPhones don't show buttons for
+    web apps: tap the notification for the same choices.
+  - **Paid** stops it for everyone. **Snooze** and **Got it, stop reminding me** are only for you.
+  - Today lists what's still **To pay**. Paid by mistake? **Undo**, or open the event.
 - **How far ahead things show in Coming up**, per kind.
 
 Each phone turns notifications on under Family → This device (on iPhone, open the app from the

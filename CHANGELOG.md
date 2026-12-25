@@ -4,6 +4,8 @@ Every change to OpenBaya, newest first. Each line is one merged change; the numb
 
 ## 2026-12-25
 
+- Payments: tick 💳 Payment on any event, new or already there, and it keeps reminding the adults it's for, several times a day, until someone marks it paid. Android notifications have Paid and Snooze buttons; on an iPhone, tap the notification for the same choices, plus Got it (stop reminding only me). Today lists what's still To pay. How many times a day, the hours, how early it starts and how long Snooze waits are in Family → Reminders → Payments, and one event can have its own number
+- Events from a linked calendar (Google, iCloud, .ics) can be ticked as payments too, just the one date or every later one of that name; tapping one now opens it
 - Money: the OpenBaya logo is on every Money screen, the lock included, in the colours of each theme
 - Fixed: a receipt that needs a look now sends you to Data (it still said Weekly), and the receipt on an entry shows its day in the usual style with a gap between item and price
 - Money → Settings on a laptop: the two sides stack their own cards, so there is no gap under a short one. On a phone, Reminders now comes after Lock and Other screens

@@ -5,6 +5,7 @@ import { bad, HttpError, json, newId, nowIso, oneOf, optString, readJson, reqStr
 import { randomCode, randomToken, safeEqual, sha256Hex } from "./secrets";
 import { isTimeZone } from "./time";
 import { readGap } from "./critical";
+import { readPaySettings } from "./payments";
 
 export interface Ctx {
   env: Env;
@@ -259,7 +260,7 @@ function parsePerson(value: unknown, index: number) {
 
 export async function householdView(env: Env, householdId: string) {
   const household = await env.DB.prepare(
-    "SELECT id, name, timezone, clock, tv_theme, voice_daily_limit, alert_repeats, alert_gap, quiet_from, quiet_to, quiet_days FROM household WHERE id = ?",
+    "SELECT id, name, timezone, clock, tv_theme, voice_daily_limit, alert_repeats, alert_gap, quiet_from, quiet_to, quiet_days, pay_times, pay_from, pay_to, pay_before, pay_snooze FROM household WHERE id = ?",
   )
     .bind(householdId)
     .first<{
@@ -274,6 +275,11 @@ export async function householdView(env: Env, householdId: string) {
       quiet_from: string | null;
       quiet_to: string | null;
       quiet_days: string | null;
+      pay_times: number;
+      pay_from: string;
+      pay_to: string;
+      pay_before: number;
+      pay_snooze: number;
     }>();
   const people = await env.DB.prepare(
     "SELECT id, display_name, colour, role FROM person WHERE household_id = ? ORDER BY rowid",
@@ -467,6 +473,15 @@ export async function updateHousehold(request: Request, ctx: Ctx): Promise<Respo
     sets.push("alert_gap = ?");
     values.push(readGap(body.alert_gap));
   }
+  if (Object.keys(body).some((k) => k.startsWith("pay_"))) {
+    const now = await ctx.env.DB.prepare("SELECT pay_from, pay_to FROM household WHERE id = ?")
+      .bind(ctx.householdId)
+      .first<{ pay_from: string; pay_to: string }>();
+    for (const [column, value] of readPaySettings(body, now!)) {
+      sets.push(`${column} = ?`);
+      values.push(value);
+    }
+  }
   if (sets.length)
     await ctx.env.DB.prepare(`UPDATE household SET ${sets.join(", ")} WHERE id = ?`)
       .bind(...values, ctx.householdId)
@@ -640,7 +655,7 @@ export async function pair(request: Request, env: Env): Promise<Response> {
 
 export { assertPerson };
 
-async function personRole(
+export async function personRole(
   env: Env,
   householdId: string,
   personId: string | null | undefined,
@@ -835,6 +850,9 @@ export const FAMILY_DATA_TABLES = [
   "library_chunk",
   "library_item",
   "critical_alert",
+  "payment_alert",
+  "payment_state",
+  "payment_mark",
   "event_source",
   "notification_log",
   "voice_notice",

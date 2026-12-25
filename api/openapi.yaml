@@ -618,6 +618,28 @@ paths:
                   chores: { type: array, items: { $ref: "#/components/schemas/Chore" } }
                   speech: { type: string, example: "Three things today. School run at 8:15..." }
 
+  /api/v0/payments:
+    get:
+      summary: Payments due or overdue and not yet paid, with this person's own snooze or stop
+      responses:
+        "200":
+          {
+            description: "{ payments: [{ item, title, day, overdue, due, snoozed_until, stopped }] }",
+          }
+        "403": { $ref: "#/components/responses/Error" }
+    post:
+      summary: Mark a payment paid or not paid (for everyone), or snooze or stop it (for yourself)
+      description: "Body: { item, do: paid|unpaid|snooze|stop, minutes?: 15|30|60|120|180|tomorrow }. Adults only."
+      responses:
+        "200": { description: Done }
+        "403": { $ref: "#/components/responses/Error" }
+  /api/v0/payments/mark:
+    put:
+      summary: Tick an event from a linked calendar as a payment, one date or every later one
+      description: "Body: { title, starts_at, on, times?, all? }. Our own events use meta.payment and meta.pay_times instead. Adults only."
+      responses:
+        "200": { description: Done }
+        "403": { $ref: "#/components/responses/Error" }
   /api/v0/events:
     post:
       summary: Create an event (written to the household's write-target calendar)
