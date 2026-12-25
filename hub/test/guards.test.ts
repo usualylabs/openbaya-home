@@ -63,7 +63,7 @@ describe("guards: no key, no entry", () => {
 });
 
 describe("guards: pairing codes", () => {
-  it("a code works once, and not after its 3 minutes", async () => {
+  it("a code works once, and not after its 30 seconds", async () => {
     const home = await setUpHome();
     const code = (await call("POST", "/api/v0/pair/code", { token: home.token })).body.code;
     const device = { kind: "phone", platform: "ios", name: "New" };
@@ -72,15 +72,56 @@ describe("guards: pairing codes", () => {
 
     const late = await call("POST", "/api/v0/pair/code", { token: home.token });
     const left = Date.parse(late.body.expires_at) - Date.now();
-    expect(left).toBeGreaterThan(2.5 * 60_000);
-    expect(left).toBeLessThanOrEqual(3 * 60_000);
+    expect(left).toBeGreaterThan(20_000);
+    expect(left).toBeLessThanOrEqual(30_000);
     await testEnv.DB.prepare("UPDATE pair_code SET expires_at = '2000-01-01T00:00:00Z'").run();
     expect(
       (await call("POST", "/api/v0/pair", { body: { code: late.body.code, device } })).status,
     ).toBe(400);
   });
 
-  it("a TV code also lasts 3 minutes", async () => {
+  it("a crowd of guesses sent at once still only gets ten tries", async () => {
+    const home = await setUpHome();
+    const code = (await call("POST", "/api/v0/pair/code", { token: home.token })).body.code;
+    const device = { kind: "phone", platform: "ios", name: "Stranger" };
+    const wrong = (i: number) => String((Number(code) + 1 + i) % 1_000_000).padStart(6, "0");
+    const tries = Array.from({ length: 40 }, (_, i) => (i === 39 ? code : wrong(i)));
+    const got = await Promise.all(
+      tries.map((c) => call("POST", "/api/v0/pair", { body: { code: c, device } })),
+    );
+    const row = await testEnv.DB.prepare("SELECT attempts FROM pair_code").first<{
+      attempts: number;
+    }>();
+    expect(row?.attempts).toBe(10);
+    expect(got.every((r) => r.status === 400)).toBe(true);
+  });
+
+  it("nobody outside the family can ask for a code, nor can a TV, a guest TV or a speaker", async () => {
+    const home = await setUpHome();
+    expect((await call("POST", "/api/v0/pair/code")).status).toBe(401);
+    expect((await call("POST", "/api/v0/pair/code", { token: "x".repeat(43) })).status).toBe(401);
+    const link = await call("POST", "/api/v0/alexa/link", { token: home.token });
+    const speaker = link.body.endpoint.split("/").pop();
+    const tv = async (guest_until?: string) => {
+      const s = (await call("POST", "/api/v0/pair/tv")).body;
+      await call("POST", "/api/v0/pair/tv/confirm", {
+        token: home.token,
+        body: { code: s.code, guest_until },
+      });
+      return (await call("POST", "/api/v0/pair/tv/poll", { body: { id: s.id, secret: s.secret } }))
+        .body.token;
+    };
+    const week = new Date(Date.now() + 7 * 864e5).toISOString();
+    for (const token of [speaker, await tv(), await tv(week)]) {
+      expect((await call("POST", "/api/v0/pair/code", { token })).status).toBe(403);
+      const s = (await call("POST", "/api/v0/pair/tv")).body;
+      expect(
+        (await call("POST", "/api/v0/pair/tv/confirm", { token, body: { code: s.code } })).status,
+      ).toBe(403);
+    }
+  });
+
+  it("a TV code lasts 3 minutes", async () => {
     await setUpHome();
     const tv = await call("POST", "/api/v0/pair/tv");
     expect(tv.status).toBe(201);

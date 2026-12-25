@@ -4,6 +4,9 @@ Every change to OpenBaya, newest first. Each line is one merged change; the numb
 
 ## 2026-12-25
 
+- Guest TVs: change when one ends, sooner or later, any time while it's connected (Family → Devices → the TV)
+- Codes for adding a device last 30 seconds instead of 3 minutes; the sheet shows a fresh one each time, for up to 3 minutes
+- Security: the ten-try limit on joining codes now holds even when many guesses are sent at the same instant, and only a phone or laptop (not a TV or Alexa) can ask for a code or let a TV in
 - Screen readers say "1 event", not "1 events", for a day in the month
 - Two people editing the same event or list item at once: saving sends only what you changed, so it no longer undoes the other person's change
 - Money → Entries: searching for a long phrase (about 50 letters or more) no longer fails, and the same for gift ideas and birthday gift reminders

@@ -910,14 +910,16 @@ async function castTarget(ctx: Ctx, asked: unknown): Promise<string> {
 async function castView(ctx: Ctx, target: string): Promise<Response> {
   const c = await castRow(ctx, target);
   const elsewhere = ctx.guest || ctx.kind === "tv" ? undefined : await otherCasts(ctx, target);
-  if (!live(c)) return json({ showing: null, tv: target, elsewhere });
+  // A guest TV hears here when its end time is changed on a phone.
+  const guest_until = ctx.guest ? ctx.expiresAt : undefined;
+  if (!live(c)) return json({ showing: null, tv: target, elsewhere, guest_until });
   const item = await ctx.env.DB.prepare(
     `SELECT id, card_id, title, type, mime, size, pages, youtube_id, playlist, note, days, for_ids, view_key,
             thumb, position, created_at, updated_at FROM library_item WHERE id = ?`,
   )
     .bind(c.item_id)
     .first<ItemRow>();
-  if (!item) return json({ showing: null, tv: target, elsewhere });
+  if (!item) return json({ showing: null, tv: target, elsewhere, guest_until });
   return json({
     showing: await withSteps(ctx, item),
     tv: target,
@@ -928,6 +930,7 @@ async function castView(ctx: Ctx, target: string): Promise<Response> {
     seq: c.seq,
     until: c.until,
     elsewhere,
+    guest_until,
   });
 }
 

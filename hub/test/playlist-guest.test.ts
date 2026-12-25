@@ -255,3 +255,52 @@ describe("Library: playlists of Library items", () => {
     expect(p.playlist).toHaveLength(2);
   });
 });
+
+describe("Guest TV: its end time can be moved while it's connected", () => {
+  it("later or sooner, from a phone, and the TV hears about it", async () => {
+    const home = await setUpHome();
+    const at = (days: number) => new Date(Date.now() + days * 864e5).toISOString();
+    const tv = await pairTv(home, at(2));
+    const move = (guest_until: unknown, token = home.token, id = tv.id) =>
+      call("PATCH", `/api/v0/devices/${id}`, { token, body: { guest_until } });
+
+    for (const when of [at(20), at(1)]) {
+      const res = await move(when);
+      expect(res.status).toBe(200);
+      expect(res.body.expires_at).toBe(when);
+      const cast = await call("GET", "/api/v0/library/cast", { token: tv.token });
+      expect(cast.body.guest_until).toBe(when);
+    }
+    // Renaming leaves the end alone.
+    const before = (await move(at(3))).body.expires_at;
+    const named = await call("PATCH", `/api/v0/devices/${tv.id}`, {
+      token: home.token,
+      body: { name: "Cottage TV" },
+    });
+    expect(named.body.expires_at).toBe(before);
+
+    for (const bad of [at(-1), at(40), null, 5, "soon"])
+      expect((await move(bad)).status, String(bad)).toBe(400);
+    // The guest TV can't give itself longer, and a home TV has no end to change.
+    expect((await move(at(9), tv.token)).status).toBe(403);
+    const homeTv = await pairTv(home);
+    expect((await move(at(9), homeTv.token)).status).toBe(403);
+    expect((await move(at(9), home.token, homeTv.id)).status).toBe(400);
+  });
+
+  it("once it has ended it can't be brought back", async () => {
+    const home = await setUpHome();
+    const tv = await pairTv(home, new Date(Date.now() + 864e5).toISOString());
+    await testEnv.DB.prepare(
+      "UPDATE device SET expires_at = '2020-01-01T00:00:00.000Z' WHERE id = ?",
+    )
+      .bind(tv.id)
+      .run();
+    const res = await call("PATCH", `/api/v0/devices/${tv.id}`, {
+      token: home.token,
+      body: { guest_until: new Date(Date.now() + 864e5).toISOString() },
+    });
+    expect(res.status).toBe(404);
+    expect((await call("GET", "/api/v0/library/cast", { token: tv.token })).status).toBe(401);
+  });
+});

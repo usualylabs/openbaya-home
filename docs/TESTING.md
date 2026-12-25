@@ -88,7 +88,7 @@ Automated, from the repository root:
 - [ ] CI (`.github/workflows/ci.yml`) is green on the pull request.
 - [ ] **Guards** (`hub/test/guards.test.ts`) are green. They must never be loosened to make a change pass:
   - every signed-in route refuses a request without a device key (a new route is checked automatically);
-  - a removed device is locked out at once; pairing codes work once and last 3 minutes;
+  - a removed device is locked out at once; pairing codes work once and last 30 seconds (a TV's own code 3 minutes), get ten tries in total even when guessed all at once, and can't be asked for by a stranger, a TV or a speaker;
   - only the primary phone, typing the family name, can clear or factory reset;
   - broken or oversized input gets a 4xx, never a 500; unknown ids give 404;
   - text that looks like code is stored as text; source pictures must be real images; colours must be real colours;
@@ -121,6 +121,8 @@ In the demo hub (`npm run dev` in `hub`, port 8800, with a demo family and **inv
 - [ ] Library: Show the playlist on the TV: the bar says "Video 1 of 3"; Next and Back on the phone move it; right and left on the TV remote move it; at the end of a video the next one plays; after the last the TV goes back to the calendar.
 - [ ] Guest TV: Add a TV, tick Guest TV, pick an end. The TV shows only "Ready to show" with its end time: no clock date, views, names or calendar, and 1 to 5 do nothing. Family → Devices shows "guest until …".
 - [ ] Guest TV: with a home TV and a guest TV, Show on TV offers All home TVs, each TV and the guest TV (🧳). Sent to the guest TV, the home TV doesn't show it; sent to All home TVs, the guest TV doesn't. The Library page shows a banner for each with its own Remote and Stop.
+- [ ] Guest TV: Family → Devices → the guest TV → Guest until: move it later and sooner, Save; Devices and the TV's own screen show the new time without reconnecting. Past times and more than 31 days are refused; a home TV has no such field.
+- [ ] Add a device: the code counts down from 30 seconds and changes by itself, with the QR code; the old code is refused; after 3 minutes it stops and offers Show a new code.
 - [ ] Guest TV: set its end a few minutes ahead: after it the TV goes back to the pairing code and it's gone from Devices. Its key can't read the agenda, Library list, gifts or chores (403), or work as an Alexa link.
 - [ ] Library: an item set Every day shows on Today under Practice today; tick it: the streak counts.
 - [ ] Capture a PDF with Keep the original in Library → Plans ticked: after Add it is in Plans. Untick it: nothing is kept. Cancel: nothing is kept.

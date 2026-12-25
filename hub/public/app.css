@@ -1793,6 +1793,7 @@ form.rename {
 }
 form.rename label {
   flex: 1;
+  margin-bottom: 0;
 }
 form.rename button {
   width: auto;
@@ -2081,6 +2082,10 @@ li.menu-special textarea {
 }
 .guest-tv .quiet-times {
   padding-left: 0;
+}
+.guest-tv .quiet-times button {
+  width: auto;
+  color: var(--paper);
 }
 .guest-tv .quiet-times input {
   width: auto;

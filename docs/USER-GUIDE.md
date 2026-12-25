@@ -172,7 +172,8 @@ switch views (in the Library: arrows and OK to open, Back to close), **0** or th
 **Guest TVs** (a holiday rental, a friend's house): Family → **+ Add a TV**, tick **Guest TV** and
 pick when it ends (up to a month). It sees nothing of the family, no calendar, names, lists or
 Library: it waits with "Ready to show" and shows only what a phone sends it. At the end time its key
-stops working and it disappears from Devices; remove it sooner there.
+stops working and it disappears from Devices. Staying longer or leaving early? Family → Devices →
+the TV → **Guest until** changes the end at any time while it's connected.
 
 ## Asking Alexa
 

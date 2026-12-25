@@ -3111,7 +3111,7 @@ function openTvPairSheet() {
     h("label", "Until", h("span.quiet-times", guestDate, guestTime)),
     h(
       "small.muted",
-      "A guest TV sees nothing of your family: no calendar, names, lists or Library. It only shows what you send it from a phone, and at this time its key stops working and it's removed. You can remove it sooner from Devices.",
+      "A guest TV sees nothing of your family: no calendar, names, lists or Library. It only shows what you send it from a phone, and at this time its key stops working and it's removed. You can change this time later: Family → Devices.",
     ),
   );
   const guest = h("input", {
@@ -3132,10 +3132,8 @@ function openTvPairSheet() {
           try {
             let guestUntil;
             if (guest.checked) {
-              const t = new Date(`${guestDate.value}T${guestTime.value || "11:00"}`);
-              if (!guestDate.value || Number.isNaN(t.getTime()))
-                throw new Error("Pick when it ends");
-              guestUntil = t.toISOString();
+              if (!guestDate.value) throw new Error("Pick when it ends");
+              guestUntil = zonedInstant(guestDate.value, guestTime.value || "11:00");
             }
             await api("POST", "pair/tv/confirm", {
               code: code.value.trim(),
@@ -7003,6 +7001,52 @@ function echoSettings(hh) {
   ];
 }
 
+/** Family → Devices → a guest TV: move its end time, sooner or later, while it's connected. */
+function guestEndForm(d) {
+  const at = new Date(
+    Date.parse(d.expires_at) + offsetMinutes(Date.parse(d.expires_at), tz()) * 60000,
+  );
+  const date = h("input", {
+    type: "date",
+    required: true,
+    value: at.toISOString().slice(0, 10),
+    "aria-label": "Last day",
+  });
+  const time = h("input", {
+    type: "time",
+    required: true,
+    value: at.toISOString().slice(11, 16),
+    "aria-label": "Time it ends",
+  });
+  const err = h("p.error", { role: "alert" });
+  return h(
+    "form.guest-tv",
+    {
+      onsubmit: async (ev) => {
+        ev.preventDefault();
+        err.textContent = "";
+        try {
+          const now = await api("PATCH", `devices/${d.id}`, {
+            guest_until: zonedInstant(date.value, time.value),
+          });
+          toast(`Guest until ${guestEnd(now.expires_at)}`);
+          closeSheet();
+          refresh();
+        } catch (e) {
+          err.textContent = e.message;
+        }
+      },
+    },
+    h(
+      "label",
+      "Guest until",
+      h("span.quiet-times", date, time, h("button", { type: "submit" }, "Save")),
+    ),
+    h("small.muted", "Up to 31 days from now. At this time the TV's key stops working."),
+    err,
+  );
+}
+
 function openDeviceSheet(d) {
   const hh = state.household;
   const meIsPrimary = hh.devices.some((x) => x.id === state.me.device_id && x.is_primary);
@@ -7034,6 +7078,7 @@ function openDeviceSheet(d) {
   openSheet(
     title,
     rename,
+    d.guest ? guestEndForm(d) : null,
     d.kind === "speaker" ? echoSettings(hh) : null,
     h(
       "p.sub",
@@ -7113,45 +7158,85 @@ function qrBox(link) {
   return box;
 }
 
+/**
+ * Family → Add a device. A code lasts 30 seconds; while the sheet is open a fresh one takes its
+ * place, for 3 minutes, so a code left on a screen soon stops working.
+ */
 async function openPairSheet() {
-  openSheet(h("h1", "Add a device"), h("p.loading", "Getting a code…"));
-  try {
-    const { code, expires_at } = await api("POST", "pair/code");
-    const left = h("p.sub", { style: { textAlign: "center" } });
-    const tick = () => {
-      const secs = Math.max(0, Math.round((Date.parse(expires_at) - Date.now()) / 1000));
-      left.textContent = secs
-        ? `Expires in ${Math.floor(secs / 60)}:${String(secs % 60).padStart(2, "0")}`
-        : "Expired. Close and try again.";
-      if (!secs || sheet.hidden) clearInterval(timer);
-    };
-    const timer = setInterval(tick, 1000);
-    tick();
-    openSheet(
-      h("h1", "Add a device"),
-      h("p", "On the new phone, scan this with the camera:"),
-      qrBox(`${location.origin}/#join=${code}`),
-      h("p", `Or open ${location.host} on the new phone or TV and enter this code:`),
-      h("div.code", code),
-      left,
-      h(
-        "button.primary",
-        {
-          onclick: () => {
-            closeSheet();
-            refresh();
-          },
+  const code = h("div.code", "······");
+  const qr = h("div");
+  const left = h("p.sub", { style: { textAlign: "center" } });
+  const err = h("p.error", { role: "alert" });
+  const more = h(
+    "button",
+    { type: "button", hidden: true, onclick: () => start() },
+    "Show a new code",
+  );
+  const body = h(
+    "div",
+    h("h1", "Add a device"),
+    h("p", "On the new phone, scan this with the camera:"),
+    qr,
+    h("p", `Or open ${location.host} on the new phone or laptop and enter this code:`),
+    code,
+    left,
+    err,
+    more,
+    h(
+      "button.primary",
+      {
+        type: "button",
+        onclick: () => {
+          closeSheet();
+          refresh();
         },
-        "Done",
-      ),
-    );
-  } catch (e) {
-    openSheet(
-      h("h1", "Add a device"),
-      h("p.error", e.message),
-      h("button", { onclick: closeSheet }, "Close"),
-    );
-  }
+      },
+      "Done",
+    ),
+  );
+  const open = () => body.isConnected && !sheet.hidden;
+  let timer;
+  let stopAt = 0;
+  const stop = (message) => {
+    clearInterval(timer);
+    code.textContent = "······";
+    qr.replaceChildren();
+    left.textContent = message;
+    more.hidden = false;
+  };
+  const next = async () => {
+    clearInterval(timer);
+    left.textContent = "Getting a code…";
+    try {
+      const got = await api("POST", "pair/code");
+      if (!open()) return;
+      // Counted on this phone's own clock, in case it doesn't agree with the hub's.
+      const until = Date.now() + got.seconds * 1000;
+      code.textContent = got.code;
+      qr.replaceChildren(qrBox(`${location.origin}/#join=${got.code}`));
+      const tick = () => {
+        if (!open()) return clearInterval(timer);
+        const secs = Math.max(0, Math.ceil((until - Date.now()) / 1000));
+        left.textContent = `A new code in ${secs} ${secs === 1 ? "second" : "seconds"}`;
+        if (secs) return;
+        if (Date.now() >= stopAt || document.hidden) stop("That code has expired.");
+        else next();
+      };
+      timer = setInterval(tick, 1000);
+      tick();
+    } catch (e) {
+      stop("");
+      err.textContent = e.message;
+    }
+  };
+  const start = () => {
+    stopAt = Date.now() + 170_000;
+    more.hidden = true;
+    err.textContent = "";
+    return next();
+  };
+  openSheet(body);
+  await start();
 }
 
 function openSourceSheet() {

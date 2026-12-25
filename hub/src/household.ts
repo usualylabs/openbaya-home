@@ -26,7 +26,7 @@ const ROLES = ["adult", "child"] as const;
 const COLOUR_RE = /^#[0-9a-fA-F]{6}$/;
 const PALETTE = ["#ff6a2b", "#4f8cff", "#4fd1a5", "#c77dff", "#ffb347", "#ff5c8a"];
 
-const PAIR_CODE_MINUTES = 3;
+const PAIR_CODE_SECONDS = 30;
 const PAIR_MAX_ATTEMPTS = 10;
 
 /** Resolves the bearer token to a device, or null. */
@@ -513,15 +513,17 @@ export async function updatePerson(id: string, request: Request, ctx: Ctx): Prom
 export async function updateDevice(id: string, request: Request, ctx: Ctx): Promise<Response> {
   const body = await readJson(request);
   const row = await ctx.env.DB.prepare(
-    "SELECT id, kind, platform, name, room, person_id, last_seen_at, critical_alerts FROM device WHERE id = ? AND household_id = ?",
+    "SELECT id, kind, platform, name, room, person_id, last_seen_at, critical_alerts, guest, expires_at FROM device WHERE id = ? AND household_id = ? AND (expires_at IS NULL OR expires_at > ?)",
   )
-    .bind(id, ctx.householdId)
+    .bind(id, ctx.householdId, nowIso())
     .first<{
       id: string;
       name: string;
       room: string | null;
       person_id: string | null;
       critical_alerts: number;
+      guest: number;
+      expires_at: string | null;
     }>();
   if (!row) throw new HttpError(404, "not_found");
   const name = body.name === undefined ? row.name : reqString(body, "name", 60);
@@ -550,21 +552,40 @@ export async function updateDevice(id: string, request: Request, ctx: Ctx): Prom
     bad("bad_critical_alerts", "true or false");
   const critical =
     body.critical_alerts === undefined ? row.critical_alerts : body.critical_alerts ? 1 : 0;
+  // A guest TV's end can move either way while it's still connected; after it, the key is dead.
+  let expiresAt = row.expires_at;
+  if (body.guest_until !== undefined) {
+    if (!row.guest) bad("not_a_guest", "Only a guest TV has an end time");
+    if (ctx.kind !== "phone")
+      throw new HttpError(403, "phones_only", "Change this from a phone or laptop");
+    expiresAt = parseGuestUntil(body.guest_until);
+  }
   await ctx.env.DB.prepare(
-    "UPDATE device SET name = ?, room = ?, person_id = ?, critical_alerts = ?, adult_ok = COALESCE(?, adult_ok) WHERE id = ?",
+    "UPDATE device SET name = ?, room = ?, person_id = ?, critical_alerts = ?, adult_ok = COALESCE(?, adult_ok), expires_at = ? WHERE id = ?",
   )
-    .bind(name, room, personId, critical, adultOk, id)
+    .bind(name, room, personId, critical, adultOk, expiresAt, id)
     .run();
   // A device that changes hands starts again with Money: its unlocked sessions end.
   if (personId !== row.person_id)
     await ctx.env.DB.prepare("DELETE FROM money_session WHERE device_id = ?").bind(id).run();
-  return json({ ...row, name, room, person_id: personId, critical_alerts: Boolean(critical) });
+  return json({
+    ...row,
+    name,
+    room,
+    person_id: personId,
+    critical_alerts: Boolean(critical),
+    guest: Boolean(row.guest),
+    expires_at: expiresAt,
+  });
 }
 
 /** POST /api/v0/pair/code: a paired device asks for a code to add another one. */
 export async function createPairCode(ctx: Ctx): Promise<Response> {
+  // Not a TV on the wall or a speaker's key: only a phone or laptop can let another device in.
+  if (ctx.kind !== "phone")
+    throw new HttpError(403, "phones_only", "Add devices from a phone or laptop");
   const code = randomCode();
-  const expiresAt = new Date(Date.now() + PAIR_CODE_MINUTES * 60_000).toISOString();
+  const expiresAt = new Date(Date.now() + PAIR_CODE_SECONDS * 1000).toISOString();
   await ctx.env.DB.batch([
     ctx.env.DB.prepare("DELETE FROM pair_code WHERE expires_at < ?").bind(nowIso()),
     ctx.env.DB.prepare(
@@ -577,7 +598,7 @@ export async function createPairCode(ctx: Ctx): Promise<Response> {
       (await isAdultDevice(ctx)) ? 1 : 0,
     ),
   ]);
-  return json({ code, expires_at: expiresAt });
+  return json({ code, expires_at: expiresAt, seconds: PAIR_CODE_SECONDS });
 }
 
 /** POST /api/v0/pair: a new device swaps a code for its own token. */
@@ -588,18 +609,18 @@ export async function pair(request: Request, env: Env): Promise<Response> {
   const device = parseDevice(body.device);
   const now = nowIso();
 
-  const row = await env.DB.prepare(
-    "SELECT id, household_id, by_adult FROM pair_code WHERE code_hash = ? AND expires_at > ? AND attempts < ?",
+  // Every try is counted on every live code before it's compared, in one step, so 6 digits can't
+  // be brute-forced, not even by sending many guesses at the same instant.
+  const { results: live } = await env.DB.prepare(
+    `UPDATE pair_code SET attempts = attempts + 1 WHERE expires_at > ? AND attempts < ?
+      RETURNING id, household_id, by_adult, code_hash`,
   )
-    .bind(await sha256Hex(code), now, PAIR_MAX_ATTEMPTS)
-    .first<{ id: string; household_id: string; by_adult: number }>();
-  if (!row) {
-    // Every miss uses up a try on every live code, so 6 digits can't be brute-forced.
-    await env.DB.prepare("UPDATE pair_code SET attempts = attempts + 1 WHERE expires_at > ?")
-      .bind(now)
-      .run();
-    throw new HttpError(400, "bad_code", "Code is wrong or expired");
-  }
+    .bind(now, PAIR_MAX_ATTEMPTS)
+    .all<{ id: string; household_id: string; by_adult: number; code_hash: string }>();
+  const hash = await sha256Hex(code);
+  const row = live.find((c) => c.code_hash === hash);
+  if (!row)
+    throw new HttpError(400, "bad_code", "Code is wrong or expired. Type the one showing now.");
   await assertPerson(env, row.household_id, device.person_id);
   if (!row.by_adult && (await personRole(env, row.household_id, device.person_id)) === "adult")
     throw new HttpError(
@@ -662,21 +683,28 @@ export async function startTvPair(env: Env): Promise<Response> {
   return json({ id, code, secret, expires_at: expiresAt }, 201);
 }
 
+/** When a guest TV's key stops: at least a minute from now, at most GUEST_MAX_DAYS away. */
+function parseGuestUntil(value: unknown): string {
+  const t = typeof value === "string" ? Date.parse(value) : NaN;
+  if (!Number.isFinite(t) || t <= Date.now() + 60_000 || t > Date.now() + GUEST_MAX_DAYS * 864e5)
+    bad("bad_guest_until", `A guest TV can stay from a few minutes up to ${GUEST_MAX_DAYS} days`);
+  return new Date(t).toISOString();
+}
+
 /** POST /api/v0/pair/tv/confirm {code, name?, room?}: a paired phone accepts the TV's code. */
 export async function confirmTvPair(request: Request, ctx: Ctx): Promise<Response> {
+  if (ctx.kind !== "phone")
+    throw new HttpError(403, "phones_only", "Add a TV from a phone or laptop");
   const body = await readJson(request);
   const code = body.code;
   if (typeof code !== "string" || !/^\d{6}$/.test(code)) bad("bad_code");
   const name = optString(body, "name", 60) ?? "TV";
   const room = optString(body, "room", 60) ?? null;
   const now = nowIso();
-  let guestUntil: string | null = null;
-  if (body.guest_until !== undefined && body.guest_until !== null) {
-    const t = Date.parse(String(body.guest_until));
-    if (!Number.isFinite(t) || t <= Date.now() + 60_000 || t > Date.now() + GUEST_MAX_DAYS * 864e5)
-      bad("bad_guest_until", `A guest TV can stay from a few minutes up to ${GUEST_MAX_DAYS} days`);
-    guestUntil = new Date(t).toISOString();
-  }
+  const guestUntil =
+    body.guest_until === undefined || body.guest_until === null
+      ? null
+      : parseGuestUntil(body.guest_until);
   const res = await ctx.env.DB.prepare(
     `UPDATE tv_pair SET household_id = ?, name = ?, room = ?, guest_until = ?
       WHERE code_hash = ? AND expires_at > ? AND attempts < ? AND household_id IS NULL`,

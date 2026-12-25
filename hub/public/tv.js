@@ -876,6 +876,10 @@
       if (!r.ok || !r.data) return;
       var c = r.data;
       castTv = c.tv || "";
+      if (guest && c.guest_until && c.guest_until !== guestUntil) {
+        guestUntil = c.guest_until; // moved on a phone
+        if (!overlay) go(view);
+      }
       if (!c.showing) {
         if (overlay && overlayFromPhone) closeOverlay(false);
         castSeq = -1;
