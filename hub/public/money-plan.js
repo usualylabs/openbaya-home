@@ -50,7 +50,14 @@ const sel = (h, options, value, attrs = {}) =>
 const bar = (h, pct, alert) =>
   h(
     "div.money-bar",
-    { role: "progressbar", "aria-valuenow": pct, "aria-valuemin": 0, "aria-valuemax": 100 },
+    {
+      role: "progressbar",
+      "aria-label": "Used so far",
+      "aria-valuenow": Math.max(0, Math.min(100, pct)),
+      "aria-valuemin": 0,
+      "aria-valuemax": 100,
+      "aria-valuetext": `${pct}%`,
+    },
     h("span", {
       class: alert && pct > 100 ? "over" : alert ? "warn" : "",
       style: `width:${Math.min(100, pct)}%`,

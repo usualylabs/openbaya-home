@@ -102,8 +102,8 @@ export function birthdayName(title: string): string | null {
 export async function giftsOwed(env: Env, householdId: string, name: string): Promise<string[]> {
   const { results } = await env.DB.prepare(
     `SELECT what FROM gift WHERE household_id = ? AND given_back IS NULL
-        AND (lower(from_name) = lower(?) OR lower(from_name) LIKE lower(?) || ' %'
-             OR lower(from_name) LIKE lower(?) || '''s%')
+        AND (lower(from_name) = lower(?) OR instr(lower(from_name), lower(?) || ' ') = 1
+             OR instr(lower(from_name), lower(?) || '''s') = 1)
       ORDER BY received_on DESC LIMIT 3`,
   )
     .bind(householdId, name, name, name)

@@ -262,11 +262,12 @@ In the demo hub (`npm run dev` in `hub`, port 8800, with a demo family and **inv
 - [ ] An event's Notes save and show; Make a copy keeps notes, birth year and critical.
 - [ ] Today: "Show or hide kinds" is folded, says how many are hidden, and stays as left after a reload.
 - [ ] Tapping a notification about a chore opens Lists.
-- [ ] All ten themes are in the picker and in Family → TV theme; each reads well on Today, Week, Lists, Library, Family and the forms (automated for the main colours: themes.test.ts).
-- [ ] iPhone, a light theme: the clock and battery at the top can be read.
-- [ ] Laptop: the tabs run down the left on every screen; on a phone they stay at the bottom.
-- [ ] Edit a chore: Repeats can be added, changed and taken off. Ticking the same repeating chore on two phones moves it on once (automated: chores.test.ts).
-- [ ] TV: from 5 pm it opens on Tomorrow and goes back to Today after midnight; after a power cut it keeps trying until the hub answers.
+- [ ] Two devices: open an event on both, change the time on one, then the title on the other. Both changes stay. The same for a list item. Saving an untouched form sends nothing.
+- [ ] "This and later ones" on a repeating event still gives every later one what the form says.
+- [ ] Slow connection (browser tools, Slow 3G): tap tabs quickly. The last one tapped is the one shown, with a line at the top until it is.
+- [ ] No connection: every tab says it couldn't reach the hub and offers Try again; it works once back.
+- [ ] Hostile names (`<img onerror>`, 120 letters with no space, Arabic, Tamil, emoji) as an event, chore, shop, stock item, gift, Library card, and Money account, payee, tag, goal and lend: every screen and pop-up at 390 and 1366 px, and the TV, shows them as plain words with nothing off the edge.
+- [ ] Rubbish sent to the hub is refused (4xx) and never crashes it (automated: hostile.test.ts; add new addresses to it).
 
 ### MON: Money (adults only)
 
@@ -296,7 +297,11 @@ In the demo hub (`npm run dev` in `hub`, port 8800, with a demo family and **inv
 - [ ] Currencies: without a rate a foreign account is named and left out of net worth; adding a rate (or CSV) includes it at that rate; switching the main currency recomputes; online rates are off until ticked and then send only currency codes.
 - [ ] Due repeats show on Accounts with Add and Skip; Add moves the next date on; Undo puts it back.
 - [ ] Home Screen shortcuts (Android, iPhone): Add expense, Add income, Transfer and Scan a receipt open Money's quick add (after unlocking); a child's phone gets "Money is only on the adults' own phones". Sharing a photo to OpenBaya on an adult's phone asks: family's days, or a receipt for Money.
-- [ ] Receipt reader (PP-OCRv5): first scan on a phone says "Getting the receipt reader ready…" then "Reading… N%" and the page stays usable; the second scan starts at once (cached, also offline); on a phone where it can't run, the scan still works (Tesseract). An invented receipt with the total printed before its label, a smudged second TOTAL line and the date run into the time ("14-Apr-202619:44") gets total and date right; a known shop with a letter wrong on the logo is still that shop.
+- [ ] Receipt reader (PP-OCRv6): first scan on a phone says "Getting the receipt reader ready…" then "Reading… N%" and the page stays usable; the second scan starts at once (cached, also offline); on a phone where it can't run, the scan still works (Tesseract). An invented receipt with the total printed before its label, a smudged second TOTAL line and the date run into the time ("06-Apr-202619:44") gets total and date right; a known shop with a letter wrong on the logo is still that shop.
+- [ ] Receipt photo sideways, upside down, tilted and in faint print (invented receipt): each reads the same shop, total, date and items, and the picture on the check screen is upright.
+- [ ] Check screen says how far to trust the total: "The items add up to the total", "No line says it's the total, so check it", or how far the items are from it; unticking an item or changing the total updates it.
+- [ ] Correct a receipt's total (tap its line) and date, save, then scan another from that shop: both are picked by the same wording (automated: money-receipt.test.ts).
+- [ ] A refund receipt ticks "This is a refund" and saves as income under Refunds; unticking it saves an expense.
 - [ ] Receipt cleaning and records (an invented receipt photo, tilted, in a shadow): the check screen shows it black and white and straight, with "Kept as a receipt record (N KB). Photo: X taken, Y cleaned"; saving without "Keep the photo too" shows the record on the entry (shop, date, items, total, Every line read) and no photo; ticking it keeps the cleaned photo beside the record; "+ Receipt photo" on an entry also keeps a cleaned photo.
 - [ ] Receipts stay inside the receipt space limit (Settings); a full limit says so and the entry still saves.
 
@@ -344,7 +349,8 @@ In the demo hub (`npm run dev` in `hub`, port 8800, with a demo family and **inv
 - [ ] Excel: every report's Excel file opens in Excel, Numbers and Google Sheets with numbers that sum, and an About sheet with the dates. Share (on a phone) offers WhatsApp, email and Files.
 - [ ] New Money look, phone (375px): green header with spent, over/left of the plan and net worth; 8 icons in a 4×2 grid; ☰ opens the grouped menu and every item opens its screen; Lock works from the menu and the header; no screen scrolls sideways.
 - [ ] New Money look, laptop: icon rail on the left with every screen and Lock at the bottom (above the app tabs); home shows the plan ring, Each line (N over · N near counted from the data), Recent and Spending by month; Entries is a table and an entry opens in the right-hand panel.
-- [ ] Leaving Money (any other tab) brings back the family's chosen theme and the theme picker. Money is Emerald + Slate with the first six themes, and follows Graphite, Editorial and Editorial night.
+- [ ] The theme is one choice for the whole app: changed in Money (the header on a laptop, ☰ on a phone) it changes everywhere, and the other way round. Money takes the colours of all eleven themes; "Money (green)" puts Money's green header, and on a laptop its dark side menu, on every page and the TV (automated: themes.test.ts for contrast).
+- [ ] Money's ↻ does what the app's does: loads the newest version, Money stays unlocked, and the receipt, photo and PDF readers aren't downloaded again.
 - [ ] Money → Calendar on a phone: Monday to Sunday all fit, whole pounds only; the day with the most spending has the strongest colour.
 - [ ] Quick add in every theme: the chosen Expense, Income or Transfer is filled in and its word can be read; Save and Save and add another are the same height.
 - [ ] Reports on a phone: Save / CSV / Excel / Print sit on their own row with full words; "Before:" is on its own line under the total.
@@ -381,6 +387,12 @@ In the demo hub (`npm run dev` in `hub`, port 8800, with a demo family and **inv
 - [ ] Arrange this screen → Groups of accounts opens the groups; there is no separate Arrange groups link.
 - [ ] Paste "Party Saturday at 2" and "Swimming Tuesday at half past 4": 14:00 and 16:30 (automated: capture.test.ts).
 - [ ] Debt plan: each order gives a debt-free date; less than the minimums says so; Make it my plan adds a Debt repayments line to this period's budget.
+- [ ] Nothing sent to one adult holds the other's private words or amounts, and every Money address refuses a locked phone (automated: money-leaks.test.ts; add new screens' records to it).
+- [ ] Quick Add, type 7, Back, open any other pop-up, press Enter: nothing is saved.
+- [ ] Keyboard only: Tab reaches every Money control; in Entries, Space ticks a box and Enter on a title opens the entry; Tab stays inside a pop-up; Escape closes it and goes back to what opened it. The phone menu does the same, and is skipped while closed.
+- [ ] Text at 200% on a phone: every Money screen can still be read, with nothing cut off sideways.
+- [ ] Entries: a search of 60 or more letters works, and `%` and `_` find only themselves. 30 February is refused wherever Money takes a date (automated: hostile.test.ts).
+- [ ] Every Money screen in every theme passes an axe-core scan (no contrast, name or role faults).
 
 ### TV: TV screen
 

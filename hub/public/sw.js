@@ -1,5 +1,5 @@
 // App shell cache so the app opens instantly and offline. API calls always go to the network.
-const CACHE = "openbaya-shell-v107";
+const CACHE = "openbaya-shell-v111";
 // PDF and photo readers (~7 MB): cached on first use, kept across app updates.
 const READERS = "openbaya-readers-v1";
 const SHELL = [
@@ -8,6 +8,7 @@ const SHELL = [
   "/themes.css",
   "/fonts/bodoni-moda.woff2",
   "/theme.js",
+  "/receipt-worker.js",
   "/app.js",
   "/money.js",
   "/money-more.js",
@@ -26,6 +27,7 @@ const SHELL = [
   "/brand/logo-blossom.svg",
   "/brand/logo-meadow.svg",
   "/brand/logo-emerald.svg",
+  "/brand/logo-money.svg",
   "/brand/logo-graphite.svg",
   "/brand/logo-editorial.svg",
   "/brand/logo-editorial-night.svg",
@@ -43,8 +45,18 @@ self.addEventListener("install", (event) => {
 
 self.addEventListener("activate", (event) => {
   event.waitUntil(
+    // The readers' cache is kept between versions, so take out the models no longer used.
     caches
-      .keys()
+      .open(READERS)
+      .then((c) =>
+        c
+          .keys()
+          .then((all) =>
+            Promise.all(all.filter((r) => /PP-OCRv5|ppocrv5/.test(r.url)).map((r) => c.delete(r))),
+          ),
+      )
+      .catch(() => {})
+      .then(() => caches.keys())
       .then((keys) =>
         Promise.all(
           keys

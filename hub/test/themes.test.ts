@@ -12,7 +12,14 @@ function tokens(css: string, matches: (selector: string) => boolean): Record<str
   for (const [, sel = "", body = ""] of css
     .replace(/\/\*[\s\S]*?\*\//g, "")
     .matchAll(/([^{}]+)\{([^{}]*)\}/g)) {
-    if (!sel.split(",").some((s) => matches(s.trim()))) continue;
+    // ":is(a, b) c" counts as "a c" and "b c".
+    const all = sel.trim().replace(/^:is\(([^()]*)\)([^,]*)$/, (_, list: string, rest: string) =>
+      list
+        .split(",")
+        .map((x) => x.trim() + rest.replace(/\s+/g, " "))
+        .join(","),
+    );
+    if (!all.split(",").some((s) => matches(s.trim()))) continue;
     for (const [, k = "", v = ""] of body.matchAll(/(--[\w-]+):\s*([^;]+);/g)) out[k] = v.trim();
   }
   return out;
@@ -60,6 +67,9 @@ describe("themes", () => {
       css,
       (s) => s === "body:has(.mx)" || s === `[data-theme="${t}"] body:has(.mx)`,
     );
+    // "inherit" is the app's own colour in that theme.
+    const own = tokens(css, (s) => s === ":root" || s === `[data-theme="${t}"]`);
+    for (const k in c) if (c[k] === "inherit") c[k] = own[k] ?? "";
     for (const bg of [c["--mx-surface"], c["--mx-tint"]])
       for (const k of [
         "--paper",

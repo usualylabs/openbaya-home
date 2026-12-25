@@ -392,6 +392,7 @@ export const THEMES = [
   "blossom",
   "meadow",
   "midnight",
+  "money",
   "emerald",
   "graphite",
   "editorial",

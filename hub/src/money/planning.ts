@@ -2,7 +2,8 @@
 // repeats that post or remind, spotting regular payments, subscriptions, the cash-flow forecast,
 // savings goals, round-ups, the bills pot, no-spend days, cards, loans and the debt plan.
 // The maths lives in plan.ts; this file reads and writes.
-import { HttpError, bad, json, newId, nowIso, readJson } from "../http";
+import { isDate } from "../time";
+import { HttpError, bad, json, newId, nowIso, objects, readJson } from "../http";
 import { todayOf, type MoneyCtx } from "./access";
 import { convert, type Rate } from "./everyday";
 import { createTxnRow, nextDate, readSettings } from "./model";
@@ -19,7 +20,6 @@ import {
   type Snapshot,
 } from "./store";
 
-const DATE_RE = /^\d{4}-\d{2}-\d{2}$/;
 const KINDS: P.PeriodKind[] = ["month", "quarter", "year"];
 const TARGETS = ["category", "tag", "group", "person", "income", "total"] as const;
 type Target = (typeof TARGETS)[number];
@@ -273,7 +273,7 @@ export async function getBudget(request: Request, ctx: MoneyCtx): Promise<Respon
   const kind = KINDS.includes(q.get("kind") as P.PeriodKind)
     ? (q.get("kind") as P.PeriodKind)
     : b.kind;
-  const day = q.get("date") && DATE_RE.test(q.get("date")!) ? q.get("date")! : todayOf(ctx, q);
+  const day = isDate(q.get("date")) ? q.get("date")! : todayOf(ctx, q);
   const period = P.periodOf(day, kind, b.payDay);
   const rs = await rates(ctx);
   const { ls, spent, carried } = await periodState(ctx, kind, period, b.payDay, b.currency, rs);
@@ -498,10 +498,10 @@ export async function putBudget(request: Request, ctx: MoneyCtx): Promise<Respon
   const body = await readJson(request);
   const b = await base(ctx);
   const kind = KINDS.includes(body.kind as P.PeriodKind) ? (body.kind as P.PeriodKind) : b.kind;
-  const day = typeof body.date === "string" && DATE_RE.test(body.date) ? body.date : todayOf(ctx);
+  const day = isDate(body.date) ? body.date : todayOf(ctx);
   const period = P.periodOf(day, kind, b.payDay);
   if (!Array.isArray(body.lines) || body.lines.length > 300) bad("bad_lines");
-  const want = (body.lines as Record<string, unknown>[]).map(readLine);
+  const want = objects(body.lines, "bad_lines").map(readLine);
   const keys = new Set(want.map((w) => `${w.target_type}|${w.target_id}`));
   if (keys.size !== want.length) bad("duplicate_line");
   const batch = await writeLines(ctx, kind, period.start, want, "Budget changed");
@@ -519,7 +519,7 @@ export async function prefillBudget(request: Request, ctx: MoneyCtx): Promise<Re
     ? (q.get("kind") as P.PeriodKind)
     : b.kind;
   const period = P.periodOf(
-    q.get("date") && DATE_RE.test(q.get("date")!) ? q.get("date")! : todayOf(ctx, q),
+    isDate(q.get("date")) ? q.get("date")! : todayOf(ctx, q),
     kind,
     b.payDay,
   );
@@ -605,7 +605,7 @@ export async function closePeriod(request: Request, ctx: MoneyCtx): Promise<Resp
   const body = await readJson(request);
   const b = await base(ctx);
   const kind = KINDS.includes(body.kind as P.PeriodKind) ? (body.kind as P.PeriodKind) : b.kind;
-  const day = typeof body.date === "string" && DATE_RE.test(body.date) ? body.date : todayOf(ctx);
+  const day = isDate(body.date) ? body.date : todayOf(ctx);
   const period = P.periodOf(day, kind, b.payDay);
   const next = P.nextPeriod(period, kind, b.payDay);
   const rs = await rates(ctx);
@@ -617,7 +617,7 @@ export async function closePeriod(request: Request, ctx: MoneyCtx): Promise<Resp
   const ls = await liveLines(ctx, all);
   if (!ls.length) bad("no_budget", "There's no budget for that period");
   const choices = new Map(
-    (Array.isArray(body.choices) ? (body.choices as Record<string, unknown>[]) : []).map((c) => [
+    (Array.isArray(body.choices) ? objects(body.choices, "bad_choices") : []).map((c) => [
       `${c.target_type}|${c.target_id ?? ""}`,
       c,
     ]),
@@ -698,7 +698,7 @@ export async function putGrid(request: Request, ctx: MoneyCtx): Promise<Response
     bad("bad_cells");
   const periods = yearPeriods(year, (await base(ctx)).payDay);
   const cells = new Map<string, Want>();
-  for (const c of body.cells as Record<string, unknown>[]) {
+  for (const c of objects(body.cells, "bad_cells")) {
     const start = periods[intIn(c.month, "month", 1, 12) - 1]!.start;
     const id = String(c.category_id);
     cells.set(`${start}|${id}`, {
@@ -801,8 +801,7 @@ const POST_BUDGET = 38;
  */
 export async function runRecurring(request: Request, ctx: MoneyCtx): Promise<Response> {
   const body = await readJson(request).catch(() => ({}) as Record<string, unknown>);
-  const now =
-    typeof body.today === "string" && DATE_RE.test(body.today) ? body.today : todayOf(ctx);
+  const now = isDate(body.today) ? body.today : todayOf(ctx);
   const skip = Array.isArray(body.skip) ? body.skip.slice(0, 200).map(String) : [];
   // Another adult's private repeats wait for them to open Money.
   const hidden = await hiddenAccounts(ctx);
@@ -905,11 +904,7 @@ export async function planRecurring(
   }
   if (body.name !== undefined) r.name = body.name === null ? null : String(body.name).slice(0, 80);
   if (body.trial_end !== undefined) {
-    if (
-      body.trial_end !== null &&
-      (typeof body.trial_end !== "string" || !DATE_RE.test(body.trial_end))
-    )
-      bad("bad_trial_end");
+    if (body.trial_end !== null && !isDate(body.trial_end)) bad("bad_trial_end");
     r.trial_end = body.trial_end;
   }
   if (body.amount_minor !== undefined) {
@@ -991,7 +986,7 @@ export async function decideDetected(request: Request, ctx: MoneyCtx): Promise<R
   const every = String(body.every ?? "month");
   if (!P.EVERY.includes(every as P.Every)) bad("bad_every");
   const next = String(body.next_date ?? "");
-  if (!DATE_RE.test(next)) bad("bad_next_date");
+  if (!isDate(next)) bad("bad_next_date");
   const amount = intIn(body.amount_minor, "amount_minor", 1, 1e12);
   const payee = await ctx.env.DB.prepare(
     "SELECT id, default_category_id FROM money_payee WHERE id = ? AND household_id = ?",
@@ -1230,8 +1225,7 @@ function goalFields(body: Record<string, unknown>, r: Row) {
   if (body.start_minor !== undefined)
     r.start_minor = intIn(body.start_minor, "start_minor", 0, 1e12);
   if (body.by_date !== undefined) {
-    if (body.by_date !== null && (typeof body.by_date !== "string" || !DATE_RE.test(body.by_date)))
-      bad("bad_by_date");
+    if (body.by_date !== null && !isDate(body.by_date)) bad("bad_by_date");
     r.by_date = body.by_date;
   }
   if (body.state !== undefined) {
@@ -1584,7 +1578,9 @@ export async function getPot(request: Request, ctx: MoneyCtx): Promise<Response>
 export async function getNoSpend(request: Request, ctx: MoneyCtx): Promise<Response> {
   const q = new URL(request.url).searchParams;
   const now = todayOf(ctx, q);
-  const month = /^\d{4}-\d{2}$/.test(q.get("month") ?? "") ? q.get("month")! : now.slice(0, 7);
+  const month = /^\d{4}-(0[1-9]|1[0-2])$/.test(q.get("month") ?? "")
+    ? q.get("month")!
+    : now.slice(0, 7);
   const from = `${month}-01`;
   const end = P.addDays(P.addMonths(from, 1, 1), -1);
   const to = end < now ? end : now;
@@ -1705,7 +1701,7 @@ export function readTerms(type: string, raw: unknown): Record<string, unknown> |
     n("months", 1, 600);
     n("min_minor", 0, 1e12);
     if (m.start_date !== undefined) {
-      if (typeof m.start_date !== "string" || !DATE_RE.test(m.start_date)) bad("bad_start_date");
+      if (!isDate(m.start_date)) bad("bad_start_date");
       out.start_date = m.start_date;
     }
     if (m.rate_changes !== undefined) {
@@ -1713,7 +1709,7 @@ export function readTerms(type: string, raw: unknown): Record<string, unknown> |
       out.rate_changes = (m.rate_changes as Record<string, unknown>[]).map((c) => {
         if (
           typeof c.from !== "string" ||
-          !DATE_RE.test(c.from) ||
+          !isDate(c.from) ||
           typeof c.rate_pct !== "number" ||
           c.rate_pct < 0 ||
           c.rate_pct > 100

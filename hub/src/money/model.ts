@@ -1,3 +1,4 @@
+import { isDate } from "../time";
 import { readTerms } from "./planning";
 import { EVERY, nextOn, type Every } from "./plan";
 // Money's records: settings, accounts, groups, categories, tags, payees and transactions.
@@ -8,7 +9,7 @@ import { HttpError, bad, json, newId, nowIso, optString, readJson, reqString } f
 import { todayOf, type MoneyCtx } from "./access";
 import { allRates, convert } from "./everyday";
 import { mergeEdit } from "./merge";
-import { hiddenAccounts } from "./privacy";
+import { hiddenAccounts, hiddenPayees } from "./privacy";
 import { repeatChange } from "./repeat";
 import {
   alignBudgets,
@@ -25,7 +26,6 @@ import {
 } from "./store";
 
 const CURRENCY_RE = /^[A-Z]{3}$/;
-const DATE_RE = /^\d{4}-\d{2}-\d{2}$/;
 const COLOUR_RE = /^#[0-9a-fA-F]{6}$/;
 const ACCOUNT_TYPES = ["current", "savings", "cash", "wallet", "credit_card", "loan", "mortgage"];
 const TXN_TYPES = ["expense", "income", "transfer", "adjustment"];
@@ -40,8 +40,7 @@ function currency(v: unknown, key = "currency"): string {
   return v;
 }
 function date(v: unknown, key = "date"): string {
-  if (typeof v !== "string" || !DATE_RE.test(v) || Number.isNaN(Date.parse(v + "T00:00:00Z")))
-    bad("bad_" + key, "Use a date like 2026-12-20");
+  if (!isDate(v)) bad("bad_" + key, "Use a date like 2026-12-20");
   return v;
 }
 function minor(v: unknown, key: string, opts: { signed?: boolean; zero?: boolean } = {}): number {
@@ -510,7 +509,7 @@ export async function getOverview(_request: Request, ctx: MoneyCtx): Promise<Res
       .bind(hh),
     db
       .prepare(
-        `SELECT id, name, kind, aliases, default_category_id, default_account_id, hidden FROM money_payee
+        `SELECT id, name, kind, aliases, default_category_id, default_account_id, hidden, receipt_hint FROM money_payee
           WHERE household_id = ? ORDER BY name`,
       )
       .bind(hh),
@@ -567,6 +566,7 @@ export async function getOverview(_request: Request, ctx: MoneyCtx): Promise<Res
       JSON.stringify([...visible]),
     )
     .all<{ id: string; n: number }>();
+  const shops = await hiddenPayees(ctx, await hiddenAccounts(ctx));
   return json({
     latest,
     category_use: Object.fromEntries(catUse.map((c) => [c.id, c.n])),
@@ -580,11 +580,13 @@ export async function getOverview(_request: Request, ctx: MoneyCtx): Promise<Res
     })),
     categories: categories!.results,
     tags: tags!.results,
-    payees: (payees!.results as Record<string, unknown>[]).map((p) => ({
-      ...p,
-      default_account_id: visible.has(p.default_account_id) ? p.default_account_id : null,
-      aliases: JSON.parse(String(p.aliases)) as string[],
-    })),
+    payees: (payees!.results as Record<string, unknown>[])
+      .filter((p) => !shops.has(String(p.id)))
+      .map((p) => ({
+        ...p,
+        default_account_id: visible.has(p.default_account_id) ? p.default_account_id : null,
+        aliases: JSON.parse(String(p.aliases)) as string[],
+      })),
     people: people!.results,
     net_worth: { currency: settings.base_currency, minor: net, unconverted },
     due: due
@@ -618,22 +620,22 @@ export async function listTxns(_request: Request, ctx: MoneyCtx, url: URL): Prom
   }
   const text = q.get("q")?.trim();
   if (text) {
-    const like = `%${text.replace(/[%_\\]/g, (c) => "\\" + c)}%`;
     const amount = /^-?\d+(\.\d{1,2})?$/.test(text) ? Math.round(Math.abs(Number(text)) * 100) : -1;
+    // instr, not LIKE: D1 refuses a LIKE pattern longer than 50 letters.
     where.push(
-      `(t.note LIKE ? ESCAPE '\\' OR t.description LIKE ? ESCAPE '\\'
+      `(instr(lower(t.note), lower(?)) > 0 OR instr(lower(t.description), lower(?)) > 0
         OR t.amount_minor = ?
-        OR t.payee_id IN (SELECT id FROM money_payee WHERE household_id = ? AND (name LIKE ? ESCAPE '\\' OR aliases LIKE ? ESCAPE '\\'))
-        OR t.category_id IN (SELECT id FROM money_category WHERE household_id = ? AND name LIKE ? ESCAPE '\\')
+        OR t.payee_id IN (SELECT id FROM money_payee WHERE household_id = ? AND (instr(lower(name), lower(?)) > 0 OR instr(lower(aliases), lower(?)) > 0))
+        OR t.category_id IN (SELECT id FROM money_category WHERE household_id = ? AND instr(lower(name), lower(?)) > 0)
         OR t.id IN (SELECT s.txn_id FROM money_category c JOIN money_split s ON s.category_id = c.id
-                     WHERE c.household_id = ? AND c.name LIKE ? ESCAPE '\\')
+                     WHERE c.household_id = ? AND instr(lower(c.name), lower(?)) > 0)
         OR t.id IN (SELECT x.txn_id FROM money_tag g JOIN money_txn_tag x ON x.tag_id = g.id
-                     WHERE g.household_id = ? AND g.name LIKE ? ESCAPE '\\'))`,
+                     WHERE g.household_id = ? AND instr(lower(g.name), lower(?)) > 0))`,
     );
     // The household is given, not looked up from each entry: each list is then made once, not
     // again for every entry (ten years of entries read a million rows a search).
     const hh = ctx.householdId;
-    args.push(like, like, amount, hh, like, like, hh, like, hh, like, hh, like);
+    args.push(text, text, amount, hh, text, text, hh, text, hh, text, hh, text);
   }
   for (const [param, col] of [
     ["payee_id", "t.payee_id"],
@@ -1378,12 +1380,20 @@ export async function listHistory(_request: Request, ctx: MoneyCtx, url: URL): P
   )
     .bind(...args, limit)
     .all<Record<string, unknown>>();
-  // Never show a record from another adult's private account.
+  // Never show a record from another adult's private account, or a shop only used in one.
   const hidden = await hiddenAccounts(ctx);
+  const shops = await hiddenPayees(ctx, hidden);
   const imports = await hiddenImports(ctx, hidden);
   const out = results.filter(
     (h) =>
       !(h.entity === "import" && imports.has(String(h.entity_id))) &&
+      !(h.entity === "payee" && shops.has(String(h.entity_id))) &&
+      !(
+        h.entity === "rule" &&
+        [h.before_json, h.after_json].some(
+          (j) => j && shops.has(String((JSON.parse(String(j)) as Snapshot).row.payee_id)),
+        )
+      ) &&
       !historyHidden(
         ctx,
         h as { entity: unknown; before_json: unknown; after_json: unknown },

@@ -10,7 +10,7 @@
 import type { Env } from "./env";
 import type { Ctx } from "./household";
 import { bad, HttpError, json, newId, nowIso, readJson } from "./http";
-import { addDays, localDate } from "./time";
+import { addDays, localDate, isDate } from "./time";
 
 export const CHUNK_BYTES = 1_500_000;
 export const MAX_FILE_BYTES = 10 * 1024 * 1024;
@@ -467,7 +467,8 @@ export async function createItem(request: Request, ctx: Ctx): Promise<Response> 
   } else {
     mime = String(body.mime ?? "").toLowerCase();
     type =
-      MIMES[mime] ?? bad("bad_type", "Pictures, GIFs, PDFs, MP4 or WebM videos and HTML files");
+      (Object.hasOwn(MIMES, mime) && MIMES[mime]) ||
+      bad("bad_type", "Pictures, GIFs, PDFs, MP4 or WebM videos and HTML files");
     if (!title) bad("bad_title");
   }
   const id = newId();
@@ -845,8 +846,7 @@ export async function setDone(id: string, request: Request, ctx: Ctx): Promise<R
   const body = await readJson(request);
   const today = localDate(new Date(), ctx.tz);
   const date = typeof body.date === "string" ? body.date : today;
-  if (!/^\d{4}-\d{2}-\d{2}$/.test(date) || date > today || date < addDays(today, -7))
-    bad("bad_date");
+  if (!isDate(date) || date > today || date < addDays(today, -7)) bad("bad_date");
   await ctx.env.DB.prepare(
     body.done === false
       ? "DELETE FROM library_done WHERE item_id = ? AND person_id = ? AND date = ?"

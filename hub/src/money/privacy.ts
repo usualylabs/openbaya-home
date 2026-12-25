@@ -42,9 +42,31 @@ export function isHidden(
       return hidden.has(String(r.account_id ?? ""));
     case "iou":
       return r.owner_id != null && r.owner_id !== ctx.personId;
+    case "report": // one about a private account says so in its name
+      return r.created_by !== ctx.personId && [...hidden].some((id) => String(r.spec).includes(id));
     default:
       return false;
   }
+}
+
+/**
+ * Shops and people this adult would only know from another adult's private account: used in its
+ * entries, never in an entry this adult can see, and never added or changed by this adult.
+ */
+export async function hiddenPayees(ctx: MoneyCtx, hidden: Set<string>): Promise<Set<string>> {
+  if (!hidden.size) return new Set();
+  const { results } = await ctx.env.DB.prepare(
+    `SELECT DISTINCT p.payee_id AS id FROM money_txn p
+      WHERE p.household_id = ?1 AND p.payee_id IS NOT NULL
+        AND p.account_id IN (SELECT value FROM json_each(?2))
+        AND NOT EXISTS (SELECT 1 FROM money_txn t WHERE t.household_id = ?1 AND t.payee_id = p.payee_id
+                          AND t.account_id NOT IN (SELECT value FROM json_each(?2)))
+        AND NOT EXISTS (SELECT 1 FROM money_history h WHERE h.entity = 'payee'
+                          AND h.entity_id = p.payee_id AND h.person_id = ?3)`,
+  )
+    .bind(ctx.householdId, JSON.stringify([...hidden]), ctx.personId)
+    .all<{ id: string }>();
+  return new Set(results.map((r) => r.id));
 }
 
 /** A record this adult may see, or 404. */

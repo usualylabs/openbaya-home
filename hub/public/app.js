@@ -25,8 +25,22 @@ if (themeSelect) {
   themeSelect.addEventListener("change", () => {
     document.documentElement.dataset.theme = themeSelect.value;
     localStorage.setItem("openbaya.theme", themeSelect.value);
+    // Money draws its own copies of this picker.
+    for (const s of document.querySelectorAll(".theme-pick select")) s.value = themeSelect.value;
     paintBar();
   });
+}
+/** The theme picker again, for Money's own header and menu: the same list, the same choice. */
+function themePick(label) {
+  const again = themeSelect.cloneNode(true);
+  again.removeAttribute("id");
+  again.value = themeSelect.value;
+  again.setAttribute("aria-label", "Theme");
+  again.addEventListener("change", () => {
+    themeSelect.value = again.value;
+    themeSelect.dispatchEvent(new Event("change"));
+  });
+  return h("label.theme-pick", h("span", { "aria-hidden": "true" }, "🎨"), label, again);
 }
 const tabs = document.getElementById("tabs");
 const sheet = document.getElementById("sheet");
@@ -87,6 +101,7 @@ function tappable(fn, label) {
     style: { cursor: "pointer" },
     onclick: fn,
     onkeydown: (ev) => {
+      if (ev.target !== ev.currentTarget) return; // a tick box or button inside the row
       if (ev.key === "Enter" || ev.key === " ") {
         ev.preventDefault();
         fn(ev);
@@ -95,14 +110,63 @@ function tappable(fn, label) {
   };
 }
 
+/** What a control is called, to find the same one again once a screen has been drawn afresh. */
+const nameOf = (el) => `${el.tagName} ${el.getAttribute("aria-label") || el.textContent.trim()}`;
+const PRESSABLE = 'button, a[href], summary, [role="button"]';
+
 function render(...nodes) {
+  const on = document.activeElement;
+  const was = app.contains(on) && on.matches(PRESSABLE) ? nameOf(on) : null;
   app.replaceChildren(
     ...nodes.flat(Infinity).filter((n) => n !== null && n !== undefined && n !== false),
   );
+  // Keyboard and screen reader users stay on the button they pressed, not back at the top.
+  if (was)
+    (
+      [...app.querySelectorAll(PRESSABLE)].find((x) => x.offsetParent && nameOf(x) === was) || app
+    ).focus({ preventScroll: true });
 }
+
+/**
+ * Names things for screen readers wherever they're drawn: a label belongs to the field after it
+ * (or names the group of buttons after it), a list of rows that act as buttons is a group, and a
+ * sheet is called what its heading says.
+ */
+let labelled = 0;
+function nameParts(root) {
+  for (const l of root.querySelectorAll("label:not([for]):not([data-named])")) {
+    if (l.querySelector("input, select, textarea")) continue;
+    const next = l.nextElementSibling;
+    if (!next) continue;
+    l.dataset.named = "";
+    const field = "input:not([type=hidden]), select, textarea";
+    const all = next.matches(field) ? [next] : [...next.querySelectorAll(field)];
+    if (all.length === 1 && !next.querySelector("button, label")) {
+      all[0].id ||= `f${++labelled}`;
+      l.htmlFor = all[0].id;
+    } else if (!next.matches(field) && !next.hasAttribute("role")) {
+      l.id ||= `f${++labelled}`;
+      next.setAttribute("role", "group");
+      next.setAttribute("aria-labelledby", l.id);
+    }
+  }
+  for (const row of root.querySelectorAll('ul > li[role="button"]')) {
+    row.parentElement.setAttribute("role", "group");
+    for (const li of row.parentElement.querySelectorAll(":scope > li:not([role])"))
+      li.setAttribute("role", "none");
+  }
+  if (!sheet.hidden)
+    sheetBody.setAttribute(
+      "aria-label",
+      sheetBody.querySelector("h1, h2, h3")?.textContent.trim() || "Details",
+    );
+}
+for (const root of [app, sheetBody])
+  new MutationObserver(() => nameParts(root)).observe(root, { childList: true, subtree: true });
 
 /** A short message at the bottom; with `undo`, a button that takes the thing back. */
 function toast(message, undo) {
+  toastEl.hidden = false; // shown first: some screen readers only read what changes after that
   toastEl.textContent = message;
   if (undo)
     toastEl.append(
@@ -119,7 +183,6 @@ function toast(message, undo) {
         "Undo",
       ),
     );
-  toastEl.hidden = false;
   clearTimeout(toast.timer);
   toast.timer = setTimeout(() => (toastEl.hidden = true), undo ? 6000 : 3000);
 }
@@ -428,7 +491,10 @@ async function hardRefresh() {
   try {
     const reg = await navigator.serviceWorker?.getRegistration();
     await reg?.update();
-    if (window.caches) for (const k of await caches.keys()) await caches.delete(k);
+    // The photo and PDF readers stay: they're big, and they don't change between versions.
+    if (window.caches)
+      for (const k of await caches.keys())
+        if (!k.startsWith("openbaya-readers")) await caches.delete(k);
   } catch {
     // Reload anyway.
   }
@@ -751,6 +817,19 @@ document.addEventListener("visibilitychange", () => {
   }
 });
 
+/**
+ * What was changed on a form, and only that: someone else may have changed the rest while it was
+ * open, and saving it all would quietly put theirs back. A day and its times go together.
+ */
+function changedOnly(was, now) {
+  const same = (k) => JSON.stringify(was[k] ?? null) === JSON.stringify(now[k] ?? null);
+  const when = ["all_day", "starts_at", "ends_at"];
+  const moved = when.some((k) => !same(k));
+  return Object.fromEntries(
+    Object.entries(now).filter(([k]) => (when.includes(k) ? moved : !same(k))),
+  );
+}
+
 /** A refresh you didn't ask for (every minute, back to the app): stay where you were on the page. */
 async function quietRefresh() {
   // Money looks for changes by itself (money.js) and redraws only when there are some.
@@ -772,6 +851,7 @@ window.addEventListener("unhandledrejection", (e) => {
 });
 
 let refreshes = 0;
+let drawn = null; // the tab on the screen now
 async function refresh() {
   const mine = ++refreshes;
   const tab = state.tab;
@@ -787,13 +867,24 @@ async function refresh() {
     money: renderMoneyTab,
     family: renderFamily,
   }[tab];
+  // On a slow connection the last page stays until the new one is ready: show it's coming.
+  const slow =
+    drawn && drawn !== tab
+      ? setTimeout(() => {
+          if (mine === refreshes) document.body.classList.add("waiting");
+        }, 350)
+      : 0;
   try {
     await screen();
+    drawn = tab;
     // Another tab was opened while this one was still loading, and this drew over it.
     if (mine !== refreshes && state.tab !== tab && !sheetOpen()) await refresh();
   } catch (err) {
     if (state.tab === tab && err.message !== "Signed out")
       render(h("p.error", err.message), h("button.primary", { onclick: refresh }, "Try again"));
+  } finally {
+    clearTimeout(slow);
+    if (mine === refreshes) document.body.classList.remove("waiting");
   }
 }
 
@@ -811,7 +902,18 @@ async function openMoneyFrom(preset) {
 
 async function renderMoneyTab() {
   const { renderMoney } = await import("/money.js");
-  await renderMoney({ h, render, toast, openSheet, closeSheet, token, tappable, touched });
+  await renderMoney({
+    h,
+    render,
+    toast,
+    openSheet,
+    closeSheet,
+    token,
+    tappable,
+    touched,
+    themePick,
+    hardRefresh,
+  });
 }
 
 /**
@@ -2104,14 +2206,12 @@ async function renderChores() {
   const today = localDate();
   const tabsRow = h(
     "div.chips.list-tabs",
-    { role: "tablist" },
+    { role: "group", "aria-label": "Lists" },
     LISTS.map((l) =>
       h(
         "button.chip",
         {
-          role: "tab",
           "aria-pressed": l.id === list ? "true" : "false",
-          "aria-selected": l.id === list ? "true" : "false",
           onclick: () => {
             localStorage.setItem(LIST_KEY, l.id);
             refresh();
@@ -2606,24 +2706,26 @@ function openItemSheet(c) {
       h("option", { value: s.id, selected: s.id === c.shop_id }, s.name),
     ),
   );
+  const fields = () => ({
+    title: title.value,
+    list: list.value,
+    due_on: dueBox.hidden ? undefined : due.value || null,
+    assignee_id: who.value() || null,
+    critical: critical.checked,
+    ...(mine ? { visibility: priv.checked ? "private" : "family" } : {}),
+    ...(shopping ? { category: aisle.value || null, shop_id: shop.value || null } : {}),
+  });
+  const was = fields();
   openSheet(
     h(
       "form",
       {
         onsubmit: async (ev) => {
           ev.preventDefault();
-          const body = {
-            title: title.value,
-            list: list.value,
-            due_on: dueBox.hidden ? undefined : due.value || null,
-            assignee_id: who.value() || null,
-            critical: critical.checked,
-          };
+          const body = changedOnly(was, fields());
           if (repeat && repeat.value() !== (c.recurrence || ""))
             body.recurrence = repeat.value() || null;
-          if (mine) body.visibility = priv.checked ? "private" : "family";
-          if (shopping)
-            Object.assign(body, { category: aisle.value || null, shop_id: shop.value || null });
+          if (!Object.keys(body).length) return closeSheet();
           try {
             await api("PATCH", `chores/${c.id}`, body);
             closeSheet();
@@ -3177,6 +3279,7 @@ async function renderFamily() {
               ["blossom", "Blossom (light)"],
               ["meadow", "Meadow (light)"],
               ["midnight", "Midnight"],
+              ["money", "Money (green)"],
               ["emerald", "Emerald (light)"],
               ["graphite", "Graphite (dark)"],
               ["editorial", "Editorial (light)"],
@@ -4172,11 +4275,18 @@ function openSheet(...all) {
     clearTimeout(pendingBack);
     pendingBack = null;
   } else if (sheet.hidden) history.pushState({ sheet: true }, "");
+  if (sheet.hidden) opener = document.activeElement;
   sheet.hidden = false;
   document.body.classList.add("sheet-open");
   sheetBody.scrollTop = 0;
-  // No automatic focus: on phones it pops the keyboard and can zoom the page.
+  // The keyboard stays inside the sheet. The sheet itself gets the focus, never a field: on
+  // phones that pops the keyboard and can zoom the page.
+  for (const el of behind) el.inert = true;
+  sheetBody.tabIndex = -1;
+  sheetBody.focus({ preventScroll: true });
 }
+let opener = null; // what opened the sheet, to go back to
+const behind = [app, tabs, document.getElementById("topbar")];
 
 function closeSheet({ fromHistory = false, cancel = false } = {}) {
   if (sheet.hidden) return;
@@ -4185,6 +4295,9 @@ function closeSheet({ fromHistory = false, cancel = false } = {}) {
   sheet.hidden = true;
   document.body.classList.remove("sheet-open");
   sheetBody.replaceChildren();
+  for (const el of behind) el.inert = false;
+  (opener?.isConnected && opener !== document.body ? opener : app).focus({ preventScroll: true });
+  opener = null;
   if (!fromHistory && history.state?.sheet)
     pendingBack = setTimeout(() => {
       pendingBack = null;
@@ -6403,9 +6516,7 @@ function openEventSheet(existing, draft) {
 
   let made = null; // added already, when only its prep failed and Add is tapped again
   let prepLeft = null;
-  const save = async (ev) => {
-    ev.preventDefault();
-    err.textContent = "";
+  const fields = () => {
     const body = {
       title: title.value,
       all_day: allDay.checked,
@@ -6459,7 +6570,16 @@ function openEventSheet(existing, draft) {
       body.repeat = repeat.value;
       if (repeatUntil.value) body.repeat_until = repeatUntil.value;
     }
-    if (scopeBox) body.scope = scopeBox.querySelector("input:checked").value;
+    return body;
+  };
+  const save = async (ev) => {
+    ev.preventDefault();
+    err.textContent = "";
+    const scope = scopeBox?.querySelector("input:checked").value;
+    // "This and later ones" gives them all what the form says, changed today or not.
+    const body = isEdit && scope !== "following" ? changedOnly(was, fields()) : fields();
+    if (isEdit && !Object.keys(body).length) return closeSheet();
+    if (scope) body.scope = scope;
     // A birth year belongs to every year of the birthday, not just this one.
     if (scopeBox && String(existing?.meta?.born ?? "") !== born.value) body.scope = "following";
     try {
@@ -6488,6 +6608,7 @@ function openEventSheet(existing, draft) {
     }
   };
 
+  const was = fields();
   openSheet(
     h(
       "form",

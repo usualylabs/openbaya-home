@@ -1,6 +1,7 @@
 // M15 Money: insights by fixed rules (no AI), and item prices over time. Plain sentences such
 // as "Eating out is 40% higher than usual", worked out from the family's own entries. Only
 // accounts this adult may see are counted.
+import { isDate } from "../time";
 import { bad, json } from "../http";
 import { todayOf, type MoneyCtx } from "./access";
 import { allRates, convert } from "./everyday";
@@ -122,8 +123,7 @@ export function insights(i: InsightInput): Insight[] {
 /** GET money/insights?today= */
 export async function getInsights(request: Request, ctx: MoneyCtx): Promise<Response> {
   const q = new URL(request.url).searchParams;
-  const today =
-    q.get("today") && /^\d{4}-\d{2}-\d{2}$/.test(q.get("today")!) ? q.get("today")! : todayOf(ctx);
+  const today = isDate(q.get("today")) ? q.get("today")! : todayOf(ctx);
   const month = P.periodOf(today);
   const start3 = P.addMonths(month.start, -3);
   const lastStart = P.addMonths(month.start, -1);

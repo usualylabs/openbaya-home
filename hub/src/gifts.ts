@@ -140,7 +140,7 @@ export async function listIdeas(url: URL, ctx: Ctx): Promise<Response> {
   const name = url.searchParams.get("for")?.trim().toLowerCase();
   const { results } = await ctx.env.DB.prepare(
     `SELECT ${IDEA_COLUMNS} FROM gift_idea WHERE household_id = ?
-       ${name ? "AND (lower(for_name) = ? OR lower(for_name) LIKE ? || ' %' OR lower(for_name) LIKE ? || '''s%')" : ""}
+       ${name ? "AND (lower(for_name) = ? OR instr(lower(for_name), ? || ' ') = 1 OR instr(lower(for_name), ? || '''s') = 1)" : ""}
      ORDER BY done_on IS NOT NULL, for_name, created_at DESC LIMIT 500`,
   )
     .bind(ctx.householdId, ...(name ? [name, name, name] : []))

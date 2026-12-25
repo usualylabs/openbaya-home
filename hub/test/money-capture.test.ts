@@ -3,12 +3,12 @@ import {
   calcMinor,
   cleanReceiptPixels,
   isReceiptRecord,
-  parseReceipt,
   receiptRecord,
   receiptSkew,
   parseSpokenEntry,
   type SpeechContext,
 } from "../src/capture/money";
+import { parseReceipt } from "../src/capture/receipt";
 
 // Every name here is invented.
 const ctx: SpeechContext = {
@@ -272,20 +272,20 @@ describe("reading receipts the way real readers see them", () => {
 
   it("reads dates run into the time, and the date printed most often", () => {
     const at = (lines: string[]) => parseReceipt(lines.map((text) => ({ text }))).date;
-    expect(at(["MAPLE GROCERS", "Invoice Date :14-Apr-202619:44:32", "TOTAL 3.00"])).toBe(
-      "2026-04-14",
+    expect(at(["MAPLE GROCERS", "Invoice Date :06-Apr-202610:12:45", "TOTAL 3.00"])).toBe(
+      "2026-04-06",
     );
-    expect(at(["FERN KIOSK", "24/04/202617:37", "TOTAL 1.00"])).toBe("2026-04-24");
+    expect(at(["FERN KIOSK", "02/04/202612:05", "TOTAL 1.00"])).toBe("2026-04-02");
     expect(at(["MAPLE GROCERS", "13-Jan-2026 8:47pm", "TOTAL 3.00"])).toBe("2026-01-13");
     expect(
       at([
         "MAPLE GROCERS",
-        "Invoice Date 30-May-2025 11:36", // year misread once
-        "Print Date 30-May-2026 11:36",
-        "TRANSACTION DATE 30/05/2026",
+        "Invoice Date 07-May-2025 10:15", // year misread once
+        "Print Date 07-May-2026 10:15",
+        "TRANSACTION DATE 07/05/2026",
         "TOTAL 3.00",
       ]),
-    ).toBe("2026-05-30");
+    ).toBe("2026-05-07");
   });
 
   it("knows a family's shop when its logo reads a letter or two off, or only lower down", () => {

@@ -5,7 +5,8 @@
 // spending, balances stay right, and paying back is a transfer home. The money_iou row says
 // who owes what. Private accounts get private holding accounts, so one adult's lending stays
 // theirs.
-import { bad, json, newId, nowIso, optString, readJson, reqString } from "../http";
+import { isDate } from "../time";
+import { bad, json, newId, nowIso, objects, optString, readJson, reqString } from "../http";
 import { todayOf, type MoneyCtx } from "./access";
 import { createTxnRow } from "./model";
 import * as P from "./plan";
@@ -182,7 +183,7 @@ function iouRow(
 const money = (m: number) => (m / 100).toFixed(2);
 const day = (ctx: MoneyCtx, v: unknown, key = "date") => {
   if (v === undefined) return todayOf(ctx);
-  if (typeof v !== "string" || !/^\d{4}-\d{2}-\d{2}$/.test(v)) bad(`bad_${key}`);
+  if (!isDate(v)) bad(`bad_${key}`);
   return v as string;
 };
 const amount = (v: unknown, key = "amount_minor") => {
@@ -236,7 +237,7 @@ export async function splitBill(request: Request, ctx: MoneyCtx): Promise<Respon
   const mode = body.mode === "shares" || body.mode === "amount" ? body.mode : "equal";
   if (!Array.isArray(body.people) || !body.people.length || body.people.length > 20)
     bad("bad_people");
-  const people = (body.people as Record<string, unknown>[]).map((p) => ({
+  const people = objects(body.people, "bad_people").map((p) => ({
     who: reqString(p, "who", 80).trim(),
     amount_minor: p.amount_minor as number | undefined,
     shares: p.shares as number | undefined,

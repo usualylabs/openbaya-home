@@ -5,14 +5,14 @@
 //   3. POST money/imports/{id}/rows  the entries, a few hundred at a time
 //   4. POST money/imports/{id}/finish  bills moved on, totals rebuilt, one history entry
 // The whole import can then be undone in one step.
-import { HttpError, bad, json, newId, nowIso, readJson } from "../http";
+import { isDate } from "../time";
+import { HttpError, bad, json, newId, nowIso, objects, readJson } from "../http";
 import type { MoneyCtx } from "./access";
 import { allRates, convert } from "./everyday";
 import { nextDate, repeatDay, repeatKind } from "./model";
-import { hiddenAccounts, touchesHidden } from "./privacy";
+import { hiddenAccounts, hiddenPayees, touchesHidden } from "./privacy";
 import { effect, hiddenImports, rebuildStatement } from "./store";
 
-const DATE_RE = /^\d{4}-\d{2}-\d{2}$/;
 const TYPES = new Set(["expense", "income", "transfer", "adjustment"]);
 const ACCOUNT_TYPES = new Set([
   "current",
@@ -68,12 +68,9 @@ export async function checkRows(request: Request, ctx: MoneyCtx): Promise<Respon
   if (!Array.isArray(rows) || rows.length > MAX_CHECK)
     bad("bad_rows", `Up to ${MAX_CHECK} rows at once`);
   const visible = new Set((await visibleAccounts(ctx)).map((a) => a.id));
+  objects(rows, "bad_rows");
   for (const r of rows) {
-    if (
-      !visible.has(r.account_id) ||
-      !DATE_RE.test(String(r.date)) ||
-      typeof r.fingerprint !== "string"
-    )
+    if (!visible.has(r.account_id) || !isDate(r.date) || typeof r.fingerprint !== "string")
       bad("bad_rows");
     int(r.amount_minor);
   }
@@ -201,7 +198,10 @@ export async function startImport(request: Request, ctx: MoneyCtx): Promise<Resp
   const names = (body.names ?? {}) as Names;
   const extras = (body.extras ?? {}) as Extras;
   for (const k of ["accounts", "categories", "payees", "tags"] as const)
-    if (names[k] !== undefined && !Array.isArray(names[k])) bad("bad_names");
+    if (names[k] !== undefined) {
+      if (k !== "tags") objects(names[k], "bad_names");
+      else if (!Array.isArray(names[k])) bad("bad_names");
+    }
   if (
     (names.accounts?.length ?? 0) > 100 ||
     (names.categories?.length ?? 0) > 1000 ||
@@ -262,7 +262,7 @@ export async function startImport(request: Request, ctx: MoneyCtx): Promise<Resp
         type: ACCOUNT_TYPES.has(String(a.type)) ? a.type : "current",
         currency: cur,
         opening_minor: Number.isInteger(a.opening_minor) ? a.opening_minor : 0,
-        opening_date: DATE_RE.test(String(a.opening_date)) ? a.opening_date : now.slice(0, 10),
+        opening_date: isDate(a.opening_date) ? a.opening_date : now.slice(0, 10),
         archived: a.archived ? 1 : 0,
         in_totals: a.in_totals === false ? 0 : 1,
         sort: ++sort,
@@ -424,7 +424,7 @@ export async function startImport(request: Request, ctx: MoneyCtx): Promise<Resp
     if (
       !account ||
       !["week", "fortnight", "month", "quarter", "year", "last_working_day"].includes(r.every) ||
-      !DATE_RE.test(String(r.next_date)) ||
+      !isDate(r.next_date) ||
       !Number.isInteger(amount) ||
       amount <= 0
     )
@@ -462,7 +462,7 @@ export async function startImport(request: Request, ctx: MoneyCtx): Promise<Resp
         /^[A-Z]{3}$/.test(r.currency) &&
         /^[A-Z]{3}$/.test(r.quote) &&
         r.currency !== r.quote &&
-        DATE_RE.test(r.date) &&
+        isDate(r.date) &&
         Number(r.rate) > 0,
     );
   created.rates = newRates.map((r) => `${r.currency}|${r.quote}|${r.date}`);
@@ -591,6 +591,7 @@ export async function addRows(id: string, request: Request, ctx: MoneyCtx): Prom
   const rows = body.rows as Record<string, unknown>[];
   if (!Array.isArray(rows) || !rows.length || rows.length > MAX_ROWS)
     bad("bad_rows", `1 to ${MAX_ROWS} rows at once`);
+  objects(rows, "bad_rows");
   const accs = await visibleAccounts(ctx);
   const visible = new Set(accs.map((a) => a.id));
   const owned = new Set(accs.filter((a) => a.owner_id).map((a) => a.id));
@@ -621,7 +622,7 @@ export async function addRows(id: string, request: Request, ctx: MoneyCtx): Prom
       }
     }
     if (received !== null && (received <= 0 || type !== "transfer")) fail("received amount");
-    if (!DATE_RE.test(String(r.date))) fail("date");
+    if (!isDate(r.date)) fail("date");
     const status = r.status === undefined || r.status === null ? "cleared" : String(r.status);
     if (!["pending", "cleared", "reconciled"].includes(status)) fail("status");
     const txnId = newId();
@@ -973,7 +974,12 @@ export async function listFormats(ctx: MoneyCtx): Promise<Response> {
   )
     .bind(ctx.householdId)
     .all<Record<string, unknown>>();
-  return json({ formats: results.map((f) => ({ ...f, mapping: JSON.parse(String(f.mapping)) })) });
+  const hidden = await hiddenAccounts(ctx);
+  return json({
+    formats: results
+      .filter((f) => !hidden.has(String(f.account_id)))
+      .map((f) => ({ ...f, mapping: JSON.parse(String(f.mapping)) })),
+  });
 }
 
 /** PUT money/import-formats: saved by header pattern and account (the same pair replaces). */
@@ -985,7 +991,7 @@ export async function saveFormat(request: Request, ctx: MoneyCtx): Promise<Respo
   const mapping = body.mapping;
   if (!mapping || typeof mapping !== "object" || JSON.stringify(mapping).length > 2000)
     bad("bad_mapping");
-  const account = body.account_id ? String(body.account_id) : null;
+  const account = typeof body.account_id === "string" && body.account_id ? body.account_id : null;
   if (account && !(await visibleAccounts(ctx)).some((a) => a.id === account)) bad("bad_account");
   const db = ctx.env.DB;
   const old = await db
@@ -1007,8 +1013,11 @@ export async function saveFormat(request: Request, ctx: MoneyCtx): Promise<Respo
 
 /** DELETE money/import-formats/{id} */
 export async function deleteFormat(id: string, ctx: MoneyCtx): Promise<Response> {
-  await ctx.env.DB.prepare("DELETE FROM money_import_format WHERE id = ? AND household_id = ?")
-    .bind(id, ctx.householdId)
+  await ctx.env.DB.prepare(
+    `DELETE FROM money_import_format WHERE id = ? AND household_id = ?
+        AND (account_id IS NULL OR account_id NOT IN (SELECT value FROM json_each(?)))`,
+  )
+    .bind(id, ctx.householdId, JSON.stringify([...(await hiddenAccounts(ctx))]))
     .run();
   return new Response(null, { status: 204 });
 }
@@ -1065,13 +1074,14 @@ export async function exportAll(ctx: MoneyCtx): Promise<Response> {
       ),
     ],
   );
+  const shops = await hiddenPayees(ctx, await hiddenAccounts(ctx));
   return json({
     base_currency: settings?.base_currency ?? "GBP",
     accounts,
     categories,
-    payees,
+    payees: payees.filter((p) => !shops.has((p as { id: string }).id)),
     tags,
-    rules,
+    rules: rules.filter((r) => !shops.has((r as { payee_id: string }).payee_id)),
     recurring,
     rates,
   });

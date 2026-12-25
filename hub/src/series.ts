@@ -6,7 +6,7 @@ import { kindColumn, kindExt } from "./kinds";
 import ICAL from "ical.js";
 import type { Env } from "./env";
 import { bad } from "./http";
-import { addDays, clock, localDate, zonedToUtc } from "./time";
+import { addDays, clock, isDate, localDate, zonedToUtc } from "./time";
 
 export const REPEATS = {
   daily: "FREQ=DAILY",
@@ -56,11 +56,10 @@ export function readRepeat(
 ): { rrule: string; until: string | null } | null {
   const value = body.repeat;
   if (value === undefined || value === null || value === "none") return null;
-  if (typeof value !== "string" || !(value in REPEATS))
+  if (typeof value !== "string" || !Object.hasOwn(REPEATS, value))
     bad("bad_repeat", "daily, weekly, fortnightly, monthly or yearly");
   const until = body.repeat_until ?? null;
-  if (until !== null && (typeof until !== "string" || !/^\d{4}-\d{2}-\d{2}$/.test(until)))
-    bad("bad_repeat_until", "Use YYYY-MM-DD");
+  if (until !== null && !isDate(until)) bad("bad_repeat_until", "Use YYYY-MM-DD");
   return { rrule: REPEATS[value as Repeat], until: until as string | null };
 }
 

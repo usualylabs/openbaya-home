@@ -274,7 +274,7 @@ li {
   --line: rgba(45, 37, 48, 0.12);
   --text: #2d2530;
   --muted: #6f626b;
-  --sig: #bf3d63;
+  --sig: #b03558;
   --on: #ffffff;
   --ok: #1f7550;
   --art: hue-rotate(-120deg) saturate(0.6) brightness(1.35);
@@ -579,6 +579,20 @@ body.guest #date {
   --ok: #14804f;
   --art-opacity: 0;
   --logo: url(/brand/logo-emerald.svg);
+}
+[data-theme="money"] {
+  --bg1: #14583a;
+  --bg2: #0a2e1f;
+  --glow: #1f7a50;
+  --card: rgba(255, 255, 255, 0.08);
+  --line: rgba(255, 255, 255, 0.14);
+  --text: #f3f6f4;
+  --muted: #c4d6cb;
+  --sig: #b9f0d2;
+  --on: #0a2e1f;
+  --ok: #b9f0d2;
+  --art-opacity: 0;
+  --logo: url(/brand/logo-money.svg);
 }
 [data-theme="graphite"] {
   --bg1: #0d0e10;

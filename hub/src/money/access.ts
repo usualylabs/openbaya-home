@@ -3,7 +3,7 @@
 // 2. with an unlocked session (passkey or PIN) that hasn't gone idle.
 import { isAdultDevice, type Ctx } from "../household";
 import { HttpError } from "../http";
-import { localDate } from "../time";
+import { localDate, isDate } from "../time";
 import { sha256Hex } from "../secrets";
 
 export type Handler = (request: Request, ctx: Ctx, params: string[], url: URL) => Promise<Response>;
@@ -15,7 +15,7 @@ export interface MoneyCtx extends Ctx {
 /** Today where the family lives (or the day the screen asked about), not London's or the server's. */
 export function todayOf(ctx: Ctx, q?: URLSearchParams): string {
   const asked = q?.get("today");
-  return asked && /^\d{4}-\d{2}-\d{2}$/.test(asked) ? asked : localDate(new Date(), ctx.tz);
+  return isDate(asked) ? asked : localDate(new Date(), ctx.tz);
 }
 
 export const SESSION_HEADER = "x-money-session";

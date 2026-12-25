@@ -6,7 +6,7 @@ import { dedupeKey } from "./events";
 import type { Ctx } from "./household";
 import { bad, HttpError, json, newId, nowIso, readJson } from "./http";
 import { kindColumn, kindExt } from "./kinds";
-import { addDays, localDate } from "./time";
+import { addDays, isDate, localDate } from "./time";
 
 const WEEKDAYS = ["mon", "tue", "wed", "thu", "fri"] as const;
 type Weekday = (typeof WEEKDAYS)[number];
@@ -31,7 +31,6 @@ interface Menu {
   for_ids: string[];
 }
 
-const DATE = /^\d{4}-\d{2}-\d{2}$/;
 const text = (v: unknown, max: number) =>
   typeof v === "string" ? v.trim().slice(0, max) : bad("bad_menu", "Text expected");
 const dishes = (v: unknown): string[] =>
@@ -75,8 +74,7 @@ function readMenu(body: Record<string, unknown>, base = NEW_MENU): Omit<Menu, "i
       ? base.schedule
       : Array.isArray(body.schedule) && body.schedule.length <= 60
         ? body.schedule.map((s: Record<string, unknown>) => {
-            if (!s || typeof s.start !== "string" || !DATE.test(s.start))
-              bad("bad_menu", "Each week needs a start date");
+            if (!s || !isDate(s.start)) bad("bad_menu", "Each week needs a start date");
             const week = Number(s.week);
             if (!Number.isInteger(week) || week < 0 || week >= weeks.length)
               bad("bad_menu", "Each date needs one of the menu's weeks");
@@ -88,8 +86,7 @@ function readMenu(body: Record<string, unknown>, base = NEW_MENU): Omit<Menu, "i
       ? base.specials
       : Array.isArray(body.specials) && body.specials.length <= 60
         ? body.specials.map((s: Record<string, unknown>) => {
-            if (!s || typeof s.date !== "string" || !DATE.test(s.date))
-              bad("bad_menu", "A special day needs a date");
+            if (!s || !isDate(s.date)) bad("bad_menu", "A special day needs a date");
             return {
               date: s.date as string,
               dishes: dishes(s.dishes ?? []),

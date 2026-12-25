@@ -1,13 +1,14 @@
 // M12 Money: everyday entry and accounts. Suggestions, several entries at once (transfer
 // shortcuts), bulk edit, merges, the money calendar, account trends, payee rules, repeats,
 // exchange rates, reconciling with a statement, receipt photos and taught words.
+import { isDate } from "../time";
 import type { Ctx } from "../household";
 import { isReceiptRecord } from "../capture/money";
 import { HttpError, bad, json, newId, nowIso, readJson, reqString } from "../http";
 import { todayOf, type MoneyCtx } from "./access";
 import { createTxnRow, nextDate, readSettings, repeatDay } from "./model";
 import { EVERY, type Every } from "./plan";
-import { hiddenAccounts, touchesHidden, visible } from "./privacy";
+import { hiddenAccounts, hiddenPayees, touchesHidden, visible } from "./privacy";
 import { postingOf, repeatChange, usableTemplates, withAmount } from "./repeat";
 import {
   commit,
@@ -24,7 +25,6 @@ import {
   type Snapshot,
 } from "./store";
 
-const DATE_RE = /^\d{4}-\d{2}-\d{2}$/;
 const iso = (d: Date) => d.toISOString().slice(0, 10);
 const daysBetween = (a: string, b: string) =>
   Math.round((Date.parse(`${b}T12:00:00Z`) - Date.parse(`${a}T12:00:00Z`)) / 86400000);
@@ -732,7 +732,7 @@ export async function mergePayee(id: string, request: Request, ctx: MoneyCtx): P
 /** GET money/calendar?month=YYYY-MM: each day's spending, income days, bills to come. */
 export async function calendar(_request: Request, ctx: MoneyCtx, url: URL): Promise<Response> {
   const month = url.searchParams.get("month") ?? todayOf(ctx).slice(0, 7);
-  if (!/^\d{4}-\d{2}$/.test(month)) bad("bad_month");
+  if (!/^\d{4}-(0[1-9]|1[0-2])$/.test(month)) bad("bad_month");
   const from = `${month}-01`;
   const end = new Date(`${from}T12:00:00Z`);
   end.setUTCMonth(end.getUTCMonth() + 1);
@@ -874,8 +874,9 @@ export async function listRules(_request: Request, ctx: MoneyCtx): Promise<Respo
     "SELECT id, contains, payee_id, category_id, sort FROM money_payee_rule WHERE household_id = ? ORDER BY sort, contains",
   )
     .bind(ctx.householdId)
-    .all();
-  return json({ rules: results });
+    .all<{ payee_id: string }>();
+  const shops = await hiddenPayees(ctx, await hiddenAccounts(ctx));
+  return json({ rules: results.filter((r) => !shops.has(r.payee_id)) });
 }
 
 async function ruleFields(ctx: MoneyCtx, body: Record<string, unknown>, r: Row) {
@@ -975,7 +976,7 @@ export async function updateRecurring(
     r.day = repeatDay(String(r.next_date), String(body.every));
   }
   if (body.next_date !== undefined) {
-    if (typeof body.next_date !== "string" || !DATE_RE.test(body.next_date)) bad("bad_next_date");
+    if (!isDate(body.next_date)) bad("bad_next_date");
     r.next_date = body.next_date;
   }
   if (body.active !== undefined) r.active = body.active ? 1 : 0;
@@ -1106,7 +1107,7 @@ function readRate(v: unknown, source: string): Rate & { source: string } {
   const quote = String(r.quote ?? "").toUpperCase();
   if (!/^[A-Z]{3}$/.test(cur) || !/^[A-Z]{3}$/.test(quote) || cur === quote)
     bad("bad_currency", "Use codes like EUR and GBP");
-  if (typeof r.date !== "string" || !DATE_RE.test(r.date)) bad("bad_date");
+  if (!isDate(r.date)) bad("bad_date");
   const rate = Number(r.rate);
   if (!Number.isFinite(rate) || rate <= 0 || rate > 1e7) bad("bad_rate");
   return { currency: cur, quote, date: r.date, rate, source };
@@ -1205,7 +1206,7 @@ export async function reconcileStart(account: string, ctx: MoneyCtx, url: URL): 
   if (!acc || (acc.owner_id && acc.owner_id !== ctx.personId))
     throw new HttpError(404, "not_found");
   const to = url.searchParams.get("to") ?? todayOf(ctx);
-  if (!DATE_RE.test(to)) bad("bad_to");
+  if (!isDate(to)) bad("bad_to");
   const [rec, open, last] = await db.batch([
     db
       .prepare(
@@ -1263,8 +1264,7 @@ export async function reconcileFinish(
 ): Promise<Response> {
   const body = await readJson(request, 64 * 1024);
   const db = ctx.env.DB;
-  if (typeof body.statement_date !== "string" || !DATE_RE.test(body.statement_date))
-    bad("bad_statement_date");
+  if (!isDate(body.statement_date)) bad("bad_statement_date");
   if (typeof body.closing_minor !== "number" || !Number.isSafeInteger(body.closing_minor))
     bad("bad_closing_minor");
   const start = (await (
@@ -1435,14 +1435,14 @@ export async function deleteReceipt(rid: string, ctx: MoneyCtx): Promise<Respons
   return new Response(null, { status: 204 });
 }
 
-/** PUT money/payees/{id}/receipt-hint {hint}: the wording of this shop's total line. */
+/** PUT money/payees/{id}/receipt-hint {hint}: this shop's wording, "total line\ndate line". */
 export async function setReceiptHint(
   id: string,
   request: Request,
   ctx: MoneyCtx,
 ): Promise<Response> {
   const body = await readJson(request);
-  const hint = body.hint === null ? null : reqString(body, "hint", 60);
+  const hint = body.hint === null ? null : reqString(body, "hint", 101);
   const res = await ctx.env.DB.prepare(
     "UPDATE money_payee SET receipt_hint = ? WHERE id = ? AND household_id = ?",
   )

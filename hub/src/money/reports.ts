@@ -2,12 +2,14 @@
 // free tier has little computing time per request): entries, or balances over time. Only
 // accounts this adult may see are counted. Amounts in other currencies are converted with the
 // rate on the period's last day; one without a rate is listed apart, never guessed.
+import { isDate } from "../time";
 import { HttpError, bad, json, newId, nowIso, readJson } from "../http";
 import { todayOf, type MoneyCtx } from "./access";
 import { allRates, convert, type Rate } from "./everyday";
 import { readSettings } from "./model";
 import * as P from "./plan";
-import { commit, snapshot } from "./store";
+import { hiddenAccounts, isHidden, visible } from "./privacy";
+import { commit, type Snapshot } from "./store";
 
 export const GROUPS = [
   "none",
@@ -76,7 +78,6 @@ const ids = (v: unknown, key: string): string[] => {
     bad(`bad_${key}`);
   return v as string[];
 };
-const ISO = /^\d{4}-\d{2}-\d{2}$/;
 
 /** Checks a report's settings and fills in the defaults. */
 export function readSpec(raw: unknown, today: string): Spec {
@@ -90,7 +91,7 @@ export function readSpec(raw: unknown, today: string): Spec {
   const month = P.periodOf(today);
   const from = String(b.from ?? month.start);
   const to = String(b.to ?? month.end);
-  if (!ISO.test(from) || !ISO.test(to) || from > to) bad("bad_dates");
+  if (!isDate(from) || !isDate(to) || from > to) bad("bad_dates");
   if (P.daysBetween(from, to) > 366 * 20) bad("bad_dates");
   const by = (Array.isArray(b.by) ? b.by : ["category"]) as Group[];
   if (by.length > 2 || by.some((g) => !GROUPS.includes(g))) bad("bad_by");
@@ -248,11 +249,10 @@ export function partsSql(
     args.push(f.max);
   }
   if (f.q) {
-    const like = `%${f.q.replace(/[%_\\]/g, (ch) => "\\" + ch)}%`;
     where.push(
-      `(p.note LIKE ? ESCAPE '\\' OR p.payee IN (SELECT id FROM money_payee WHERE household_id = ?1 AND name LIKE ? ESCAPE '\\'))`,
+      `(instr(lower(p.note), lower(?)) > 0 OR p.payee IN (SELECT id FROM money_payee WHERE household_id = ?1 AND instr(lower(name), lower(?)) > 0))`,
     );
-    args.push(like, like);
+    args.push(f.q, f.q);
   }
   const types =
     spec.data === "spending"
@@ -664,11 +664,16 @@ const readName = (v: unknown) => {
 /** GET money/reports */
 export async function listReports(ctx: MoneyCtx): Promise<Response> {
   const { results } = await ctx.env.DB.prepare(
-    "SELECT id, name, spec, pinned, sort, updated_at FROM money_report WHERE household_id = ? ORDER BY sort, name",
+    "SELECT id, name, spec, pinned, sort, created_by, updated_at FROM money_report WHERE household_id = ? ORDER BY sort, name",
   )
     .bind(ctx.householdId)
     .all<Record<string, unknown>>();
-  return json({ reports: results.map((r) => ({ ...r, spec: JSON.parse(String(r.spec)) })) });
+  const hidden = await hiddenAccounts(ctx);
+  return json({
+    reports: results
+      .filter((r) => !isHidden(ctx, "report", { row: r } as Snapshot, hidden))
+      .map(({ created_by: _, ...r }) => ({ ...r, spec: JSON.parse(String(r.spec)) })),
+  });
 }
 
 /** POST money/reports {name, spec, pinned?} */
@@ -700,8 +705,7 @@ export async function createReport(request: Request, ctx: MoneyCtx): Promise<Res
 /** PATCH money/reports/:id {name?, spec?, pinned?, sort?} */
 export async function updateReport(id: string, request: Request, ctx: MoneyCtx): Promise<Response> {
   const body = await readJson(request);
-  const before = await snapshot(ctx.env.DB, "report", id, ctx.householdId);
-  if (!before) throw new HttpError(404, "not_found");
+  const before = await visible(ctx, "report", id);
   const r = { ...before.row };
   if (body.name !== undefined) r.name = readName(body.name);
   if (body.spec !== undefined) r.spec = JSON.stringify(readSpec(body.spec, todayOf(ctx)));
@@ -720,8 +724,7 @@ export async function updateReport(id: string, request: Request, ctx: MoneyCtx):
 
 /** DELETE money/reports/:id */
 export async function deleteReport(id: string, ctx: MoneyCtx): Promise<Response> {
-  const before = await snapshot(ctx.env.DB, "report", id, ctx.householdId);
-  if (!before) throw new HttpError(404, "not_found");
+  const before = await visible(ctx, "report", id);
   const batch_id = await commit(ctx, [
     { entity: "report", id, before, after: null, summary: `Report ${before.row.name} removed` },
   ]);

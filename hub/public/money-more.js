@@ -870,6 +870,11 @@ export function quickAdd(K, preset = {}) {
     "Save and add another",
   );
   const sheetKeys = (ev) => {
+    // The sheet outlives this form: once another is shown in it, these keys are over.
+    if (!saveBtn.isConnected) return sheetEl.removeEventListener("keydown", sheetKeys);
+    // Enter on a button presses that button. The number pad is the exception: Enter saves there.
+    const onButton = ev.target.closest('button, summary, a, [role="button"]');
+    if (ev.key === "Enter" && onButton && !onButton.closest(".money-keypad")) return;
     if (
       ev.target.tagName === "INPUT" ||
       ev.target.tagName === "TEXTAREA" ||
@@ -961,85 +966,88 @@ export function speak(K, done) {
 
 // ---------- scanning a receipt ----------
 
-// The receipt reader: PaddleOCR's PP-OCRv5 (mobile) run by ONNX Runtime, on the phone. About
-// 22 MB the first time, then cached. Inference runs in ONNX Runtime's own worker, so the page
-// stays responsive. Any trouble (an old phone, no WebAssembly) falls back to Tesseract.
-const PADDLE = "/vendor/paddle/";
-let paddleReady = null;
-function paddleReader() {
-  paddleReady ??= (async () => {
-    const ort = await import(/* @vite-ignore */ `${PADDLE}ort.wasm.min.mjs`);
-    ort.env.wasm.wasmPaths = PADDLE;
-    ort.env.wasm.numThreads = 1;
-    ort.env.wasm.proxy = true;
-    const { PaddleOcrService, parseRecognitionDictionary } = await import(
-      /* @vite-ignore */ `${PADDLE}paddleocr.mjs`
-    );
-    const get = async (f) => {
-      const res = await fetch(PADDLE + f);
-      if (!res.ok) throw new Error(`The receipt reader didn't load (${res.status})`);
-      return res;
+// The receipt reader (receipt-worker.js): about 7 MB of models and 4 MB of code the first time,
+// then kept. Two workers share the reading, or one on a small phone. Any trouble (an old phone, no
+// WebAssembly) falls back to Tesseract.
+let readers = null;
+function receiptReaders() {
+  if (readers) return readers;
+  const start = () => {
+    const w = new Worker("/receipt-worker.js", { type: "module" });
+    const waiting = new Map();
+    let next = 1;
+    const fail = (e) => {
+      for (const x of waiting.values()) x.reject(new Error(e?.message || "The reader stopped"));
+      waiting.clear();
+      readers = null;
     };
-    const [det, rec, dict] = await Promise.all([
-      get("PP-OCRv5_mobile_det_infer.onnx").then((r) => r.arrayBuffer()),
-      get("PP-OCRv5_mobile_rec_infer.onnx").then((r) => r.arrayBuffer()),
-      get("ppocrv5_dict.txt").then((r) => r.text()),
-    ]);
-    return PaddleOcrService.createInstance({
-      ort,
-      modelPreset: "PP-OCRv5_mobile",
-      detection: { modelBuffer: det },
-      recognition: { modelBuffer: rec, charactersDictionary: parseRecognitionDictionary(dict) },
-    });
-  })();
-  paddleReady.catch(() => (paddleReady = null));
-  return paddleReady;
+    w.onerror = fail;
+    w.onmessage = ({ data }) => {
+      const x = waiting.get(data.id);
+      if (!x) return;
+      if (data.progress != null) return void x.onProgress?.(data.progress);
+      waiting.delete(data.id);
+      if (data.error) x.reject(new Error(data.error));
+      else x.resolve(data.result);
+    };
+    return {
+      ask: (op, data = {}, onProgress = null) =>
+        new Promise((resolve, reject) => {
+          const id = next++;
+          waiting.set(id, { resolve, reject, onProgress });
+          w.postMessage({ id, op, ...data });
+        }),
+      stop: () => {
+        fail();
+        w.terminate();
+      },
+    };
+  };
+  const cores = navigator.hardwareConcurrency || 2;
+  readers = [start(), ...(cores >= 4 ? [start()] : [])];
+  return readers;
 }
 
-/** A canvas's lines through PP-OCRv5: each line's words joined, with the line's box. */
-async function paddleLines(canvas, onStatus) {
+// The readers hold a good deal of memory, so they go once nothing has been scanned for a while.
+let readersRest = 0;
+function restReaders() {
+  clearTimeout(readersRest);
+  readersRest = setTimeout(() => {
+    readers?.forEach((r) => r.stop());
+    readers = null;
+  }, 120_000);
+}
+
+/** A canvas's words, and the quarter turns that put the photo upright. */
+async function readWords(canvas, onStatus) {
+  clearTimeout(readersRest);
+  const [first, second] = receiptReaders();
   onStatus("Getting the receipt reader ready…");
-  const ocr = await paddleReader();
-  onStatus("Reading…");
+  await Promise.all([first.ask("load", { find: true }), second?.ask("load")]);
+  onStatus("Finding the lines…");
   const g = canvas.getContext("2d", { willReadFrequently: true });
-  const img = g.getImageData(0, 0, canvas.width, canvas.height);
-  const found = await ocr.recognize(
-    { width: img.width, height: img.height, data: new Uint8Array(img.data.buffer) },
-    {
-      onProgress: (e) =>
-        e.stage === "recognition" &&
-        e.progress != null &&
-        onStatus(`Reading… ${Math.round(e.progress * 100)}%`),
-    },
+  const { width, height, data } = g.getImageData(0, 0, canvas.width, canvas.height);
+  const photo = { width, height, data: data.buffer };
+  const { quarters, boxes } = await first.ask("find", photo);
+  // Longest first, dealt out in turn, so both have the same amount to read.
+  const dealt = [...boxes].sort((a, b) => b.width / b.height - a.width / a.height);
+  const share = second ? [[], []] : [[]];
+  dealt.forEach((b, i) => share[i % share.length].push(b));
+  const done = share.map(() => 0);
+  const say = (i) => (p) => {
+    done[i] = p;
+    onStatus(`Reading… ${Math.round((done.reduce((x, y) => x + y, 0) / done.length) * 100)}%`);
+  };
+  if (second) await second.ask("take", { ...photo, quarters });
+  const parts = await Promise.all(
+    [first, second]
+      .filter(Boolean)
+      .map((r, i) =>
+        share[i].length ? r.ask("read", { boxes: share[i] }, say(i)) : { words: [] },
+      ),
   );
-  return ocr
-    .processRecognition(found)
-    .lines.map((words) => {
-      const b = words.map((w) => w.box);
-      return {
-        // NFKC turns the wide punctuation this model sometimes gives ("，") into plain ASCII.
-        text: words
-          .map((w) => w.text)
-          .join(" ")
-          .normalize("NFKC")
-          .trim(),
-        x0: Math.min(...b.map((x) => x.x)),
-        y0: Math.min(...b.map((x) => x.y)),
-        x1: Math.max(...b.map((x) => x.x + x.width)),
-        y1: Math.max(...b.map((x) => x.y + x.height)),
-      };
-    })
-    .filter((l) => l.text);
-}
-
-/** Reads with PP-OCRv5, or with Tesseract if PP-OCRv5 can't run here. */
-async function readLines(photo, clean, onStatus) {
-  try {
-    return await paddleLines(photo, onStatus);
-  } catch (e) {
-    console.warn("PP-OCRv5 reader unavailable, using Tesseract", e);
-    return ocrLines(clean, onStatus);
-  }
+  restReaders();
+  return { quarters, words: parts.flatMap((p) => p.words) };
 }
 
 async function ocrLines(image, onStatus) {
@@ -1072,42 +1080,72 @@ async function canvasOf(file, max = 1600) {
   const c = document.createElement("canvas");
   c.width = Math.round(img.width * scale);
   c.height = Math.round(img.height * scale);
-  c.getContext("2d").drawImage(img, 0, 0, c.width, c.height);
+  c.getContext("2d", { willReadFrequently: true }).drawImage(img, 0, 0, c.width, c.height);
+  img.close();
+  return c;
+}
+
+/** A canvas turned: by quarter turns to put it upright, or a few degrees to straighten it. */
+function turnedCanvas(from, degrees) {
+  const c = document.createElement("canvas");
+  const side = degrees % 180 === 90 || degrees % 180 === -90;
+  c.width = side ? from.height : from.width;
+  c.height = side ? from.width : from.height;
+  const g = c.getContext("2d", { willReadFrequently: true });
+  g.fillStyle = "#fff";
+  g.fillRect(0, 0, c.width, c.height);
+  g.translate(c.width / 2, c.height / 2);
+  g.rotate((degrees * Math.PI) / 180);
+  g.drawImage(from, -from.width / 2, -from.height / 2);
+  return c;
+}
+
+/** A canvas put through one of the parser's pixel cleaners. */
+function cleanedCanvas(from, clean) {
+  const c = document.createElement("canvas");
+  c.width = from.width;
+  c.height = from.height;
+  const img = from
+    .getContext("2d", { willReadFrequently: true })
+    .getImageData(0, 0, c.width, c.height);
+  clean(img.data, c.width, c.height);
+  c.getContext("2d", { willReadFrequently: true }).putImageData(img, 0, 0);
   return c;
 }
 
 /**
- * A receipt photo prepared on the phone, at most 1600 px: `photo` straightened if tilted (what
- * PP-OCRv5 reads best) and `clean`, the same as black ink on white (what Tesseract reads best,
- * and far smaller to keep).
+ * A receipt photo read on this phone: its lines, what they say, and the picture upright as black
+ * ink on white (small to keep). When no total is found, it tries once more with the print made
+ * darker and larger, and keeps the better of the two.
  */
-async function prepareReceipt(K, file) {
+async function readPhoto(K, file, parse, onStatus) {
   const cap = await K.loadParser();
-  let photo = await canvasOf(file);
-  const pixels = (c) =>
-    c.getContext("2d", { willReadFrequently: true }).getImageData(0, 0, c.width, c.height);
-  let img = pixels(photo);
-  cap.cleanReceiptPixels(img.data, photo.width, photo.height);
-  const skew = cap.receiptSkew(img.data, photo.width, photo.height);
-  if (Math.abs(skew) >= 1) {
-    const r = document.createElement("canvas");
-    r.width = photo.width;
-    r.height = photo.height;
-    const rg = r.getContext("2d", { willReadFrequently: true });
-    rg.fillStyle = "#fff";
-    rg.fillRect(0, 0, r.width, r.height);
-    rg.translate(r.width / 2, r.height / 2);
-    rg.rotate((-skew * Math.PI) / 180);
-    rg.drawImage(photo, -photo.width / 2, -photo.height / 2);
-    photo = r;
-    img = pixels(photo);
-    cap.cleanReceiptPixels(img.data, photo.width, photo.height);
+  const photo = await canvasOf(file);
+  try {
+    const attempt = async (canvas) => {
+      const { quarters, words } = await readWords(canvas, onStatus);
+      const lines = cap.receiptLines(words);
+      return { canvas, quarters, lines, read: parse(cap, lines) };
+    };
+    let got = await attempt(photo);
+    if (!got.read.total_sure && !got.read.items_match) {
+      onStatus("Faint print: trying again…");
+      const darker = cleanedCanvas(await canvasOf(file, 2200), cap.darkenReceiptPixels);
+      const again = await attempt(darker);
+      if (again.read.total_sure || (got.read.total_minor == null && again.read.total_minor != null))
+        got = again;
+    }
+    const upright = got.quarters ? turnedCanvas(got.canvas, got.quarters * 90) : got.canvas;
+    return { canvas: cleanedCanvas(upright, cap.cleanReceiptPixels), lines: got.lines };
+  } catch (e) {
+    console.warn("Receipt reader unavailable, using Tesseract", e);
+    let clean = cleanedCanvas(photo, cap.cleanReceiptPixels);
+    const px = clean.getContext("2d").getImageData(0, 0, clean.width, clean.height);
+    const skew = cap.receiptSkew(px.data, clean.width, clean.height);
+    if (Math.abs(skew) >= 1)
+      clean = cleanedCanvas(turnedCanvas(photo, -skew), cap.cleanReceiptPixels);
+    return { canvas: clean, lines: await ocrLines(clean, onStatus) };
   }
-  const clean = document.createElement("canvas");
-  clean.width = photo.width;
-  clean.height = photo.height;
-  clean.getContext("2d").putImageData(img, 0, 0);
-  return { photo, clean };
 }
 
 /** The smaller of a PNG and a JPEG of a cleaned canvas (black and white PNGs are tiny). */
@@ -1167,23 +1205,27 @@ async function readReceipt(K, file) {
   const { h } = K.ui;
   const status = h("p.muted", "Reading the receipt on this phone… nothing is sent anywhere.");
   K.ui.openSheet(h("h1", "Scan a receipt"), status);
+  const d = K.data();
+  const shops = d.payees.map((p) => ({ id: p.id, name: p.name, aliases: p.aliases || [] }));
+  const today = K.today();
+  let payee = null;
+  const parse = (cap, lines) => {
+    const read = cap.parseReceipt(lines, { shops, today });
+    payee = read.shop
+      ? payeeByText(K, read.shop) || shops.find((s) => s.name === read.shop) || null
+      : null;
+    const hint = payee && K.byId(d.payees, payee.id)?.receipt_hint;
+    return hint ? cap.parseReceipt(lines, { shops, today, hint }) : read;
+  };
   let canvas, lines;
   try {
-    const prepared = await prepareReceipt(K, file);
-    canvas = prepared.clean;
-    lines = await readLines(prepared.photo, canvas, (t) => (status.textContent = t));
+    ({ canvas, lines } = await readPhoto(K, file, parse, (t) => (status.textContent = t)));
   } catch (e) {
     status.textContent = `Couldn't read it: ${e.message}`;
     return;
   }
   const cap = await K.loadParser();
-  const d = K.data();
-  const shops = d.payees.map((p) => ({ id: p.id, name: p.name, aliases: p.aliases || [] }));
-  let read = cap.parseReceipt(lines, { shops });
-  let payee = read.shop
-    ? payeeByText(K, read.shop) || shops.find((s) => s.name === read.shop)
-    : null;
-  if (payee?.receipt_hint) read = cap.parseReceipt(lines, { shops, hint: payee.receipt_hint });
+  const read = parse(cap, lines);
   const photo = await smallBlob(canvas);
   checkReceipt(K, {
     canvas,
@@ -1203,7 +1245,7 @@ function checkReceipt(K, st) {
   const d = K.data();
   const { canvas, lines } = st;
   let read = st.read;
-  let hint = null;
+  let hint = null; // this shop's total wording, when it's put right
   const pic = document.createElement("canvas");
   pic.width = canvas.width;
   pic.height = canvas.height;
@@ -1234,6 +1276,28 @@ function checkReceipt(K, st) {
     "aria-label": "Total",
   });
   const date = h("input", { type: "date", value: read.date || K.today(), "aria-label": "Date" });
+  const refund = h("input", { type: "checkbox", checked: read.refund });
+  // How far to trust the total, in one line.
+  const verdict = h("p", { role: "status" });
+  const judge = () => {
+    const minor = K.toMinor(total.value);
+    const items = itemRows.filter((it) => it.keep).reduce((a, it) => a + it.price_minor, 0);
+    const some = itemRows.some((it) => it.keep);
+    const [ok, text] = !minor
+      ? [false, "No total found. Type it in, or tap its line below."]
+      : some && items === minor
+        ? [true, "✓ The items add up to the total."]
+        : minor === read.total_minor && !read.total_sure
+          ? [false, "No line says it's the total, so check it."]
+          : some
+            ? [
+                null,
+                `The items come to ${K.fmt(items, K.base())}, not the total. One may be missing or misread; only the total is needed.`,
+              ]
+            : [null, ""];
+    verdict.className = ok === true ? "money-ok" : ok === false ? "money-warn" : "muted";
+    verdict.textContent = text;
+  };
   const account = h(
     "select",
     { "aria-label": "Account" },
@@ -1252,7 +1316,10 @@ function checkReceipt(K, st) {
             type: "checkbox",
             checked: it.keep,
             "aria-label": `Keep ${it.name}`,
-            onchange: (e) => (it.keep = e.target.checked),
+            onchange: (e) => {
+              it.keep = e.target.checked;
+              judge();
+            },
           }),
           h("span.name", it.name),
           h(
@@ -1282,6 +1349,8 @@ function checkReceipt(K, st) {
             read = { ...read, total_line: i, total_minor: Number(m[1]) * 100 + Number(m[2]) };
             hint = l.text.replace(/[£$€]?\s?\d{1,6}[.,]\d{2}\s*[A-Z*]{0,2}\s*$/, "").trim() || null;
             total.value = (read.total_minor / 100).toFixed(2);
+            read.total_sure = true;
+            judge();
             drawPic();
             K.ui.toast("Total changed. This shop's total line will be remembered.");
           }, l.text),
@@ -1308,8 +1377,31 @@ function checkReceipt(K, st) {
     const name = shop.value.trim();
     let p = payeeByText(K, name);
     if (!p && name) p = await K.mapi("POST", "payees", { name, kind: "payee" });
-    if (p && hint) await K.mapi("PUT", `payees/${p.id}/receipt-hint`, { hint });
+    // Put right by hand: remember this shop's wording for its total and its date.
+    const day = date.value !== read.date ? cap.dateWording(lines, date.value, K.today()) : null;
+    if (p && (hint || day)) {
+      const was = cap.hintParts(p.receipt_hint);
+      await K.mapi("PUT", `payees/${p.id}/receipt-hint`, {
+        hint: `${(hint || was.total).slice(0, 60)}\n${day || was.date}`,
+      });
+    }
     const kept = itemRows.filter((it) => it.keep);
+    if (refund.checked) {
+      // Money back is income under Refunds, as when a returned item is marked.
+      const cat = d.categories.find((c) => c.kind === "income" && c.name === "Refunds");
+      const back = await K.mapi("POST", "txns", {
+        type: "income",
+        account_id: account.value,
+        amount_minor: m,
+        date: date.value,
+        payee_id: p?.id ?? null,
+        category_id: cat?.id ?? null,
+        note: "Refund",
+        source: "receipt",
+      });
+      await keepRecord(back);
+      return back;
+    }
     // One entry, split by category: items grouped; anything left over goes to the shop's usual category.
     const byCat = new Map();
     for (const it of kept)
@@ -1343,7 +1435,11 @@ function checkReceipt(K, st) {
       return_by: read.return_days ? addDays(date.value, read.return_days) : null,
       source: "receipt",
     });
-    // What was read is kept as a small record; the cleaned photo only if asked for.
+    await keepRecord(t);
+    return t;
+  }
+  /** What was read is kept as a small record; the cleaned photo only if asked for. */
+  async function keepRecord(t) {
     const rec = new Blob([JSON.stringify(record())], { type: "application/json" });
     await K.upload(`txns/${t.id}/receipts`, rec).catch((e) =>
       K.ui.toast(`Saved, but the receipt record wasn't kept: ${e.message}`),
@@ -1352,8 +1448,9 @@ function checkReceipt(K, st) {
       await K.upload(`txns/${t.id}/receipts`, st.photo).catch((e) =>
         K.ui.toast(`Saved, but the photo wasn't kept: ${e.message}`),
       );
-    return t;
   }
+  total.addEventListener("input", judge);
+  judge();
   K.ui.openSheet(
     h("h1", "Check what was read"),
     h("p.muted", "Orange: the total. Blue: the shop. Green: items."),
@@ -1362,7 +1459,9 @@ function checkReceipt(K, st) {
     shop,
     h("label", "Total"),
     total,
+    verdict,
     lineList,
+    h("label.money-keep-photo", refund, " This is a refund (money back)"),
     h("label", "Date"),
     date,
     h("label", "Account"),
@@ -2029,13 +2128,13 @@ export async function entriesView(K, body) {
     list.append(...rows);
     for (const b of thead.querySelectorAll("button"))
       b.setAttribute(
-        "aria-sort",
-        Number(b.dataset.i) === i ? (dir > 0 ? "ascending" : "descending") : "none",
+        "aria-label",
+        b.textContent +
+          (Number(b.dataset.i) === i ? `, sorted ${dir > 0 ? "low to high" : "high to low"}` : ""),
       );
   };
   const thead = h(
     "div.money-thead",
-    { role: "row" },
     h("span"),
     [
       ["Date", 0],
@@ -2065,7 +2164,7 @@ export async function entriesView(K, body) {
     const to = row && (e.key === "ArrowDown" ? row.nextElementSibling : row.previousElementSibling);
     if (to) {
       e.preventDefault();
-      to.focus();
+      to.querySelector('.title[role="button"]')?.focus();
     }
   });
   const count = h("span.muted");
@@ -2098,7 +2197,7 @@ export async function entriesView(K, body) {
           type: "checkbox",
           class: "money-select",
           checked: selected.has(t.id),
-          "aria-label": "Select",
+          "aria-label": `Choose ${[".title", ".money-amt"].map((x) => row.querySelector(x)?.textContent).join(", ")}`,
           onclick: (e) => e.stopPropagation(),
           onchange: (e) => {
             if (e.target.checked) selected.add(t.id);
@@ -2107,6 +2206,12 @@ export async function entriesView(K, body) {
           },
         });
         row.prepend(box);
+        // The row holds a tick box, so its title is the button, not the whole row (which still
+        // opens the entry when it's tapped).
+        for (const a of ["role", "tabindex"]) row.removeAttribute(a);
+        const title = row.querySelector(".title");
+        title.setAttribute("role", "button");
+        title.tabIndex = 0;
         return row;
       }),
     );

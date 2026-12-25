@@ -53,7 +53,9 @@ export function optString(
   const value = body[key];
   if (value === undefined || value === null) return undefined;
   if (typeof value !== "string") bad("bad_" + key);
-  const trimmed = value.trim();
+  // Control characters can't be typed or seen, and break the text for whatever reads it next.
+  // eslint-disable-next-line no-control-regex
+  const trimmed = value.replace(/[\u0000-\u0008\u000b\u000c\u000e-\u001f]/g, "").trim();
   if (trimmed.length > max) bad("bad_" + key, `${key} is longer than ${max} characters`);
   return trimmed === "" ? undefined : trimmed;
 }
@@ -62,6 +64,16 @@ export function reqString(body: Record<string, unknown>, key: string, max = 200)
   const value = optString(body, key, max);
   if (value === undefined) bad("missing_" + key);
   return value;
+}
+
+/** A list whose every entry is an object, or a 400. */
+export function objects(value: unknown, code: string): Record<string, unknown>[] {
+  if (
+    !Array.isArray(value) ||
+    !value.every((x) => x !== null && typeof x === "object" && !Array.isArray(x))
+  )
+    bad(code);
+  return value as Record<string, unknown>[];
 }
 
 export function oneOf<T extends string>(value: unknown, allowed: readonly T[], key: string): T {

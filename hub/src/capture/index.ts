@@ -8,4 +8,5 @@ export * from "./bingrid";
 export * from "./termgrid";
 export * from "./schoolmenu";
 export * from "./money";
+export * from "./receipt";
 export * as moneyImport from "./import";

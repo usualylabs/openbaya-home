@@ -1049,6 +1049,7 @@ const ICONS = {
   coin: '<circle cx="12" cy="12" r="9"/><path d="M15 9.5c-.5-1-1.6-1.5-3-1.5-1.7 0-3 .8-3 2s1.3 1.7 3 2 3 .8 3 2-1.3 2-3 2c-1.4 0-2.5-.5-3-1.5M12 6v2M12 16v2"/>',
   clock: '<circle cx="12" cy="12" r="9"/><path d="M12 7v5l3 2"/>',
   lock: '<rect x="4" y="11" width="16" height="10" rx="2"/><path d="M8 11V7a4 4 0 0 1 8 0v4"/>',
+  refresh: '<path d="M20 11a8 8 0 1 0-2.3 6.3M20 5v6h-6"/>',
   menu: '<path d="M4 7h16M4 12h16M4 17h10"/>',
   x: '<path d="M6 6l12 12M18 6 6 18"/>',
   leaf: '<path d="M5 19c0-9 6-14 15-14 0 9-5 15-14 15"/><path d="M5 19 13 11"/>',
@@ -1080,6 +1081,11 @@ const TITLES = {
 const UNDER = { categories: "settings", payees: "settings", currencies: "settings" };
 
 let drawn = null;
+function closeMenu() {
+  document.querySelector(".mx")?.classList.remove("mx-menu-open");
+  document.querySelector(".mx-burger")?.focus({ preventScroll: true });
+}
+
 function draw() {
   const { h, render } = ui;
   const go = (v) => () => {
@@ -1119,7 +1125,7 @@ function draw() {
         {
           type: "button",
           "aria-label": "Close the menu",
-          onclick: () => document.querySelector(".mx")?.classList.remove("mx-menu-open"),
+          onclick: closeMenu,
         },
         icon("x"),
       ),
@@ -1141,9 +1147,14 @@ function draw() {
     ]),
     h("div.mx-grp", "Money"),
     h("button", { type: "button", onclick: lockNow }, icon("lock"), h("span", "Lock Money")),
+    h("div.mx-grp", "The app"),
+    ui.themePick(h("span", "Theme")),
   );
-  const scrim = h("div.mx-scrim", {
-    onclick: () => document.querySelector(".mx")?.classList.remove("mx-menu-open"),
+  const scrim = h("div.mx-scrim", { onclick: closeMenu });
+  drawer.addEventListener("keydown", (ev) => {
+    if (ev.key !== "Escape") return;
+    ev.preventDefault();
+    closeMenu();
   });
   const head = h(
     "header.mx-head",
@@ -1155,11 +1166,20 @@ function draw() {
         {
           type: "button",
           "aria-label": "Menu",
-          onclick: () => document.querySelector(".mx")?.classList.add("mx-menu-open"),
+          onclick: () => {
+            document.querySelector(".mx")?.classList.add("mx-menu-open");
+            drawer.querySelector("button")?.focus({ preventScroll: true });
+          },
         },
         icon("menu"),
       ),
       h("h1.mx-title", TITLES[view] || current?.[2] || "Money"),
+      ui.themePick(),
+      h(
+        "button.mx-ib.mx-refresh",
+        { type: "button", "aria-label": "Refresh", title: "Refresh", onclick: ui.hardRefresh },
+        icon("refresh"),
+      ),
       h(
         "button.mx-ib.mx-add",
         {
@@ -1813,16 +1833,13 @@ function txnRow(t, accountId, dated = true) {
   const tags = (t.tags || []).map((id) => byId(data.tags, id)?.name).filter(Boolean);
   const row = h(
     "li.item",
-    ui.tappable(
-      () => {
-        document
-          .querySelectorAll(".money-entries li.item.on")
-          .forEach((x) => x.classList.remove("on"));
-        row.classList.add("on");
-        openTxn(t);
-      },
-      `${title}, ${fmt(amount, cur)}`,
-    ),
+    ui.tappable(() => {
+      document
+        .querySelectorAll(".money-entries li.item.on")
+        .forEach((x) => x.classList.remove("on"));
+      row.classList.add("on");
+      openTxn(t);
+    }),
     h(
       "div.main",
       // Table cells, shown only on a laptop (see the M15 styles)

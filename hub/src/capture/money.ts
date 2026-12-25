@@ -2,6 +2,8 @@
 // reading a receipt from the words a photo's OCR found. All of it runs in the browser; the
 // hub never hears audio or sees a photo it isn't sent to keep.
 
+import type { ReadReceipt, ReceiptLine } from "./receipt";
+
 // ---------- the keypad calculator ----------
 
 /**
@@ -180,7 +182,7 @@ export interface SpokenEntry {
   heard: string;
 }
 
-const norm = (s: string) =>
+export const norm = (s: string) =>
   ` ${s
     .toLowerCase()
     .replace(/[’']/g, "")
@@ -190,7 +192,7 @@ const norm = (s: string) =>
     .trim()} `;
 
 /** The best name in `list` said in `text` (longest wins; aliases count). */
-function findNamed(text: string, list: Named[]): string | null {
+export function findNamed(text: string, list: Named[]): string | null {
   let best: { id: string; len: number } | null = null;
   for (const item of list) {
     for (const n of [item.name, ...(item.aliases ?? [])]) {
@@ -204,7 +206,7 @@ function findNamed(text: string, list: Named[]): string | null {
 }
 
 /** Letters apart: the fewest single-letter changes from `a` to `b`. */
-function editDistance(a: string, b: string): number {
+export function editDistance(a: string, b: string): number {
   let prev = Array.from({ length: b.length + 1 }, (_, j) => j);
   for (let i = 1; i <= a.length; i++) {
     const cur = [i];
@@ -223,7 +225,7 @@ function editDistance(a: string, b: string): number {
  * A known name read a little wrong: one of `list` within a letter (two for long names) of one to
  * three words of `text` run together. Names under 4 letters must be exact.
  */
-function nearlyNamed(text: string, list: Named[]): string | null {
+export function nearlyNamed(text: string, list: Named[]): string | null {
   const words = norm(text)
     .trim()
     .replace(/[^a-z0-9 ]/g, "")
@@ -304,205 +306,6 @@ export function parseSpokenEntry(said: string, ctx: SpeechContext): SpokenEntry 
   };
 }
 
-// ---------- reading a receipt ----------
-
-export interface ReceiptLine {
-  text: string;
-  x0?: number;
-  y0?: number;
-  x1?: number;
-  y1?: number;
-}
-
-export interface ReceiptItem {
-  name: string;
-  price_minor: number;
-  line: number;
-}
-
-export interface ReadReceipt {
-  shop: string | null;
-  shop_line: number | null;
-  total_minor: number | null;
-  total_line: number | null;
-  date: string | null;
-  items: ReceiptItem[];
-  return_days: number | null;
-}
-
-const PRICE_END = /(-?)[£$€]?\s?(\d{1,6})[.,](\d{2})\s*[A-Z*]{0,2}\s*$/;
-const NOT_ITEM =
-  /\b(sub ?-?total|total|balance|amount due|to pay|vat|tax|change|cash|card|visa|mastercard|contactless|debit|credit|tendered|savings?|discount|tip|gratuity|points|auth|ref)\b/i;
-const TOTAL =
-  /\b(grand total|total to pay|amount due|balance due|to pay|total|balance|fee paid|total due)\b/i;
-/** Lines that say what was paid, which back up the total. */
-const PAID =
-  /\b(card|visa|mastercard|amex|american express|contactless|amount|paid|tendered|payment|debit|credit)\b/i;
-/** Totals that aren't the bill: tax, counts, part sums, change, points. */
-const NOT_TOTAL =
-  /\b(sub ?-?total|vat|tax|qty|quantity|items?|change|points?|saving|discount|excl|net of)\b/i;
-/** Every amount on a line, wherever it is: "£7.10", "GBP12.01", "3,50", "-0.50". */
-const MONEY_ANY = /(?<![\d.,])(-?)(?:£|GBP|\$|€)?\s?(\d{1,6})[.,](\d{2})(?![\d%]|[.,]\d)/gi;
-
-function amountsOf(text: string): number[] {
-  return [...text.matchAll(MONEY_ANY)].map(
-    (m) => (m[1] ? -1 : 1) * (Number(m[2]) * 100 + Number(m[3])),
-  );
-}
-const MONTHS = ["jan", "feb", "mar", "apr", "may", "jun", "jul", "aug", "sep", "oct", "nov", "dec"];
-
-function priceOf(text: string): number | null {
-  const m = PRICE_END.exec(text.trim());
-  if (m) return (m[1] ? -1 : 1) * (Number(m[2]) * 100 + Number(m[3]));
-  // Some readers put a right-hand column first: "£3.50 £3.50A 1 CALPOL".
-  const lead = /^(-?)[£$€]?\s?(\d{1,6})[.,](\d{2})(?![\d%])/.exec(text.trim());
-  return lead ? (lead[1] ? -1 : 1) * (Number(lead[2]) * 100 + Number(lead[3])) : null;
-}
-
-function dateOf(text: string): string | null {
-  let m = /\b(20\d{2})[-/.](\d{1,2})[-/.](\d{1,2})\b/.exec(text);
-  if (m) return iso(Number(m[1]), Number(m[2]), Number(m[3]));
-  // A four-digit year may run straight into the time: "24/04/202617:37".
-  m = /\b(\d{1,2})[-/.](\d{1,2})[-/.](20\d{2}(?=\d{1,2}[:.]\d)|20\d{2}(?!\d)|\d{2}(?!\d))/.exec(
-    text,
-  );
-  if (m) {
-    const y = Number(m[3]!.length === 2 ? `20${m[3]}` : m[3]);
-    return iso(y, Number(m[2]), Number(m[1])); // UK order: day first
-  }
-  m =
-    /\b(\d{1,2})[\s-]*(jan|feb|mar|apr|may|jun|jul|aug|sep|oct|nov|dec)[a-z]*\.?[\s-]*(20\d{2}(?=\d{1,2}[:.]\d)|20\d{2}(?!\d)|\d{2}(?!\d))/i.exec(
-      text,
-    );
-  if (m) {
-    const y = Number(m[3]!.length === 2 ? `20${m[3]}` : m[3]);
-    return iso(y, MONTHS.indexOf(m[2]!.toLowerCase().slice(0, 3)) + 1, Number(m[1]));
-  }
-  return null;
-}
-
-function iso(y: number, mo: number, d: number): string | null {
-  if (mo < 1 || mo > 12 || d < 1 || d > 31) return null;
-  return `${y}-${String(mo).padStart(2, "0")}-${String(d).padStart(2, "0")}`;
-}
-
-/**
- * Reads a receipt's lines: the shop, the total (a remembered `hint` for that shop wins, e.g.
- * "BALANCE DUE"), the date, the items with their prices, and a return policy in days.
- */
-export function parseReceipt(
-  lines: ReceiptLine[],
-  opts: { shops?: Named[]; hint?: string | null } = {},
-): ReadReceipt {
-  const texts = lines.map((l) => l.text.replace(/\s+/g, " ").trim());
-  const out: ReadReceipt = {
-    shop: null,
-    shop_line: null,
-    total_minor: null,
-    total_line: null,
-    date: null,
-    items: [],
-    return_days: null,
-  };
-  // The shop: a known payee named near the top (exactly, then a letter or two off, as logos
-  // often read: "SMYTAS", "LDL"), then named anywhere ("Thank you for shopping at …"), else the
-  // first line of words.
-  const top = texts.slice(0, 6);
-  const shops = opts.shops ?? [];
-  const found = (i: number, id: string) => {
-    out.shop = shops.find((s) => s.id === id)!.name;
-    out.shop_line = i;
-  };
-  if (shops.length) {
-    const exact = (t: string) => findNamed(norm(t), shops);
-    const tries: [string[], (t: string) => string | null][] = [
-      [top, exact],
-      [top, (t) => nearlyNamed(t, shops)],
-      [texts, exact],
-    ];
-    for (const [list, find] of tries) {
-      const i = list.findIndex((t) => find(t));
-      if (i >= 0) {
-        found(i, find(list[i]!)!);
-        break;
-      }
-    }
-  }
-  if (out.shop === null) {
-    const i = top.findIndex(
-      (t) => /[a-z]{3,}/i.test(t) && !priceOf(t) && !dateOf(t) && !/^(tel|www|vat)/i.test(t),
-    );
-    if (i >= 0) {
-      out.shop = texts[i]!;
-      out.shop_line = i;
-    }
-  }
-  // The total: the remembered wording first, then the last total-like line with a price.
-  const hint = opts.hint?.trim().toLowerCase();
-  const totalAt = (pred: (t: string) => boolean) => {
-    for (let i = texts.length - 1; i >= 0; i--)
-      if (pred(texts[i]!) && priceOf(texts[i]!) !== null) return i;
-    return -1;
-  };
-  let ti = hint ? totalAt((t) => t.toLowerCase().includes(hint)) : -1;
-  if (ti >= 0) {
-    out.total_line = ti;
-    out.total_minor = priceOf(texts[ti]!) ?? amountsOf(texts[ti]!).at(-1) ?? null;
-  } else {
-    // Otherwise the amount the total and payment lines agree on: a total line counts 2, a
-    // payment line 1, so one smudged "TOTAL" doesn't win against "TOTAL", "CARD" and "Amount".
-    const votes = new Map<number, { score: number; line: number }>();
-    for (const [i, t] of texts.entries()) {
-      const isTotal = TOTAL.test(t) && !NOT_TOTAL.test(t);
-      const isPaid = !isTotal && PAID.test(t) && !NOT_TOTAL.test(t);
-      if (!isTotal && !isPaid) continue;
-      for (const a of new Set(amountsOf(t))) {
-        if (a <= 0) continue;
-        const v = votes.get(a) ?? { score: 0, line: -1 };
-        v.score += isTotal ? 2 : 1;
-        if (isTotal || v.line < 0)
-          v.line = isTotal && v.line >= 0 && TOTAL.test(texts[v.line]!) ? v.line : i;
-        votes.set(a, v);
-      }
-    }
-    let best: [number, { score: number; line: number }] | null = null;
-    for (const e of votes)
-      if (!best || e[1].score > best[1].score || (e[1].score === best[1].score && e[0] > best[0]))
-        best = e;
-    if (best) {
-      ti = best[1].line;
-      out.total_line = ti;
-      out.total_minor = best[0];
-    }
-  }
-  // The date: the one printed most often (a misread year on one line loses), else the first.
-  const dates = new Map<string, number>();
-  for (const t of texts) {
-    const dt = dateOf(t);
-    if (dt) dates.set(dt, (dates.get(dt) ?? 0) + 1);
-    const r =
-      /\b(\d{1,3})\s*days?\b[^.]*\b(return|refund|exchange)/i.exec(t) ??
-      /\b(return|refund|exchange)[^.]*?\b(\d{1,3})\s*days?\b/i.exec(t);
-    if (r && out.return_days === null) out.return_days = Number(/^\d+$/.test(r[1]!) ? r[1] : r[2]);
-  }
-  for (const [dt, n] of dates) if (!out.date || n > dates.get(out.date)!) out.date = dt;
-  // Items: lines with a price before the total, that aren't totals, payments or VAT.
-  const last = ti >= 0 ? ti : texts.length;
-  for (let i = (out.shop_line ?? -1) + 1; i < last; i++) {
-    const t = texts[i]!;
-    const p = priceOf(t);
-    if (p === null || NOT_ITEM.test(t) || dateOf(t)) continue;
-    const name = t
-      .replace(PRICE_END, "")
-      .replace(/^-?[£$€]?\s?\d{1,6}[.,]\d{2}(?![\d%])\s*/, "")
-      .replace(/\s+\d+\s*[x@]\s*$/i, "")
-      .trim();
-    if (!/[a-z]/i.test(name)) continue;
-    out.items.push({ name, price_minor: p, line: i });
-  }
-  return out;
-}
-
 // ---------- cleaning a receipt photo (on the phone, before reading) ----------
 
 /**
@@ -553,6 +356,41 @@ export function cleanReceiptPixels(px: Uint8ClampedArray, w: number, h: number):
       px[i * 4 + 3] = 255;
     }
   return ink / Math.max(1, n);
+}
+
+/**
+ * Darkens faint print in place, keeping it grey (readers like soft edges better than pure black
+ * and white): each pixel is compared with the paper round it, and the difference is tripled.
+ */
+export function darkenReceiptPixels(px: Uint8ClampedArray, w: number, h: number): void {
+  const cell = Math.max(8, Math.round(Math.max(w, h) / 48));
+  const cols = Math.ceil(w / cell);
+  const rows = Math.ceil(h / cell);
+  const sum = new Float64Array(cols * rows);
+  const count = new Float64Array(cols * rows);
+  const grey = (i: number) => (px[i]! * 299 + px[i + 1]! * 587 + px[i + 2]! * 114) / 1000;
+  for (let y = 0; y < h; y++)
+    for (let x = 0; x < w; x++) {
+      const c = Math.floor(y / cell) * cols + Math.floor(x / cell);
+      sum[c]! += grey((y * w + x) * 4);
+      count[c]! += 1;
+    }
+  const paper = sum.map((s, c) => s / count[c]!);
+  for (let y = 0; y < h; y++)
+    for (let x = 0; x < w; x++) {
+      // Between the cells, so their edges don't show.
+      const fx = Math.min(cols - 1, Math.max(0, x / cell - 0.5));
+      const fy = Math.min(rows - 1, Math.max(0, y / cell - 0.5));
+      const [cx, cy] = [Math.floor(fx), Math.floor(fy)];
+      const [nx, ny] = [Math.min(cols - 1, cx + 1), Math.min(rows - 1, cy + 1)];
+      const at = (a: number, b: number) => paper[b * cols + a]!;
+      const p =
+        (at(cx, cy) * (1 - fx + cx) + at(nx, cy) * (fx - cx)) * (1 - fy + cy) +
+        (at(cx, ny) * (1 - fx + cx) + at(nx, ny) * (fx - cx)) * (fy - cy);
+      const i = (y * w + x) * 4;
+      px[i] = px[i + 1] = px[i + 2] = 235 + (grey(i) - p) * 3;
+      px[i + 3] = 255;
+    }
 }
 
 /**

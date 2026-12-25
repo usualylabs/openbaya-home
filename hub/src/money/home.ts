@@ -1,14 +1,13 @@
 // M16 Money: the pulse at the top of Money's home (and "Spent this month" on Today, for adults
 // with Money unlocked): spent so far this period, what's left of the plan, and the same point
 // last period.
+import { isDate } from "../time";
 import { json } from "../http";
 import { todayOf, type MoneyCtx } from "./access";
 import { allRates, convert } from "./everyday";
 import { readSettings } from "./model";
 import * as P from "./plan";
 import { getBudget } from "./planning";
-
-const DATE_RE = /^\d{4}-\d{2}-\d{2}$/;
 
 /** Days from a to b. */
 const between = (a: string, b: string) =>
@@ -23,7 +22,7 @@ export function pace(now: number, last: number): number | null {
 /** GET money/pulse */
 export async function getPulse(request: Request, ctx: MoneyCtx): Promise<Response> {
   const q = new URL(request.url).searchParams;
-  const today = q.get("today") && DATE_RE.test(q.get("today")!) ? q.get("today")! : todayOf(ctx);
+  const today = isDate(q.get("today")) ? q.get("today")! : todayOf(ctx);
   const budget = (await (
     await getBudget(
       new Request(`https://hub.local/api/v0/money/budget?date=${today}&today=${today}`),

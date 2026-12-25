@@ -1,4 +1,4 @@
-/* The newer themes. The first six are in app.css; Money keeps its Emerald + Slate look with those,
+/* The newer themes. The first six are in app.css; Money takes the colours of whichever is chosen,
    and follows whichever of these is chosen. Each one sets the app's colours on <html>, then
    Money's on <body>. Checked for contrast by test/themes.test.ts. */
 
@@ -12,7 +12,8 @@
 }
 
 /* ---------- Emerald: Money's look for the whole app ---------- */
-[data-theme="emerald"] {
+[data-theme="emerald"],
+[data-theme="money"] {
   color-scheme: light;
   --ink: #f3f6f4;
   --ink2: #ffffff;
@@ -33,6 +34,9 @@
   --glow: transparent;
   --bar: #0f3d29;
   --logo: url(/brand/logo-emerald.svg);
+}
+[data-theme="money"] {
+  --logo: url(/brand/logo-money.svg);
 }
 
 /* ---------- Graphite: minimal and dark. Greys only; colour is kept for meaning ---------- */
@@ -260,7 +264,303 @@
   --mx-c7: #8f8f8f;
 }
 
+/* ---------- The first six in Money: the theme's own colours on Money's layout ---------- */
+:is(
+    [data-theme="forest"],
+    [data-theme="ocean"],
+    [data-theme="sunset"],
+    [data-theme="midnight"],
+    [data-theme="blossom"],
+    [data-theme="meadow"]
+  )
+  body:has(.mx) {
+  color-scheme: inherit;
+  --ink: inherit;
+  --ink2: inherit;
+  --ink3: inherit;
+  --paper: inherit;
+  --muted: inherit;
+  --sig: inherit;
+  --on: inherit;
+  --ok: inherit;
+  --bad: inherit;
+  --warn-text: inherit;
+  --line: inherit;
+  --sheet: inherit;
+  --nav: inherit;
+  --bg1: inherit;
+  --bg2: inherit;
+  --glow: inherit;
+  --card: var(--mx-surface);
+}
+[data-theme="forest"] body:has(.mx) {
+  --mx-g0: #f0a45c;
+  --mx-g1: #f0a45c;
+  --mx-g2: #f0a45c;
+  --mx-g3: #efbb86;
+  --mx-on: #1b0d05;
+  --mx-mint: #40402f;
+  --mx-mint2: #554c35;
+  --mx-track: #37453e;
+  --mx-neg: #ff8a8a;
+  --mx-warn: #f0c060;
+  --mx-pos: #8fd18a;
+  --mx-other: #717b74;
+  --mx-surface: #1e2d27;
+  --mx-tint: #27362f;
+  --mx-shade: 238, 241, 232;
+  --mx-bar: #725d3c;
+  --mx-head: radial-gradient(120% 140% at 85% 0%, #24382f 0%, #13231d 75%);
+  --mx-lock: linear-gradient(160deg, #13231d, #24382f);
+  --mx-net: #27362f;
+  --mx-hc: 238, 241, 232;
+  --mx-hok: #8fd18a;
+  --mx-hover: #ff8a8a;
+  --mx-hbad: #ffc2bd;
+  --mx-hbad-bg: rgba(255, 138, 138, 0.16);
+  --mx-rail: #0e1a16;
+  --mx-drawer: #13231d;
+  --mx-side: #0b1411;
+  --mx-rc: 238, 241, 232;
+  --mx-c1: #f0a45c;
+  --mx-c2: #8ea2e0;
+  --mx-c3: #6fcf97;
+  --mx-c4: #f0c060;
+  --mx-c5: #d596cc;
+  --mx-c6: #6db7c2;
+  --mx-c7: #909991;
+}
+[data-theme="ocean"] body:has(.mx) {
+  --mx-g0: #5cc8e6;
+  --mx-g1: #5cc8e6;
+  --mx-g2: #5cc8e6;
+  --mx-g3: #86d4eb;
+  --mx-on: #1b0d05;
+  --mx-mint: #25485d;
+  --mx-mint2: #2c586d;
+  --mx-track: #344759;
+  --mx-neg: #ff8a8a;
+  --mx-warn: #f0c060;
+  --mx-pos: #7fe0c4;
+  --mx-other: #6d7d8b;
+  --mx-surface: #1b3043;
+  --mx-tint: #24384b;
+  --mx-shade: 233, 241, 247;
+  --mx-bar: #356d84;
+  --mx-head: radial-gradient(120% 140% at 85% 0%, #1d4566 0%, #10263a 75%);
+  --mx-lock: linear-gradient(160deg, #10263a, #1d4566);
+  --mx-net: #24384b;
+  --mx-hc: 233, 241, 247;
+  --mx-hok: #7fe0c4;
+  --mx-hover: #ff8a8a;
+  --mx-hbad: #ffc2bd;
+  --mx-hbad-bg: rgba(255, 138, 138, 0.16);
+  --mx-rail: #0a1622;
+  --mx-drawer: #10263a;
+  --mx-side: #08111a;
+  --mx-rc: 233, 241, 247;
+  --mx-c1: #5cc8e6;
+  --mx-c2: #8ea2e0;
+  --mx-c3: #6fcf97;
+  --mx-c4: #f0c060;
+  --mx-c5: #d596cc;
+  --mx-c6: #6db7c2;
+  --mx-c7: #8c9aa6;
+}
+[data-theme="sunset"] body:has(.mx) {
+  --mx-g0: #ff9a76;
+  --mx-g1: #ff9a76;
+  --mx-g2: #ff9a76;
+  --mx-g3: #fdb398;
+  --mx-on: #1b0d05;
+  --mx-mint: #50343b;
+  --mx-mint2: #654042;
+  --mx-track: #473946;
+  --mx-neg: #ff8a8a;
+  --mx-warn: #f0c060;
+  --mx-pos: #ffd27a;
+  --mx-other: #7f7279;
+  --mx-surface: #2f2130;
+  --mx-tint: #372937;
+  --mx-shade: 248, 236, 230;
+  --mx-bar: #82514c;
+  --mx-head: radial-gradient(120% 140% at 85% 0%, #5c2a45 0%, #3a1d35 75%);
+  --mx-lock: linear-gradient(160deg, #3a1d35, #5c2a45);
+  --mx-net: #372937;
+  --mx-hc: 248, 236, 230;
+  --mx-hok: #ffd27a;
+  --mx-hover: #ff8a8a;
+  --mx-hbad: #ffc2bd;
+  --mx-hbad-bg: rgba(255, 138, 138, 0.16);
+  --mx-rail: #1a1020;
+  --mx-drawer: #241626;
+  --mx-side: #140c18;
+  --mx-rc: 248, 236, 230;
+  --mx-c1: #ff9a76;
+  --mx-c2: #8ea2e0;
+  --mx-c3: #6fcf97;
+  --mx-c4: #f0c060;
+  --mx-c5: #d596cc;
+  --mx-c6: #6db7c2;
+  --mx-c7: #9e9194;
+}
+[data-theme="midnight"] body:has(.mx) {
+  --mx-g0: #ff8a55;
+  --mx-g1: #ff8a55;
+  --mx-g2: #ff8a55;
+  --mx-g3: #fba87f;
+  --mx-on: #1b0d05;
+  --mx-mint: #413843;
+  --mx-mint2: #584145;
+  --mx-track: #374052;
+  --mx-neg: #ff8a8a;
+  --mx-warn: #f0c060;
+  --mx-pos: #4fd1a5;
+  --mx-other: #737780;
+  --mx-surface: #1d283f;
+  --mx-tint: #263145;
+  --mx-shade: 243, 237, 225;
+  --mx-bar: #774f48;
+  --mx-head: radial-gradient(120% 140% at 85% 0%, #1a2a4a 0%, #121e36 75%);
+  --mx-lock: linear-gradient(160deg, #121e36, #1a2a4a);
+  --mx-net: #263145;
+  --mx-hc: 243, 237, 225;
+  --mx-hok: #4fd1a5;
+  --mx-hover: #ff8a8a;
+  --mx-hbad: #ffc2bd;
+  --mx-hbad-bg: rgba(255, 138, 138, 0.16);
+  --mx-rail: #0b1426;
+  --mx-drawer: #121e36;
+  --mx-side: #080f1d;
+  --mx-rc: 243, 237, 225;
+  --mx-c1: #ff8a55;
+  --mx-c2: #8ea2e0;
+  --mx-c3: #6fcf97;
+  --mx-c4: #f0c060;
+  --mx-c5: #d596cc;
+  --mx-c6: #6db7c2;
+  --mx-c7: #939498;
+}
+[data-theme="blossom"] body:has(.mx) {
+  --mx-g0: #4b1d2b;
+  --mx-g1: #6b2a3d;
+  --mx-g2: #b03558;
+  --mx-g3: #c95a7a;
+  --mx-on: #ffffff;
+  --mx-mint: #f9ecef;
+  --mx-mint2: #f2d8e0;
+  --mx-track: #eeeeee;
+  --mx-neg: #b3261e;
+  --mx-warn: #7a4d06;
+  --mx-pos: #2c7a51;
+  --mx-other: #969298;
+  --mx-surface: #ffffff;
+  --mx-tint: #fcf7f9;
+  --mx-shade: 45, 37, 48;
+  --mx-bar: #f3dce3;
+  --mx-head: radial-gradient(120% 140% at 85% 0%, #aa385a 0%, #6b2a3d 75%);
+  --mx-lock: linear-gradient(160deg, #6b2a3d, #aa385a);
+  --mx-net: linear-gradient(135deg, #953450, #6b2a3d);
+  --mx-hc: 255, 255, 255;
+  --mx-hok: #ffd3df;
+  --mx-hover: #ffb39c;
+  --mx-hbad: #ffe6df;
+  --mx-hbad-bg: rgba(255, 140, 110, 0.22);
+  --mx-rail: #50202e;
+  --mx-drawer: #6b2a3d;
+  --mx-side: #3b1722;
+  --mx-rc: 255, 255, 255;
+  --mx-c1: #b03558;
+}
+[data-theme="meadow"] body:has(.mx) {
+  --mx-g0: #1c301d;
+  --mx-g1: #28452a;
+  --mx-g2: #3f7430;
+  --mx-g3: #5c894f;
+  --mx-on: #ffffff;
+  --mx-mint: #ecf1ea;
+  --mx-mint2: #d9e3d6;
+  --mx-track: #edefee;
+  --mx-neg: #b3261e;
+  --mx-warn: #7a4d06;
+  --mx-pos: #28704b;
+  --mx-other: #919893;
+  --mx-surface: #ffffff;
+  --mx-tint: #f7f9f7;
+  --mx-shade: 34, 49, 39;
+  --mx-bar: #dce6da;
+  --mx-head: radial-gradient(120% 140% at 85% 0%, #39682f 0%, #28452a 75%);
+  --mx-lock: linear-gradient(160deg, #28452a, #39682f);
+  --mx-net: linear-gradient(135deg, #345d2d, #28452a);
+  --mx-hc: 255, 255, 255;
+  --mx-hok: #c9ecb4;
+  --mx-hover: #ffb39c;
+  --mx-hbad: #ffe6df;
+  --mx-hbad-bg: rgba(255, 140, 110, 0.22);
+  --mx-rail: #1e3420;
+  --mx-drawer: #28452a;
+  --mx-side: #162617;
+  --mx-rc: 255, 255, 255;
+  --mx-c1: #3f7430;
+}
+
+/* ---------- Money: Money's green header and dark side menu on every page ---------- */
+[data-theme="money"] {
+  --mx-head: radial-gradient(120% 140% at 85% 0%, #1f7a50 0%, #14583a 35%, #0f3d29 75%);
+}
+[data-theme="money"] body:not(:has(.mx)) #topbar {
+  max-width: none;
+  padding: calc(10px + env(safe-area-inset-top)) max(16px, calc((100% - 1100px) / 2 + 16px)) 14px;
+  margin-top: calc(-1 * env(safe-area-inset-top));
+  background: var(--mx-head);
+}
+[data-theme="money"] body:not(:has(.mx)) :is(.theme-pick, .refresh-btn) {
+  background-color: rgba(255, 255, 255, 0.12);
+  border-color: transparent;
+  color: #ffffff;
+}
+[data-theme="money"] .theme-pick select {
+  color: #ffffff;
+}
+[data-theme="money"] .theme-pick option {
+  background: #ffffff;
+  color: #0d1a13;
+}
+[data-theme="money"] body:not(:has(.mx)) main {
+  padding-top: 10px;
+}
+[data-theme="money"] :is(.card, .person-card) {
+  border-radius: 20px;
+  box-shadow: 0 6px 20px rgba(13, 26, 19, 0.06);
+}
+@media (min-width: 900px) {
+  [data-theme="money"] body:not(:has(.mx)) #tabs {
+    background: #071f15;
+    border-right-color: rgba(255, 255, 255, 0.08);
+  }
+  [data-theme="money"] body:not(:has(.mx)) #tabs button {
+    color: rgba(255, 255, 255, 0.72);
+  }
+  [data-theme="money"] body:not(:has(.mx)) #tabs button:not([aria-current="page"]) span {
+    filter: grayscale(1) brightness(1.7) opacity(0.85);
+  }
+  [data-theme="money"] body:not(:has(.mx)) #tabs button[aria-current="page"] {
+    color: #ffffff;
+    background: rgba(255, 255, 255, 0.12);
+  }
+}
+
 /* Money's page colour behind everything */
+:is(
+  [data-theme="forest"],
+  [data-theme="ocean"],
+  [data-theme="sunset"],
+  [data-theme="midnight"],
+  [data-theme="blossom"],
+  [data-theme="meadow"]
+) {
+  --mx-page: var(--bg2);
+}
 [data-theme="graphite"] {
   --mx-page: #0d0e10;
 }
@@ -272,35 +572,48 @@
 }
 
 /* ---------- Shared by all four: flat, no hills, no glass, no shadows ---------- */
-:is([data-theme="emerald"], [data-theme="graphite"], [data-theme^="editorial"]) body::after {
+:is(
+    [data-theme="emerald"],
+    [data-theme="money"],
+    [data-theme="graphite"],
+    [data-theme^="editorial"]
+  )
+  body::after {
   display: none;
 }
-:is([data-theme="emerald"], [data-theme="graphite"], [data-theme^="editorial"])
+:is(
+    [data-theme="emerald"],
+    [data-theme="money"],
+    [data-theme="graphite"],
+    [data-theme^="editorial"]
+  )
   :is(.card, .person-card, .theme-pick, .refresh-btn) {
   backdrop-filter: none;
   -webkit-backdrop-filter: none;
   box-shadow: none;
 }
-[data-theme="emerald"] :is(.item, .month .cell),
-[data-theme="graphite"] :is(.item, .month .cell) {
+:is([data-theme="emerald"], [data-theme="money"]) body:not(:has(.mx)) .item,
+:is([data-theme="emerald"], [data-theme="money"]) .month .cell,
+[data-theme="graphite"] body:not(:has(.mx)) .item,
+[data-theme="graphite"] .month .cell {
   background: color-mix(in srgb, var(--paper) 3%, transparent);
 }
-[data-theme="emerald"] .card {
+:is([data-theme="emerald"], [data-theme="money"]) .card {
   border-color: transparent;
   box-shadow: 0 1px 2px rgba(13, 26, 19, 0.05);
 }
-[data-theme="emerald"] .chip[aria-pressed="true"] {
+:is([data-theme="emerald"], [data-theme="money"]) .chip[aria-pressed="true"] {
   background: var(--sig);
   border-color: var(--sig);
   color: var(--on);
 }
 
-[data-theme="emerald"] h2 {
+:is([data-theme="emerald"], [data-theme="money"]) h2 {
   color: var(--paper);
   letter-spacing: -0.01em;
   text-transform: none;
 }
-[data-theme="emerald"] .day.today h2 {
+:is([data-theme="emerald"], [data-theme="money"]) .day.today h2 {
   color: var(--sig);
 }
 
@@ -507,15 +820,12 @@
 }
 
 /* iPhones draw the clock and battery in white over the page, so light screens get a dark strip
-   there. Money is light with the first six themes: its strip is the green of its header. */
+   there: with a green header, its green. */
 [data-theme="blossom"] {
   --bar: #6b2a3d;
 }
 [data-theme="meadow"] {
   --bar: #28452a;
-}
-html:not([data-theme="graphite"], [data-theme^="editorial"]):has(.mx) {
-  --bar: #0f3d29;
 }
 html::before {
   content: "";

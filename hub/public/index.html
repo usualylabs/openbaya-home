@@ -2,10 +2,7 @@
 <html lang="en-GB">
   <head>
     <meta charset="utf-8" />
-    <meta
-      name="viewport"
-      content="width=device-width, initial-scale=1, maximum-scale=1, viewport-fit=cover"
-    />
+    <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
     <meta name="theme-color" content="#0b1426" />
     <meta name="apple-mobile-web-app-capable" content="yes" />
     <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent" />
@@ -19,7 +16,7 @@
     <script src="/theme.js"></script>
   </head>
   <body>
-    <div id="topbar">
+    <header id="topbar">
       <span class="brand-mark" aria-hidden="true"></span>
       <label class="theme-pick"
         ><span aria-hidden="true">🎨</span>
@@ -30,6 +27,7 @@
           <option value="blossom">Blossom (light)</option>
           <option value="meadow">Meadow (light)</option>
           <option value="midnight">Midnight</option>
+          <option value="money">Money (green)</option>
           <option value="emerald">Emerald (light)</option>
           <option value="graphite">Graphite (dark)</option>
           <option value="editorial">Editorial (light)</option>
@@ -37,8 +35,8 @@
         </select></label
       >
       <button id="refresh" class="refresh-btn" type="button" aria-label="Refresh">↻</button>
-    </div>
-    <main id="app" aria-live="polite"><p class="loading">Loading…</p></main>
+    </header>
+    <main id="app" tabindex="-1"><p class="loading">Loading…</p></main>
     <nav id="tabs" hidden>
       <button data-tab="today"><span aria-hidden="true">☀️</span>Today</button>
       <button data-tab="week"><span aria-hidden="true">🗓️</span>Week</button>

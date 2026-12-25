@@ -16,6 +16,7 @@
 }
 html,
 body {
+  overflow-wrap: break-word;
   margin: 0;
   background: var(--ink);
   color: var(--paper);
@@ -77,9 +78,11 @@ input,
 select {
   width: 100%;
 }
-input:focus-visible,
-select:focus-visible,
-button:focus-visible {
+#app:focus,
+.sheet-body:focus {
+  outline: none;
+}
+:is(input, select, textarea, button, a, summary, [role="button"]):focus-visible {
   outline: 2px solid var(--sig);
   outline-offset: 2px;
 }
@@ -1171,7 +1174,7 @@ button.wide {
   --art-opacity: 0.7;
 }
 [data-theme="blossom"] {
-  --sig: #bf3d63;
+  --sig: #b03558;
   --ok: #2c7a51;
   --bg1: #fbeff0;
   --bg2: #fdf8f1;
@@ -2620,6 +2623,10 @@ li.menu-special textarea {
 .money-diff.ok {
   color: var(--ok);
 }
+.money-ok {
+  color: var(--accent);
+  font-weight: 600;
+}
 .money-warn {
   color: var(--bad);
 }
@@ -2973,7 +2980,7 @@ li.menu-special textarea {
   display: grid;
   gap: 2px;
   padding: 4px 0;
-  white-space: pre;
+  white-space: pre-wrap;
 }
 .money-rp-main > .row {
   display: flex;
@@ -3280,6 +3287,10 @@ li.menu-special textarea {
 }
 
 /* M16: owed and owing */
+.money-summary-grid > div {
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
 .money-owed {
   padding: 8px 0;
   border-bottom: 1px solid var(--line);
@@ -3452,6 +3463,9 @@ body:has(.mx) .card h2 {
   text-transform: none;
   color: var(--paper);
 }
+body:has(.mx) .card .money-list {
+  margin: 0;
+}
 body:has(.mx) .item {
   background: transparent;
   border: 0;
@@ -3527,6 +3541,32 @@ body:has(.mx) #tabs {
   background: rgba(var(--mx-hc), 0.12);
   border: 0;
   color: rgb(var(--mx-hc));
+}
+/* the theme picker: in the header on a laptop, in the ☰ menu on a phone */
+.mx .theme-pick {
+  background: rgba(var(--mx-hc), 0.12);
+  border: 0;
+  border-radius: 12px;
+  color: rgb(var(--mx-hc));
+}
+.mx-bar .theme-pick {
+  display: none;
+}
+.mx-drawer .theme-pick {
+  display: flex;
+  margin: 4px 8px 0;
+  background: rgba(var(--mx-rc), 0.12);
+  color: rgb(var(--mx-rc));
+}
+body:has(.mx) .theme-pick select {
+  flex: 1;
+  background: transparent;
+  color: inherit;
+  border: 0;
+}
+.theme-pick option {
+  background: var(--sheet);
+  color: var(--paper);
 }
 .mx-head {
   background: var(--mx-head);
@@ -3674,7 +3714,10 @@ body:has(.mx) #tabs {
   inset: 0 auto 0 0;
   width: min(300px, 82vw);
   transform: translateX(-102%);
-  transition: transform 0.22s;
+  visibility: hidden; /* so the keyboard skips it while it's off the screen */
+  transition:
+    transform 0.22s,
+    visibility 0.22s;
   z-index: 61;
   padding: calc(16px + env(safe-area-inset-top)) 12px 24px;
   overflow: auto;
@@ -3686,6 +3729,8 @@ body:has(.mx) #tabs {
   pointer-events: auto;
 }
 .mx-menu-open .mx-drawer {
+  visibility: visible;
+  transition: transform 0.22s;
   transform: none;
 }
 .mx-drawer-head {
@@ -3699,7 +3744,7 @@ body:has(.mx) #tabs {
   font-size: 0.7rem;
   letter-spacing: 0.12em;
   text-transform: uppercase;
-  opacity: 0.5;
+  opacity: 0.75;
   margin: 16px 8px 4px;
 }
 .mx-drawer button:not(.mx-ib) {
@@ -3989,6 +4034,9 @@ body:has(.mx) .money-group {
   .mx-scrim {
     display: none !important;
   }
+  .mx-bar .theme-pick {
+    display: inline-flex;
+  }
   .mx-head {
     padding: 18px 28px 22px;
   }
@@ -4248,6 +4296,9 @@ body:has(.mx) .money-big {
   }
   body:has(.mx) #tabs button {
     color: rgba(var(--mx-rc), 0.62);
+  }
+  body:has(.mx) #tabs button:not([aria-current="page"]) span {
+    filter: grayscale(1) brightness(1.7) opacity(0.85);
   }
   body:has(.mx) #tabs button[aria-current="page"] {
     color: rgb(var(--mx-rc));
@@ -4872,4 +4923,40 @@ body:has(.mx)
 }
 .money-save.row > button {
   margin: 0;
+}
+/* One long unbroken name must not push a button row or a tick list sideways */
+.chip {
+  max-width: 100%;
+  overflow-wrap: anywhere;
+}
+.money-rp-checks label,
+.money-rp-checks label > span {
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+/* A tab was tapped and its page is still on the way */
+body.waiting::after {
+  content: "";
+  position: fixed;
+  z-index: 60;
+  top: 0;
+  left: 0;
+  width: 35%;
+  height: 3px;
+  background: var(--sig);
+  animation: waiting 1.1s ease-in-out infinite;
+}
+@keyframes waiting {
+  from {
+    transform: translateX(-100%);
+  }
+  to {
+    transform: translateX(300%);
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  body.waiting::after {
+    width: 100%;
+    animation: none;
+  }
 }

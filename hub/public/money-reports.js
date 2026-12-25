@@ -974,7 +974,7 @@ function bars(h, rows, by, label, money, open, stacked) {
   const g = svg("svg", {
     viewBox: `0 0 ${W} ${H}`,
     class: "money-rp-svg",
-    role: "img",
+    role: "group", // its bars and slices open the entries behind them
     "aria-label": "Bar chart",
   });
   g.append(svg("line", { x1: pad.l, x2: W - pad.r, y1: y(0), y2: y(0), class: "axis" }));
@@ -1051,7 +1051,7 @@ function lines(h, rows, by, label, money, open, area) {
   const g = svg("svg", {
     viewBox: `0 0 ${W} ${H}`,
     class: "money-rp-svg",
-    role: "img",
+    role: "group", // its bars and slices open the entries behind them
     "aria-label": area ? "Area chart" : "Line chart",
   });
   g.append(svg("line", { x1: pad.l, x2: W - pad.r, y1: y(0), y2: y(0), class: "axis" }));
@@ -1102,7 +1102,7 @@ function donut(h, rows, by, label, money, open) {
   const g = svg("svg", {
     viewBox: "-100 -100 200 200",
     class: "money-rp-svg donut",
-    role: "img",
+    role: "group", // its bars and slices open the entries behind them
     "aria-label": "Donut chart",
   });
   let a = -Math.PI / 2;

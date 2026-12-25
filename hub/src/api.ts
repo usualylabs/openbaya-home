@@ -556,6 +556,8 @@ export async function handleApi(request: Request, env: Env): Promise<Response> {
     if (err instanceof HttpError)
       return error(err.status, err.code, err.message === err.code ? undefined : err.message);
     console.error("api error", err);
+    // A list or an object where a word or number belongs: the request's fault, not the hub's.
+    if (/D1_TYPE_ERROR/.test(String(err))) return error(400, "bad_value");
     return error(500, "internal_error");
   }
 }
