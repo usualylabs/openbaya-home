@@ -626,7 +626,6 @@ paths:
           {
             description: "{ payments: [{ item, title, day, overdue, due, snoozed_until, stopped }] }",
           }
-        "403": { $ref: "#/components/responses/Error" }
     post:
       summary: Mark a payment paid or not paid (for everyone), or snooze or stop it (for yourself)
       description: "Body: { item, do: paid|unpaid|snooze|stop, minutes?: 15|30|60|120|180|tomorrow }. Adults only."
