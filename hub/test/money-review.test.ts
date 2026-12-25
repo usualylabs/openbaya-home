@@ -78,7 +78,12 @@ describe("a transfer from a shared account to a private one", () => {
       const text = JSON.stringify(r.body);
       expect(text, path).not.toMatch(/Surprise/i);
       expect(text, path).not.toContain(own);
-      if (!path.startsWith("reconcile")) expect(text, path).not.toContain("4321");
+      // Ids and times are random digits: 4321 can turn up in them by chance.
+      const words = text.replace(
+        /[0-9a-f]{8}(-[0-9a-f]{4}){3}-[0-9a-f]{12}|\\d{4}-\\d\\d-\\d\\dT[\\d:.]+Z/g,
+        "",
+      );
+      if (!path.startsWith("reconcile")) expect(words, path).not.toContain("4321");
     }
     // The amount is on the shared account's statement, so it's there to tick, and only that.
     const rec = (await sam("GET", `reconcile/${joint}`)).body;
