@@ -4965,3 +4965,63 @@ body.waiting::after {
     animation: none;
   }
 }
+
+/* Printing Money: no rail, header, tabs or side gap, one title, and nothing cut across pages.
+   Kept last, so the laptop layout above can't bring them back on wide paper. */
+@media print {
+  body:has(.money-reports) {
+    padding: 0 !important;
+  }
+  body:has(.money-reports)::before,
+  body:has(.money-reports)::after,
+  body:has(.money-reports) .mx-rail,
+  body:has(.money-reports) .mx-head,
+  body:has(.money-reports) .speed-dial,
+  body:has(.money-reports) .toast,
+  body:has(.money-reports) .money-rp-print ~ .row,
+  body:has(.money-reports) .money-rp-main > .row:first-child {
+    display: none !important;
+  }
+  body:has(.money-reports) main,
+  body:has(.money-reports) .money.mx,
+  body:has(.money-reports) .money-reports {
+    display: block !important;
+    max-width: none !important;
+    margin: 0 !important;
+    padding: 0 !important;
+  }
+  body:has(.money-reports) .money-rp-panes {
+    display: block !important;
+  }
+  body:has(.money-reports) .money-rp-chart,
+  body:has(.money-reports) .money-rp-table {
+    overflow: visible !important;
+    max-height: none !important;
+  }
+  body:has(.money-reports) .money-rp-chart svg {
+    max-width: 100% !important;
+    max-height: 120mm;
+    break-inside: avoid;
+  }
+  .money-rp-table tr,
+  .money-rp-heat .grid {
+    break-inside: avoid;
+  }
+  /* The colours are the chart: keep them when the printer drops backgrounds. */
+  .money-rp-heat .grid span,
+  .money-rp-legend span,
+  .money-rp-legend span::before,
+  .money-rp-blocks * {
+    -webkit-print-color-adjust: exact;
+    print-color-adjust: exact;
+  }
+  html,
+  body:has(.money-reports),
+  body:has(.money-reports) main {
+    min-height: 0 !important;
+  }
+  body:has(.money-reports) .card.money-rp-main {
+    margin: 0 !important;
+    padding: 0 !important;
+  }
+}

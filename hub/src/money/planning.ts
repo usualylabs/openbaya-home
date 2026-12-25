@@ -1836,6 +1836,7 @@ export async function planSummary(request: Request, whole: MoneyCtx): Promise<Re
       .map(async (a) => ({
         id: a.id,
         name: a.name,
+        currency: a.currency,
         ...((await (await accountPlan(a.id, sub(`accounts/${a.id}/plan`), ctx)).json()) as Record<
           string,
           unknown

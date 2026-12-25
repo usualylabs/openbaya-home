@@ -394,6 +394,14 @@ In the demo hub (`npm run dev` in `hub`, port 8800, with a demo family and **inv
 - [ ] Quick Add, type 7, Back, open any other pop-up, press Enter: nothing is saved.
 - [ ] Keyboard only: Tab reaches every Money control; in Entries, Space ticks a box and Enter on a title opens the entry; Tab stays inside a pop-up; Escape closes it and goes back to what opened it. The phone menu does the same, and is skipped while closed.
 - [ ] Text at 200% on a phone: every Money screen can still be read, with nothing cut off sideways.
+- [ ] Money quick Add: type an amount, then tap a suggested shop: the typed amount stays. With no amount typed, last time's fills in. A suggestion needs three taps: +, the shop, Save.
+- [ ] Public copy, fresh clone: `npm install`, then `npm run setup` starts and finishes (automated in the public repository's CI with a stand-in for Cloudflare); again from a folder with a space in its name; `npm run update` keeps the database id.
+- [ ] Every built-in report: the table adds up to the total, CSV and Excel have the same rows, and tapping a bar, slice, block, dot or day opens its entries (including after changing the chart type).
+- [ ] Budget against actual with a pay day of the 25th: the dates run from the 25th to the 24th, with Budget and Left filled in (automated: money-reports.test.ts).
+- [ ] Print or PDF from a laptop, upright and sideways, for Month by month, Spending by day and the family summary: only the report prints, one title, colours kept, headings repeat on each page, no blank last page.
+- [ ] Each of the ten Money reminders goes once, at the right time and to the right person (automated: money-reminders.test.ts).
+- [ ] Every kind of Money change leaves a line in History naming who made it (automated: money-trail.test.ts).
+- [ ] An Expense Planner export imports with matching balances (automated: money-import-read.test.ts).
 - [ ] Entries: a search of 60 or more letters works, and `%` and `_` find only themselves. 30 February is refused wherever Money takes a date (automated: hostile.test.ts).
 - [ ] Every Money screen in every theme passes an axe-core scan (no contrast, name or role faults).
 

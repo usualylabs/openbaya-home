@@ -842,6 +842,25 @@ const turned = <T extends { from: string; to: string }>(m: T): T => ({
 const back = (s: Swap): Swap => ({ id: s.id, from: s.to, to: s.from });
 
 /** Runs a many-record action and records it as one undoable step. */
+/**
+ * Who did something that isn't kept as a before and after (a receipt photo, an exchange rate): a
+ * line in the history without Undo.
+ */
+export function noteStatement(
+  ctx: MoneyCtx,
+  entity: Entity | "rate",
+  id: string,
+  action: "added" | "changed" | "deleted",
+  summary: string,
+): D1PreparedStatement {
+  return ctx.env.DB.prepare(
+    `INSERT INTO money_history (household_id, batch_id, entity, entity_id, action, summary,
+       device_id, device_name, person_id, person_name)
+     VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, (SELECT name FROM device WHERE id = ?7), ?8,
+       (SELECT display_name FROM person WHERE id = ?8))`,
+  ).bind(ctx.householdId, newId(), entity, id, action, summary, ctx.deviceId, ctx.personId);
+}
+
 export async function commitBulk(
   ctx: MoneyCtx,
   op: D1PreparedStatement[],

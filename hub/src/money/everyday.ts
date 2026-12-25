@@ -14,6 +14,7 @@ import {
   commit,
   commitBulk,
   keepReceipts,
+  noteStatement,
   onlyIf,
   snapshot,
   itemsStatement,
@@ -1120,13 +1121,23 @@ export async function putRates(request: Request, ctx: MoneyCtx): Promise<Respons
   if (!Array.isArray(body.rates) || !body.rates.length || body.rates.length > 100)
     bad("bad_rates", "Send 1 to 100 rates at a time");
   const rows = body.rates.map((r) => readRate(r, source));
-  await ctx.env.DB.prepare(
-    `INSERT OR REPLACE INTO money_rate (household_id, currency, quote, date, rate, source)
+  const one = rows[0]!;
+  await ctx.env.DB.batch([
+    ctx.env.DB.prepare(
+      `INSERT OR REPLACE INTO money_rate (household_id, currency, quote, date, rate, source)
        SELECT ?, json_extract(value,'$.currency'), json_extract(value,'$.quote'), json_extract(value,'$.date'),
               json_extract(value,'$.rate'), json_extract(value,'$.source') FROM json_each(?)`,
-  )
-    .bind(ctx.householdId, JSON.stringify(rows))
-    .run();
+    ).bind(ctx.householdId, JSON.stringify(rows)),
+    noteStatement(
+      ctx,
+      "rate",
+      `${one.currency}|${one.quote}|${one.date}`,
+      "changed",
+      rows.length === 1
+        ? `1 ${one.currency} = ${one.rate} ${one.quote} from ${one.date}`
+        : `${rows.length} rates`,
+    ),
+  ]);
   return json({ saved: rows.length });
 }
 
@@ -1139,6 +1150,14 @@ export async function deleteRate(_request: Request, ctx: MoneyCtx, url: URL): Pr
     .bind(ctx.householdId, q.get("currency"), q.get("quote"), q.get("date"))
     .run();
   if (!res.meta.changes) throw new HttpError(404, "not_found");
+  const [cur, quote, date] = ["currency", "quote", "date"].map((k) => q.get(k));
+  await noteStatement(
+    ctx,
+    "rate",
+    `${cur}|${quote}|${date}`,
+    "deleted",
+    `${cur} to ${quote} from ${date}`,
+  ).run();
   return new Response(null, { status: 204 });
 }
 
@@ -1381,11 +1400,12 @@ export async function addReceipt(id: string, request: Request, ctx: MoneyCtx): P
       `Receipt photos are full (${String(settings.receipt_cap_mb)} MB). Remove some, or clear deleted entries under Settings, Housekeeping.`,
     );
   const rid = newId();
-  await ctx.env.DB.prepare(
-    "INSERT INTO money_receipt (id, household_id, txn_id, mime, size, data, created_at) VALUES (?, ?, ?, ?, ?, ?, ?)",
-  )
-    .bind(rid, ctx.householdId, id, mime, data.byteLength, new Uint8Array(data), nowIso())
-    .run();
+  await ctx.env.DB.batch([
+    ctx.env.DB.prepare(
+      "INSERT INTO money_receipt (id, household_id, txn_id, mime, size, data, created_at) VALUES (?, ?, ?, ?, ?, ?, ?)",
+    ).bind(rid, ctx.householdId, id, mime, data.byteLength, new Uint8Array(data), nowIso()),
+    ...(await receiptNote(ctx, id, "Receipt photo added")),
+  ]);
   return json({ id: rid, size: data.byteLength }, 201);
 }
 
@@ -1400,7 +1420,7 @@ export async function listReceipts(id: string, ctx: MoneyCtx): Promise<Response>
 }
 
 /** The entry a receipt belongs to, when this adult may see it. */
-async function receiptTxn(ctx: MoneyCtx, rid: string): Promise<void> {
+async function receiptTxn(ctx: MoneyCtx, rid: string): Promise<string> {
   const r = await ctx.env.DB.prepare(
     "SELECT txn_id FROM money_receipt WHERE id = ? AND household_id = ?",
   )
@@ -1408,6 +1428,21 @@ async function receiptTxn(ctx: MoneyCtx, rid: string): Promise<void> {
     .first<{ txn_id: string }>();
   if (!r) throw new HttpError(404, "not_found");
   await visible(ctx, "txn", r.txn_id);
+  return r.txn_id;
+}
+
+/**
+ * A receipt added or removed, on its entry's history. Not for a private account's entry: only its
+ * owner can touch that, and the other adult mustn't hear of it.
+ */
+async function receiptNote(ctx: MoneyCtx, txn: string, what: string) {
+  const own = await ctx.env.DB.prepare(
+    `SELECT 1 FROM money_txn t JOIN money_account a ON a.id IN (t.account_id, t.transfer_account_id)
+      WHERE t.id = ? AND a.owner_id IS NOT NULL`,
+  )
+    .bind(txn)
+    .first();
+  return own ? [] : [noteStatement(ctx, "txn", txn, "changed", what)];
 }
 
 export async function getReceipt(rid: string, ctx: MoneyCtx): Promise<Response> {
@@ -1428,10 +1463,14 @@ export async function getReceipt(rid: string, ctx: MoneyCtx): Promise<Response> 
 }
 
 export async function deleteReceipt(rid: string, ctx: MoneyCtx): Promise<Response> {
-  await receiptTxn(ctx, rid);
-  await ctx.env.DB.prepare("DELETE FROM money_receipt WHERE id = ? AND household_id = ?")
-    .bind(rid, ctx.householdId)
-    .run();
+  const txn = await receiptTxn(ctx, rid);
+  await ctx.env.DB.batch([
+    ctx.env.DB.prepare("DELETE FROM money_receipt WHERE id = ? AND household_id = ?").bind(
+      rid,
+      ctx.householdId,
+    ),
+    ...(await receiptNote(ctx, txn, "Receipt photo removed")),
+  ]);
   return new Response(null, { status: 204 });
 }
 

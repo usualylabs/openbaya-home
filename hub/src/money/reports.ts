@@ -41,7 +41,15 @@ export const TIME: ReadonlySet<string> = new Set([
 const DATA = ["spending", "income", "both", "balances"] as const;
 const MEASURES = ["sum", "count", "avg", "min", "max"] as const;
 const CHARTS = ["bar", "stacked", "line", "area", "donut", "blocks", "heat", "table"];
-const RANGES = ["this_month", "last_month", "last_3", "last_12", "this_year", "last_year"];
+const RANGES = [
+  "this_month",
+  "last_month",
+  "last_3",
+  "last_12",
+  "this_period",
+  "this_year",
+  "last_year",
+];
 type Measure = (typeof MEASURES)[number];
 
 export interface Spec {
@@ -409,23 +417,32 @@ async function runParts(spec: Spec, ctx: MoneyCtx, from: string, to: string) {
 
 /**
  * Planned amounts per top-level category for the budget periods inside the dates. Only when the
- * dates are whole months and every one of them has a plan: a year against one month's plan
- * would only mislead.
+ * dates are exactly whole budget periods (from pay day to pay day, when one is set) and every one
+ * of them has a plan: a year against one month's plan would only mislead.
  */
 async function budgets(ctx: MoneyCtx, from: string, to: string) {
-  const ends = monthEnds(from, to);
-  if (!from.endsWith("-01") || P.periodOf(to).end !== to) return new Map<string, number>();
+  const s = await readSettings(ctx);
+  const kind = (s.budget_kind ?? "month") as P.PeriodKind;
+  const payDay = s.pay_day === null || s.pay_day === undefined ? null : Number(s.pay_day);
+  let p = P.periodOf(from, kind, payDay);
+  if (p.start !== from) return new Map<string, number>();
+  let periods = 1;
+  while (p.end < to) {
+    p = P.nextPeriod(p, kind, payDay);
+    periods++;
+  }
+  if (p.end !== to) return new Map<string, number>();
   const { n } = (await ctx.env.DB.prepare(
-    "SELECT COUNT(DISTINCT start) AS n FROM money_budget WHERE household_id = ? AND period_kind = 'month' AND start BETWEEN ? AND ?",
+    "SELECT COUNT(DISTINCT start) AS n FROM money_budget WHERE household_id = ? AND period_kind = ? AND start BETWEEN ? AND ?",
   )
-    .bind(ctx.householdId, from, to)
+    .bind(ctx.householdId, kind, from, to)
     .first<{ n: number }>())!;
-  if (n < ends.length) return new Map<string, number>();
+  if (n < periods) return new Map<string, number>();
   const { results } = await ctx.env.DB.prepare(
     `SELECT target_id, SUM(planned_minor) AS planned FROM money_budget
-      WHERE household_id = ? AND target_type = 'category' AND start BETWEEN ? AND ? GROUP BY 1`,
+      WHERE household_id = ? AND target_type = 'category' AND period_kind = ? AND start BETWEEN ? AND ? GROUP BY 1`,
   )
-    .bind(ctx.householdId, from, to)
+    .bind(ctx.householdId, kind, from, to)
     .all<{ target_id: string; planned: number }>();
   return new Map(results.map((r) => [r.target_id, r.planned]));
 }

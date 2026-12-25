@@ -26,22 +26,30 @@ const fail = (text) => {
   process.exit(1);
 };
 
+// On Windows the command goes through its shell, so anything with a space needs quotes.
+const quoted = (args) => args.map((a) => (/\s/.test(a) ? `"${a}"` : a)).join(" ");
+
 /** Runs wrangler and returns its output; inherit = let the person see and answer it. */
 function wrangler(args, { inherit = false, input } = {}) {
-  const r = spawnSync(isWin ? "npx.cmd" : "npx", ["wrangler", ...args], {
+  const options = {
     cwd: HUB,
     encoding: "utf8",
     input,
     shell: isWin,
     env: { ...process.env, CI: inherit ? process.env.CI : "1", WRANGLER_SEND_METRICS: "false" },
     stdio: inherit ? "inherit" : ["pipe", "pipe", "pipe"],
-  });
+  };
+  const r = isWin
+    ? spawnSync(`npx ${quoted(["wrangler", ...args])}`, options)
+    : spawnSync("npx", ["wrangler", ...args], options);
   return { code: r.status, out: `${r.stdout ?? ""}${r.stderr ?? ""}` };
 }
 
 console.log("OpenBaya setup: your own family hub on your own free Cloudflare account.");
 const [major] = process.versions.node.split(".").map(Number);
 if (major < 20) fail(`Node.js 20 or newer is needed (you have ${process.versions.node}).`);
+if (![HUB, join(HUB, "..")].some((d) => existsSync(join(d, "node_modules", "wrangler"))))
+  fail("Run npm install first, in the openbaya folder, then npm run setup again.");
 
 // 1. Cloudflare sign-in
 step(1, "Cloudflare account");
@@ -89,13 +97,31 @@ ok("Up to date");
 
 // 4. Online
 step(4, "Putting the hub online (a minute)");
-execSync("npm run build:capture && npm run copy:vendor", {
-  cwd: HUB,
-  stdio: "ignore",
-  shell: true,
-});
-const dep = wrangler(["deploy"]);
-if (dep.code !== 0) fail(`Deploy failed:\n${dep.out}`);
+try {
+  execSync("npm run build:capture && npm run copy:vendor", {
+    cwd: HUB,
+    stdio: "pipe",
+    shell: true,
+  });
+} catch (e) {
+  fail(
+    `Couldn't prepare the app's files. Run npm install again, then npm run setup.\n${e.stdout ?? ""}${e.stderr ?? ""}`,
+  );
+}
+let dep = wrangler(["deploy"]);
+if (dep.code !== 0 && /register a workers\.dev subdomain|workers\/onboarding/i.test(dep.out)) {
+  // A brand-new Cloudflare account has no web address yet: let Cloudflare ask for one.
+  console.log(
+    "   Your Cloudflare account is new, so it needs a web address. Answer Yes, then type a short\n   name you like. It becomes part of your hub's address, so leave out your surname.",
+  );
+  wrangler(["deploy"], { inherit: true });
+  dep = wrangler(["deploy"]);
+}
+if (dep.code !== 0 && /verif(y|ied).{0,40}email|email.{0,40}verif/i.test(dep.out))
+  fail(
+    "Cloudflare wants your email address confirmed first. Open the email it sent you, click the link, then run npm run setup again.",
+  );
+if (dep.code !== 0) fail(`Couldn't put the hub online:\n${dep.out}`);
 const url = dep.out.match(/https:\/\/[a-z0-9.-]+\.workers\.dev/i)?.[0];
 if (!url)
   fail(

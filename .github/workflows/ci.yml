@@ -16,6 +16,17 @@ jobs:
       - run: npm test
       - name: Capture parser bundle is up to date
         run: npm run build:capture -w hub && git diff --exit-code hub/public/vendor
+      - name: The install and update commands are there and start
+        run: |
+          for s in setup setup:alexa update; do
+            file=$(node -p "require('./package.json').scripts['$s'].split(' ')[1]")
+            node --check "$file" || { echo "npm run $s is broken"; exit 1; }
+          done
+          mkdir "$RUNNER_TEMP/bin"
+          cp hub/scripts/rehearsal-npx.sh "$RUNNER_TEMP/bin/npx" && chmod +x "$RUNNER_TEMP/bin/npx"
+          PATH="$RUNNER_TEMP/bin:$PATH" npm run setup | tee setup.log
+          grep -q 'Stored 5 keys' setup.log
+          git checkout hub/wrangler.toml && rm -f setup.log openbaya-keys.txt
       - name: Migrations apply to a local D1
         run: npm run db:migrate:local -w hub
       - name: Worker bundles

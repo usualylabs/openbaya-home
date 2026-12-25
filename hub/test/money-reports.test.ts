@@ -368,6 +368,19 @@ describe("M15: reports on the hub", () => {
     });
     const b = await run({ from: "2025-02-01", to: "2025-02-28", by: ["category"] });
     expect(b.rows.find((x: { keys: string[] }) => x.keys[0] === top("Food")).budget).toBe(9000);
+    // Paid on the 25th: the plan runs from the 25th, so only those dates show it.
+    await m("PATCH", "settings", { pay_day: 25 });
+    await m("PUT", "budget", {
+      date: "2025-02-10",
+      lines: [{ target_type: "category", target_id: top("Food"), planned_minor: 7000 }],
+    });
+    const planned = async (from: string, to: string) =>
+      (await run({ from, to, by: ["category"] })).rows.find(
+        (x: { keys: string[] }) => x.keys[0] === top("Food"),
+      )?.budget;
+    expect(await planned("2025-01-25", "2025-02-24")).toBe(7000);
+    expect(await planned("2025-02-01", "2025-02-28")).toBeUndefined();
+    await m("PATCH", "settings", { pay_day: null });
     // Over three months with only February planned, no budget is shown (it would mislead).
     const q = await run({ by: ["category"] });
     expect(q.rows.every((x: { budget?: number }) => x.budget === undefined)).toBe(true);

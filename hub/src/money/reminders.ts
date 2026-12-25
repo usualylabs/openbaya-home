@@ -6,6 +6,7 @@ import { bad, json, nowIso, readJson } from "../http";
 import { deliver, type Notice, type Row } from "../notify";
 import { localDate } from "../time";
 import type { MoneyCtx } from "./access";
+import { allRates, convert } from "./everyday";
 import { listIous } from "./family";
 import { getPulse } from "./home";
 import * as P from "./plan";
@@ -158,11 +159,13 @@ export async function collect(
       // Repeats due today or tomorrow, on accounts this adult can see.
       const { results } = await db
         .prepare(
-          `SELECT r.id, r.next_date, r.template FROM money_recurring r
+          `SELECT r.id, r.next_date, r.template, COALESCE(r.name, p.name) AS name
+             FROM money_recurring r
+             LEFT JOIN money_payee p ON p.id = r.template->>'payee_id' AND p.household_id = r.household_id
             WHERE r.household_id = ? AND r.active = 1 AND r.next_date BETWEEN ? AND ?`,
         )
         .bind(ctx.householdId, today, P.addDays(today, 1))
-        .all<{ id: string; next_date: string; template: string }>();
+        .all<{ id: string; next_date: string; template: string; name: string | null }>();
       const accounts = new Map(
         (
           await db
@@ -186,15 +189,22 @@ export async function collect(
           kind: "bills",
           key: `bill:${r.id}:${r.next_date}`,
           short: "a bill",
-          long: `${t.note || "A bill"} ${money(Number(t.amount_minor ?? 0), acc.currency)} is due ${when}`,
+          long: `${t.note || r.name || "A bill"} ${money(Number(t.amount_minor ?? 0), acc.currency)} is due ${when}`,
         });
       }
     }
     const s = await body<{
       budget: { period: { start: string }; alerts: number; overall: { used_pct: number } };
       goals: { id: string; name: string; monthly_minor: number }[];
-      pot: { short: { label: string; need: number }[]; transfer_late: boolean };
-      cards: { id: string; name: string; minimum_minor: number; due_date: string }[];
+      pot: { short: { label: string; date: string; need: number }[]; transfer_late: boolean };
+      cards: {
+        id: string;
+        name: string;
+        currency: string;
+        minimum_minor: number;
+        due_date: string;
+        days_to_due: number;
+      }[];
     }>(planSummary(sub("plan/summary", today), ctx));
     if (on.budget && s.budget.alerts)
       items.push({
@@ -207,7 +217,7 @@ export async function collect(
       for (const x of s.pot.short)
         items.push({
           kind: "pot",
-          key: `pot:${x.label}`,
+          key: `pot:${x.label}:${x.date}`,
           short: "the bills pot",
           long: `The bills pot is ${money(x.need, base)} short for ${x.label}`,
         });
@@ -223,9 +233,10 @@ export async function collect(
       for (const c of s.cards)
         items.push({
           kind: "cards",
-          key: `card:${c.id}:${c.due_date}`,
+          // Five days before, the day before and on the day: each goes once.
+          key: `card:${c.id}:${c.due_date}:${c.days_to_due}`,
           short: "a card payment",
-          long: `${c.name}: ${money(c.minimum_minor, base)} minimum due ${c.due_date}`,
+          long: `${c.name}: ${money(c.minimum_minor, c.currency)} minimum due ${c.due_date}`,
         });
     if (on.goals && today.slice(8) === "01")
       for (const g of s.goals.filter((g) => g.monthly_minor > 0))
@@ -301,16 +312,31 @@ export async function collect(
       });
   }
   if (on.weekly && at.weekday === 0 && at.hour === 18) {
+    // The seven days to today, in the family's main currency, beside how the budget stands.
+    const { results } = await db
+      .prepare(
+        `SELECT a.currency AS cur, SUM(t.amount_minor) AS amt
+           FROM money_txn t JOIN money_account a ON a.id = t.account_id
+          WHERE t.household_id = ? AND (a.owner_id IS NULL OR a.owner_id = ?)
+            AND t.type = 'expense' AND t.to_finish = 0 AND t.date BETWEEN ? AND ?
+          GROUP BY a.currency`,
+      )
+      .bind(ctx.householdId, ctx.personId, P.addDays(today, -6), today)
+      .all<{ cur: string; amt: number }>();
+    const rates = await allRates(ctx);
     const p = await body<{
-      spent_minor: number;
       currency: string;
       plan: { left_minor: number } | null;
     }>(getPulse(sub("pulse", today), ctx));
+    const week = results.reduce(
+      (a, r) => a + (convert(r.amt, r.cur, p.currency, rates, today) ?? 0),
+      0,
+    );
     items.push({
       kind: "weekly",
       key: `weekly:${today}`,
       short: "the week's summary",
-      long: `This week: ${money(p.spent_minor, p.currency)} spent this period${p.plan ? `, ${money(Math.abs(p.plan.left_minor), p.currency)} ${p.plan.left_minor < 0 ? "over the plan" : "left"}` : ""}`,
+      long: `This week: ${money(week, p.currency)} spent${p.plan ? `, ${money(Math.abs(p.plan.left_minor), p.currency)} ${p.plan.left_minor < 0 ? "over the budget" : "left in the budget"}` : ""}`,
     });
   }
   return items;

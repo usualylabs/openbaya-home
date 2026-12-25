@@ -76,8 +76,28 @@ const monthEnd = (s) => {
   return iso(d);
 };
 
+/** The family's own budget period (pay day to pay day, a quarter or a year); null for plain months. */
+function budgetPeriod(today, s) {
+  const [y, m, d] = today.split("-").map(Number);
+  const at = (yy, mm, day) => iso(new Date(Date.UTC(yy, mm, day, 12)));
+  if (s?.budget_kind === "year") return [`${y}-01-01`, `${y}-12-31`];
+  if (s?.budget_kind === "quarter") {
+    const q = Math.floor((m - 1) / 3) * 3;
+    return [at(y, q, 1), at(y, q + 3, 0)];
+  }
+  const pay = Number(s?.pay_day) || 1;
+  if (pay < 2) return null;
+  // A pay day past a short month's end is that month's last day.
+  const start = (n) => at(y, n, Math.min(pay, new Date(Date.UTC(y, n + 1, 0)).getUTCDate()));
+  const n = d >= Number(start(m - 1).slice(8)) ? m - 1 : m - 2;
+  const next = new Date(`${start(n + 1)}T12:00:00Z`);
+  next.setUTCDate(next.getUTCDate() - 1);
+  return [start(n), iso(next)];
+}
+
 /** Date ranges people ask for. */
-function ranges(today) {
+function ranges(today, settings) {
+  const period = budgetPeriod(today, settings);
   const m = today.slice(0, 7) + "-01";
   const y = today.slice(0, 4);
   return [
@@ -87,6 +107,7 @@ function ranges(today) {
     ["last_12", "Last 12 months", addMonths(m, -11), monthEnd(m)],
     ["this_year", "This year", `${y}-01-01`, `${y}-12-31`],
     ["last_year", "Last year", `${+y - 1}-01-01`, `${+y - 1}-12-31`],
+    ...(period ? [["this_period", "This budget period", ...period]] : []),
     ["custom", "Pick dates", null, null],
   ];
 }
@@ -98,6 +119,7 @@ function builtIns(K) {
   const [, , l0, l1] = ranges(t)[3];
   const [, , y0, y1] = ranges(t)[4];
   const d = K.data();
+  const own = budgetPeriod(t, d.settings);
   const cards = d.accounts.filter((a) => a.type === "credit_card").map((a) => a.id);
   return [
     [
@@ -137,7 +159,14 @@ function builtIns(K) {
     ],
     [
       "Budget against actual",
-      { data: "spending", range: "this_month", from: m0, to: m1, by: ["category"], chart: "bar" },
+      {
+        data: "spending",
+        range: own ? "this_period" : "this_month",
+        from: own ? own[0] : m0,
+        to: own ? own[1] : m1,
+        by: ["category"],
+        chart: "bar",
+      },
     ],
     [
       "Cash flow",
@@ -367,7 +396,7 @@ export async function reportsView(K, body) {
       return current.special === "items" ? itemsView(K, out) : summaryView(K, out);
     }
     // A rolling range moves with today: "This month" is always this month.
-    const roll = ranges(today).find((x) => x[0] === current.spec.range);
+    const roll = ranges(today, K.data().settings).find((x) => x[0] === current.spec.range);
     if (roll) [current.spec.from, current.spec.to] = [roll[2], roll[3]];
     fill(side, pickList(), builder());
     run();
@@ -437,7 +466,7 @@ export async function reportsView(K, body) {
       match();
       return el;
     };
-    const rng = ranges(today);
+    const rng = ranges(today, K.data().settings);
     const which =
       (s.range && rng.some((x) => x[0] === s.range) ? s.range : null) ??
       rng.find(([, , f, t]) => f === s.from && t === s.to)?.[0] ??
@@ -675,7 +704,12 @@ export async function reportsView(K, body) {
           )
         : null,
       r.unconverted?.length
-        ? h("span.warn", ` · not counted, no exchange rate: ${r.unconverted.join(", ")}`)
+        ? h(
+            "span.warn",
+            s.data === "balances"
+              ? ` · ${r.unconverted.join(", ")} left out of the months before its first exchange rate`
+              : ` · not counted, no exchange rate: ${r.unconverted.join(", ")}`,
+          )
         : null,
     );
     const printHead = h(
@@ -748,7 +782,7 @@ export async function reportsView(K, body) {
               hasCompare
                 ? h(
                     "td.num",
-                    { class: change(x) > 0 && s.data === "spending" ? "warn" : "" },
+                    { class: change(x) > 0 && s.data === "spending" ? "num warn" : "num" },
                     changeText(x),
                   )
                 : null,
@@ -756,7 +790,7 @@ export async function reportsView(K, body) {
               hasBudget
                 ? h(
                     "td.num",
-                    { class: x.budget !== null && x.budget - x.value < 0 ? "error" : "" },
+                    { class: x.budget !== null && x.budget - x.value < 0 ? "num error" : "num" },
                     x.budget === null ? "—" : money(x.budget - x.value, x.currency),
                   )
                 : null,
@@ -835,6 +869,9 @@ export async function reportsView(K, body) {
     const s = current.spec;
     const two = by[1] && by[1] !== "none";
     const money = (v) => (s.measure === "count" && s.data !== "balances" ? v : v / 100);
+    const budget = r.rows.some((x) => x.budget !== undefined && x.budget !== null);
+    const left = (x) =>
+      x.budget == null ? ["", ""] : [x.budget / 100, (x.budget - x.value) / 100];
     return [
       [
         GROUP_LABELS[by[0]],
@@ -844,6 +881,7 @@ export async function reportsView(K, body) {
         "% of total",
         "Running total",
         ...(r.compare ? ["Before"] : []),
+        ...(budget ? ["Budget", "Left"] : []),
       ],
       ...r.rows.map((x) => [
         label(by[0], x.keys[0]),
@@ -853,6 +891,7 @@ export async function reportsView(K, body) {
         x.pct,
         money(x.running),
         ...(r.compare ? [money(x.compare ?? 0)] : []),
+        ...(budget ? left(x) : []),
       ]),
     ];
   }
@@ -1030,7 +1069,7 @@ function bars(h, rows, by, label, money, open, stacked) {
         "text-anchor": many ? "end" : "middle",
         transform: many ? `rotate(-40 ${tx} ${H - pad.b + 14})` : null,
       });
-      t.textContent = shorten(label(by[0], x), many ? 14 : Math.max(6, Math.floor(slot / 6)));
+      t.textContent = axis(by[0], x, label, many ? 14 : Math.max(6, Math.floor(slot / 6)));
       g.append(t);
     }
   });
@@ -1086,7 +1125,7 @@ function lines(h, rows, by, label, money, open, area) {
   xs.forEach((k, i) => {
     if (i % step) return;
     const t = svg("text", { x: x(i), y: H - 12, class: "lbl", "text-anchor": "middle" });
-    t.textContent = shorten(label(by[0], k), 10);
+    t.textContent = axis(by[0], k, label, 10);
     g.append(t);
   });
   return h("div", h("div.money-rp-scroll", g), legend(h, series, by, label));
@@ -1227,6 +1266,11 @@ function heat(h, rows, by, label, money, open, r) {
   );
 }
 
+/** A label under a chart: months as "Jan 26", so the year is never cut off. */
+const axis = (g, key, label, n) =>
+  g === "month" && key
+    ? `${MONTHS[+key.slice(5, 7) - 1]} ${key.slice(2, 4)}`
+    : shorten(label(g, key), n);
 const shorten = (s, n) => (s.length > n ? `${s.slice(0, n - 1)}…` : s);
 
 /** Pinned reports on Money's home: each one's name and its total, opening it in Reports. */
@@ -1237,7 +1281,7 @@ export async function pinnedCard(K, box) {
   if (!pinned.length) return;
   const items = await Promise.all(
     pinned.slice(0, 6).map(async (p) => {
-      const roll = ranges(K.today()).find((x) => x[0] === p.spec.range);
+      const roll = ranges(K.today(), K.data().settings).find((x) => x[0] === p.spec.range);
       if (roll) [p.spec.from, p.spec.to] = [roll[2], roll[3]];
       const r = await K.mapi("POST", "report", { spec: p.spec }).catch(() => null);
       const total = r

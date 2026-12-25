@@ -21,12 +21,16 @@ const fail = (t) => {
   console.error(`\n\x1b[31m✗ ${t}\x1b[0m`);
   process.exit(1);
 };
+// On Windows the command goes through its shell, so anything with a space needs quotes.
+const quoted = (args) => args.map((a) => (/\s/.test(a) ? `"${a}"` : a)).join(" ");
 const ask = (args, inherit = false) => {
-  const r = spawnSync(isWin ? "npx.cmd" : "npx", ["-y", "ask-cli", ...args], {
+  const options = {
     encoding: "utf8",
     shell: isWin,
     stdio: inherit ? "inherit" : ["ignore", "pipe", "pipe"],
-  });
+  };
+  const all = ["-y", "ask-cli", ...args];
+  const r = isWin ? spawnSync(`npx ${quoted(all)}`, options) : spawnSync("npx", all, options);
   return { code: r.status, out: `${r.stdout ?? ""}`, err: `${r.stderr ?? ""}` };
 };
 const json = (r) => {

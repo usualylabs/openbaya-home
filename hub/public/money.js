@@ -2291,6 +2291,7 @@ async function history(body, older = null) {
     iou: "Owed",
     bulk: "Several entries",
     import: "Import",
+    rate: "Exchange rate",
     deleted: "Deleted items",
   };
   const DID = { cleared: "removed for good" };

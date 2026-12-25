@@ -9,9 +9,9 @@
     "test": "npm run test --workspaces --if-present",
     "mock": "prism mock api/openapi.yaml --port 4010",
     "format": "prettier --write .",
-    "setup": "npm run setup -w hub",
-    "setup:alexa": "npm run setup:alexa -w hub",
-    "update": "npm run update -w hub"
+    "setup": "node hub/scripts/setup.mjs",
+    "setup:alexa": "node hub/scripts/alexa-setup.mjs",
+    "update": "node hub/scripts/update.mjs"
   },
   "devDependencies": {
     "@stoplight/prism-cli": "^5.12.0",

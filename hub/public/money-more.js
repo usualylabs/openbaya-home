@@ -339,7 +339,8 @@ export function quickAdd(K, preset = {}) {
               v.category_id = s.category_id;
               v.account_id = s.account_id;
               v.tags = s.last_tags || [];
-              if (s.last_amount) {
+              // Last time's amount only fills in when none was typed.
+              if (s.last_amount && (v.expr === "" || v.fresh)) {
                 v.expr = (s.last_amount / 100).toFixed(2);
                 v.fresh = true; // the next digit replaces it
               }

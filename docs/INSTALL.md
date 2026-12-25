@@ -14,9 +14,13 @@ phones. A friendlier version with pictures: https://usualylabs.github.io/openbay
 | [Voice Monkey](https://voicemonkey.io)            | Echos saying notifications out loud (optional) | Free plan: 200 a month | A third-party service; see [PRIVACY.md](../PRIVACY.md).                         |
 
 On the computer: [Node.js 22 LTS](https://nodejs.org) (Windows: `winget install OpenJS.NodeJS.LTS`;
-Mac: `brew install node`) and [Git](https://git-scm.com).
+Mac: `brew install node`) and [Git](https://git-scm.com) (Windows: `winget install Git.Git`). A newer
+Node.js is fine too. After installing them, open a new window so it can find them.
 
 ## 1. The hub (5 minutes)
+
+Paste these into Terminal (Mac, Linux) or **Command Prompt** (Windows: press the Windows key, type
+`cmd`, press Enter; PowerShell often refuses to run `npm`).
 
 ```sh
 git clone https://github.com/usualylabs/openbaya-home.git openbaya
@@ -25,12 +29,15 @@ npm install
 npm run setup
 ```
 
-`npm run setup` does every step and tells you what it's doing:
+`npm install` prints warnings about audits and install scripts: ignore them. `npm run setup` does
+every step and tells you what it's doing:
 
 1. **Cloudflare sign-in.** A browser opens the first time; allow access.
 2. **Database.** Makes a D1 database called `openbaya` and writes its id into `hub/wrangler.toml`.
 3. **Tables.** Runs the migrations.
-4. **Online.** Deploys the hub to `https://openbaya-hub.<your-subdomain>.workers.dev`.
+4. **Online.** Deploys the hub to `https://openbaya-hub.<your-subdomain>.workers.dev`. With a new
+   Cloudflare account it first asks for that subdomain: answer Yes and type a short name you like
+   (not your surname: it's part of the address).
 5. **Keys.** Makes the setup key, the calendar encryption key and the notification keys, and
    stores them as Cloudflare secrets. The setup key and calendar key are also written to
    `openbaya-keys.txt` (git-ignored): **move them to a password manager, then delete the file.**
@@ -65,8 +72,8 @@ npx wrangler secret put VAPID_SUBJECT   # your hub's address, or mailto:you@exam
 2. **Add it to the Home Screen first.** iPhone: Safari → Share → **Add to Home Screen**.
    Android: Chrome menu → **Install app**. Open it from the new icon (on iPhone, notifications
    only work this way).
-3. Tap **Set up your family**: enter the setup key, your home's name and everyone
-   who lives there (adults and children, each with a colour). Pick which one you are.
+3. Under **Set up your family**, enter the setup key, a name for your household and everyone who
+   lives there, yourself first; tick **Child** for the children. Then tap **Create household**.
    Times are UK time (Europe/London); other time zones are on the roadmap.
 4. Family → This device → **turn notifications on** → **Send a test**.
 
@@ -134,22 +141,26 @@ app-specific password from appleid.apple.com. Links are encrypted on the hub and
 
 ## Troubleshooting
 
-| You see                                | Try                                                                                                                                                                                                                   |
-| -------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| Setup: "Not signed in to Cloudflare"   | Run `npx wrangler login` in `hub/`, then `npm run setup` again.                                                                                                                                                       |
-| Setup: no workers.dev address          | Cloudflare dashboard → Workers → openbaya-hub → Settings → Domains → enable workers.dev.                                                                                                                              |
-| `/health` shows `"db":"error"`         | The database id in `hub/wrangler.toml` doesn't match, or migrations didn't run: run setup again.                                                                                                                      |
-| "Setup is switched off"                | `SETUP_KEY` isn't set: run setup again.                                                                                                                                                                               |
-| "Already set up"                       | The family exists. Join with a code from Family → + Add a device.                                                                                                                                                     |
-| iPhone notifications don't arrive      | Open OpenBaya from the Home Screen icon, not Safari, and turn them on there. Focus modes can hold them.                                                                                                               |
-| The app looks old after an update      | Tap ↻ (top right).                                                                                                                                                                                                    |
-| A calendar says "Problem"              | The link changed or needs signing in: copy a fresh .ics link.                                                                                                                                                         |
-| Alexa: "I don't know that"             | Every Echo must be English (UK); the skill must be enabled under Dev skills.                                                                                                                                          |
-| Echo has notifications but no light    | Some Echo models show no ring; ask "Alexa, what are my notifications?" Voice Monkey can say them aloud instead.                                                                                                       |
-| Yellow light says "N unread messages"  | Amazon fixes that wording, so it can't read the message itself. Say "Alexa, ask family board what did I miss" to hear them (the count starts again from one), or "Alexa, delete my notifications" to clear the light. |
-| TV screen saver during a playlist      | Close and reopen OpenBaya on the TV so it has the latest version: it keeps the TV awake while it shows something.                                                                                                     |
-| TV top bar: "This TV can't read aloud" | The TV has no text-to-speech voice for its browser; check the TV's accessibility or speech settings. Pages still work on phones.                                                                                      |
-| Echo doesn't speak                     | It's quiet 9 pm–7 am and after the daily limit; Family → Test the Echos says which.                                                                                                                                   |
+| You see                                 | Try                                                                                                                                                                                                                   |
+| --------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Setup: "Not signed in to Cloudflare"    | Run `npx wrangler login` in `hub/`, then `npm run setup` again.                                                                                                                                                       |
+| "running scripts is disabled" (Windows) | PowerShell is blocking `npm`: use Command Prompt instead.                                                                                                                                                             |
+| "npm" or "git" isn't recognised         | Install Node.js or Git (section 0), then open a new window.                                                                                                                                                           |
+| Setup: "email address confirmed first"  | Click the link in Cloudflare's email, then `npm run setup` again.                                                                                                                                                     |
+| `Missing script: "setup"`               | Copies downloaded on 24 or 25 December 2026 had this fault. In the `openbaya` folder: `git pull`, then `npm run setup`.                                                                                               |
+| Setup: no workers.dev address           | Cloudflare dashboard → Workers → openbaya-hub → Settings → Domains → enable workers.dev.                                                                                                                              |
+| `/health` shows `"db":"error"`          | The database id in `hub/wrangler.toml` doesn't match, or migrations didn't run: run setup again.                                                                                                                      |
+| "Setup is switched off"                 | `SETUP_KEY` isn't set: run setup again.                                                                                                                                                                               |
+| "Already set up"                        | The family exists. Join with a code from Family → + Add a device.                                                                                                                                                     |
+| iPhone notifications don't arrive       | Open OpenBaya from the Home Screen icon, not Safari, and turn them on there. Focus modes can hold them.                                                                                                               |
+| The app looks old after an update       | Tap ↻ (top right).                                                                                                                                                                                                    |
+| A calendar says "Problem"               | The link changed or needs signing in: copy a fresh .ics link.                                                                                                                                                         |
+| Alexa: "I don't know that"              | Every Echo must be English (UK); the skill must be enabled under Dev skills.                                                                                                                                          |
+| Echo has notifications but no light     | Some Echo models show no ring; ask "Alexa, what are my notifications?" Voice Monkey can say them aloud instead.                                                                                                       |
+| Yellow light says "N unread messages"   | Amazon fixes that wording, so it can't read the message itself. Say "Alexa, ask family board what did I miss" to hear them (the count starts again from one), or "Alexa, delete my notifications" to clear the light. |
+| TV screen saver during a playlist       | Close and reopen OpenBaya on the TV so it has the latest version: it keeps the TV awake while it shows something.                                                                                                     |
+| TV top bar: "This TV can't read aloud"  | The TV has no text-to-speech voice for its browser; check the TV's accessibility or speech settings. Pages still work on phones.                                                                                      |
+| Echo doesn't speak                      | It's quiet 9 pm–7 am and after the daily limit; Family → Test the Echos says which.                                                                                                                                   |
 
 ## For developers
 

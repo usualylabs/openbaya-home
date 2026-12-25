@@ -730,7 +730,7 @@ function setupForm() {
     h("h2", "Set up your family"),
     h(
       "p",
-      "This is the first device, so it creates your household. You'll need the setup key you saved on the hub.",
+      "This is the first device, so it creates your household. You'll need the setup key that npm run setup printed; it's also in openbaya-keys.txt on that computer.",
     ),
     h("label", { for: "skey" }, "Setup key"),
     key,

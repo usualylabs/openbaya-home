@@ -35,7 +35,7 @@ Phones use the installable web app (iPhone and Android): nothing to download fro
 
 ## Install in about 15 minutes
 
-You need a computer with [Node.js 22](https://nodejs.org) and [Git](https://git-scm.com), and a
+You need a computer with [Node.js 22 or newer](https://nodejs.org) and [Git](https://git-scm.com), and a
 free [Cloudflare account](https://dash.cloudflare.com/sign-up).
 
 ```sh

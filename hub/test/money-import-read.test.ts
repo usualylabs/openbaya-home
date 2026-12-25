@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vitest";
 import { moneyImport as I } from "../src/capture";
 import type { ImportRow } from "../src/capture/import/banks";
+import { twoAdults } from "./two-adults";
 
 // Every file here is invented: invented banks, shops, accounts and amounts.
 
@@ -890,6 +891,51 @@ describe("M13: the Expense Planner's full export", () => {
     });
     expect(sums(b.rows)).toEqual({ "Joint current": 184580, "Rainy day": 10000 });
     expect(b.left_out).toEqual(["1 payee rule(s) written as patterns", "1 budget(s)"]);
+
+    // And into Money: every account ends on the balance the Expense Planner shows.
+    const { alex } = await twoAdults();
+    const start = await alex("POST", "imports", {
+      file_name: "expense-planner.zip",
+      source: b.source,
+      names: { accounts: b.accounts, categories: b.categories, payees: b.payees, tags: b.tags },
+      extras: { rules: b.rules, recurring: b.recurring, rates: b.rates },
+    });
+    expect(start.status).toBe(201);
+    const A = (n: string) => start.body.accounts[n.toLowerCase()];
+    const C = (kind: string, path?: string | null) =>
+      path ? (start.body.categories[`${kind}|${path}`] ?? start.body.categories[path]) : undefined;
+    const rows = b.rows.map((x) => {
+      const type = x.transfer_account ? "transfer" : x.amount_minor! < 0 ? "expense" : "income";
+      return {
+        type,
+        account_id: A(x.account!),
+        transfer_account_id: x.transfer_account ? A(x.transfer_account) : undefined,
+        amount_minor: Math.abs(x.amount_minor!),
+        date: x.date,
+        payee_id: x.payee ? start.body.payees[x.payee.toLowerCase()] : undefined,
+        category_id: x.splits?.length ? undefined : C(type, x.category),
+        splits: x.splits?.map((s) => ({
+          category_id: C(type, s.category),
+          amount_minor: Math.abs(s.amount_minor),
+        })),
+        note: x.note,
+        status: x.status,
+      };
+    });
+    const added = await alex("POST", `imports/${start.body.id}/rows`, { rows });
+    expect(added.status, JSON.stringify(added.body)).toBe(200);
+    expect((await alex("POST", `imports/${start.body.id}/finish`, {})).status).toBe(200);
+    const now = (await alex("GET", "overview")).body.accounts as {
+      name: string;
+      balance_minor: number;
+    }[];
+    const bal = Object.fromEntries(now.map((x) => [x.name, x.balance_minor]));
+    expect(bal).toMatchObject({ "Joint current": 284580, "Rainy day": 60000, Card: -20000 });
+    // The split shop is still split, under its own sub-category.
+    const shop = (await alex("GET", "txns?q=weekly%20shop")).body.txns[0];
+    expect(shop.splits.map((s: { amount_minor: number }) => s.amount_minor).sort()).toEqual([
+      1400, 4020,
+    ]);
   });
 });
 

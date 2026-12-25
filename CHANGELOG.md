@@ -4,9 +4,18 @@ Every change to OpenBaya, newest first. Each line is one merged change; the numb
 
 ## 2026-12-25
 
+- Installing: `npm run setup`, `setup:alexa` and `update` work again (missing from the public copy since 24 December); setup helps a new Cloudflare account get its web address, works from folders with a space in the name, and says what to do when a step fails
+- Updating keeps your own settings without git trouble on Windows
 - Guest TVs: change when one ends, sooner or later, any time while it's connected (Family → Devices → the TV)
 - Codes for adding a device last 30 seconds instead of 3 minutes; the sheet shows a fresh one each time, for up to 3 minutes
 - Security: the ten-try limit on joining codes now holds even when many guesses are sent at the same instant, and only a phone or laptop (not a TV or Alexa) can ask for a code or let a TV in
+- Fixed: in Money's quick Add, tapping a suggested shop after typing the amount swapped it for last time's amount. A typed amount now always stays
+- Money → Reports, printing or saving as a PDF: just the report, with no menu or header printed over it, one title, the day and key colours kept, and no blank last page
+- Reports: Budget against actual follows your pay day, quarter or year (it only worked for budgets from the 1st), "This budget period" is a new date range, and CSV and Excel files include Budget and Left
+- Reports: the Left and Change columns line up with their headings, and months under a chart show their year in full
+- Money reminders: a card payment is reminded five days before, the day before and on the day (only the first was sent); bills are named; the Sunday summary covers the last seven days, as it says
+- Money → History also lists exchange rates and receipt photos being added or removed
+- Money: round-ups and the plan load with far less work once there are years of entries
 - Screen readers say "1 event", not "1 events", for a day in the month
 - Two people editing the same event or list item at once: saving sends only what you changed, so it no longer undoes the other person's change
 - Money → Entries: searching for a long phrase (about 50 letters or more) no longer fails, and the same for gift ideas and birthday gift reminders

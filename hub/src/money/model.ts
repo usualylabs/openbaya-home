@@ -703,6 +703,7 @@ export async function createAccount(request: Request, ctx: MoneyCtx): Promise<Re
   const settings = await readSettings(ctx);
   const a = readAccount(body, String(settings.base_currency), todayOf(ctx));
   const id = newId();
+  const terms = body.meta === undefined ? null : readTerms(a.type, body.meta);
   const row: Record<string, unknown> = {
     id,
     household_id: ctx.householdId,
@@ -712,7 +713,7 @@ export async function createAccount(request: Request, ctx: MoneyCtx): Promise<Re
     in_totals: body.in_totals === undefined ? 1 : bool(body.in_totals, "in_totals"),
     archived: 0,
     sort: body.sort === undefined ? 999 : int(body.sort, "sort", 0, 9999),
-    meta: null,
+    meta: terms ? JSON.stringify(terms) : null,
     updated_at: nowIso(),
   };
   const batch = await commit(ctx, [
