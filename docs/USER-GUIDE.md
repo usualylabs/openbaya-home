@@ -161,7 +161,10 @@ accounts and what's in them. Then set a lock: a **passkey** (Face ID, fingerprin
 Cash never shows on a statement: tap **Paid in cash** on that receipt. If a tip or a card abroad made
 the amounts differ, the receipt is offered beside the line and you say yes or no. Tick **Only I see it** when adding a receipt
 to keep it from the other adult. For a long history or another app's export, use **Migration import**,
-further down the same screen: CSV, Excel, OFX, QFX, QIF, CAMT.053 or MT940.
+further down the same screen: CSV, Excel, OFX, QFX, QIF, CAMT.053, MT940, or an app's own backup as a
+database (.db) or XML file. You say which of your accounts, categories and tags each old name becomes.
+With hundreds of them, tap **Save the list**, fill in the New name column in Excel, then **Load a
+filled-in list**. Every entry keeps the category it had.
 
 ### Undo and redo an import
 

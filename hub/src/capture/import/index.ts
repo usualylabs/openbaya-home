@@ -21,13 +21,18 @@ import {
   type Mapping,
   type Table,
 } from "./csv";
+import { backupTables, type NamedTable } from "./backup";
 import { readFullExport, type Bundle } from "./full";
+import { isSqlite, readSqlite } from "./sqlite";
+import { isXml, readXml } from "./xml";
 import { isZip, readXlsx } from "./zip";
 
 export * from "./csv";
 export * from "./banks";
 export * from "./apps";
 export * from "./full";
+export * from "./matches";
+export * from "./sqlite";
 export * from "./zip";
 export * from "./xlsx";
 export * from "./weekly";
@@ -48,7 +53,9 @@ export type Read =
       table?: Table;
     }
   /** A bank statement to map column by column. */
-  | { kind: "table"; source: string; table: Table; mapping: Mapping; orders: DateOrder[] };
+  | { kind: "table"; source: string; table: Table; mapping: Mapping; orders: DateOrder[] }
+  /** A database or XML file with several tables: the person picks the one with the entries. */
+  | { kind: "tables"; source: string; tables: NamedTable[] };
 
 export function tableFromRows(all: string[][]): Table {
   const h = findHeader(all);
@@ -56,7 +63,15 @@ export function tableFromRows(all: string[][]): Table {
   return { header, rows: all.slice(h + 1), first: h + 2, separator: ",", encoding: "utf-8" };
 }
 
-function fromTable(table: Table, source: string): Read {
+function fromTables(tables: NamedTable[], source: string): Read {
+  if (!tables.length) throw new Error("no_tables");
+  return tables.length === 1
+    ? fromTable(tables[0]!.table, source)
+    : { kind: "tables", source, tables };
+}
+
+/** One table, as an app's own export when its columns say so. */
+export function fromTable(table: Table, source: string): Read {
   const app = detectApp(table.header);
   if (app) {
     const { rows, orders } = appRows(table, app);
@@ -87,6 +102,7 @@ export async function readMoneyFile(name: string, bytes: Uint8Array, today: stri
       throw new Error("unknown_format");
     }
   }
+  if (isSqlite(bytes)) return fromTables(backupTables(readSqlite(bytes)), "Database");
   if (bytes[0] === 0xd0 && bytes[1] === 0xcf) throw new Error("old_excel"); // .xls: save as .xlsx or CSV
   const { text } = decodeBytes(bytes);
   if (isOfx(text)) {
@@ -130,6 +146,7 @@ export async function readMoneyFile(name: string, bytes: Uint8Array, today: stri
     const multi = r.rows.some((x) => x.account);
     return { kind: "rows", source: "QIF", rows: pairTransfers(r.rows), orders: r.orders, multi };
   }
+  if (isXml(text)) return fromTables(backupTables(readXml(text)), "XML");
   return fromTable(readCsvTable(bytes), "CSV");
 }
 

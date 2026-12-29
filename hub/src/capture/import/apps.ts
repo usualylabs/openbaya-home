@@ -28,9 +28,19 @@ type Read = {
   received?: string;
   adjustment?: boolean;
   skip?: boolean;
+  /** Its number in that app, and its own words: how the two halves of a transfer are matched. */
+  seq?: number;
+  mark?: string;
   status?: "pending" | "cleared" | "reconciled";
 };
-type AppSpec = { app: string; needs: string[]; order?: DateOrder; read: (g: Get) => Read };
+type AppSpec = {
+  app: string;
+  needs: string[];
+  order?: DateOrder;
+  /** It marks its transfers itself: an account in the payee column is otherwise just a payee. */
+  marksTransfers?: boolean;
+  read: (g: Get) => Read;
+};
 
 const cat = (parent: string, child: string) =>
   parent && child && parent !== child ? `${parent} › ${child}` : child || parent;
@@ -45,6 +55,52 @@ const isTransferWord = (s: string) =>
   );
 
 export const APPS: AppSpec[] = [
+  {
+    app: "Expense Manager",
+    needs: [
+      "date",
+      "amount",
+      "category",
+      "subcategory",
+      "payment method",
+      "payee/payer",
+      "account",
+      "tag",
+    ],
+    marksTransfers: true,
+    read: (g) => {
+      const [top, sub] = [g("category"), g("subcategory")];
+      const transfer =
+        top === "Account Transfer" || (top === "Income" && sub === "Account Transfer");
+      const opening = top === "Income" && sub === "Initial Balance";
+      const status = g("status").toLowerCase();
+      // "Transfer:2021-09-03 21:29:54" is the app's own mark, not something anyone wrote.
+      const said = transfer
+        ? g("description").replace(/^Transfer:\s*(\d{4}-\d\d-\d\d \d\d:\d\d:\d\d$)?/, "")
+        : g("description");
+      // "Electronic Transfer|GBPINR=102.46": what one unit became on the other side.
+      const rate = Number(/\|[A-Z]{6}=([\d.]+)$/.exec(g("payment method"))?.[1] ?? 0);
+      const amount = Number(g("amount"));
+      const other = amount < 0 ? -amount * rate : rate ? amount / rate : 0;
+      return {
+        date: g("date"),
+        amount: g("amount"),
+        account: g("account"),
+        category: transfer || opening ? "" : cat(top, sub),
+        payee: transfer || opening ? "" : g("payee/payer"),
+        transfer_account: transfer ? g("payee/payer") : undefined,
+        received: transfer && other > 0 ? other.toFixed(2) : undefined,
+        note: [said, g("ref/check no")].filter(Boolean).join(" · "),
+        tags: g("tag"),
+        adjustment: opening,
+        seq: Number(g("row id")) || undefined,
+        mark: g("description"),
+        skip: status === "void",
+        status:
+          status === "uncleared" ? "pending" : status === "reconciled" ? "reconciled" : "cleared",
+      };
+    },
+  },
   {
     app: "Expense Planner",
     needs: [
@@ -486,6 +542,7 @@ export function appRows(
   const use = order ?? orders[0] ?? "dmy";
   const decimal = detectDecimal(reads.map((x) => x.amount));
   const rows: ImportRow[] = [];
+  const halves = new Map<number, [ImportRow, string]>();
   reads.forEach((x, n) => {
     const k = kept[n]![1];
     if (x.skip) return;
@@ -522,8 +579,10 @@ export function appRows(
       if (rec) row.received_minor = Math.abs(rec);
     }
     if (x.adjustment) row.adjustment = true;
+    if (x.seq && row.transfer_account && !problems.length) halves.set(x.seq, [row, x.mark ?? ""]);
     rows.push(row);
   });
+  if (spec.marksTransfers) return { rows: joinHalves(rows, halves), orders };
   // A payee that is one of the file's own accounts is a transfer (Actual Budget, HomeBank).
   const accounts = new Set(rows.map((r) => r.account).filter(Boolean));
   for (const r of rows)
@@ -533,6 +592,38 @@ export function appRows(
       r.category = "";
     }
   return { rows, orders };
+}
+
+/**
+ * An app that numbers its entries writes a transfer's two halves one after the other, so they're
+ * found even when an account was renamed since. A half left alone (its other account was deleted
+ * there) still moves its own account's balance, and isn't spending or income.
+ */
+function joinHalves(rows: ImportRow[], halves: Map<number, [ImportRow, string]>): ImportRow[] {
+  if (!halves.size) return rows;
+  const gone = new Set<ImportRow>();
+  const joined = new Set<ImportRow>();
+  for (const [n, [a, said]] of halves) {
+    const [b, also] = halves.get(n + 1) ?? [];
+    if (!b || a.amount_minor! >= 0 || b.amount_minor! <= 0 || joined.has(a)) continue;
+    const named = a.transfer_account === b.account && b.transfer_account === a.account;
+    if (!named && (!said || said !== also)) continue;
+    a.transfer_account = b.account;
+    a.received_minor = b.amount_minor!; // even when equal: the accounts may hold different money
+    joined.add(a);
+    gone.add(b);
+  }
+  for (const [r] of halves.values())
+    if (!joined.has(r) && !gone.has(r)) {
+      const way = r.amount_minor! < 0 ? "to" : "from";
+      r.note = [r.note, `Transfer ${way} ${r.transfer_account} (the other side wasn't in the file)`]
+        .filter(Boolean)
+        .join(" · ");
+      r.adjustment = true;
+      delete r.transfer_account;
+      delete r.received_minor;
+    }
+  return rows.filter((r) => !gone.has(r));
 }
 
 /** GnuCash's transaction export: one row per split, grouped by transaction. */
@@ -662,6 +753,25 @@ export function pairTransfers(rows: ImportRow[]): ImportRow[] {
     if (b.amount_minor !== -a.amount_minor!) a.received_minor = b.amount_minor!;
     out.delete(b);
   }
+  // Two legs that name each other on one day are one transfer, though the amounts differ: another
+  // currency, or a fee. The nearest line wins when there are several.
+  for (const a of legs) {
+    if (used.has(a) || a.amount_minor! >= 0 || !a.transfer_account) continue;
+    const b = legs
+      .filter(
+        (x) =>
+          !used.has(x) &&
+          x.amount_minor! > 0 &&
+          x.date === a.date &&
+          x.account === a.transfer_account &&
+          x.transfer_account === a.account,
+      )
+      .sort((x, y) => Math.abs(x.line - a.line) - Math.abs(y.line - a.line))[0];
+    if (!b) continue;
+    used.add(a).add(b);
+    a.received_minor = b.amount_minor!;
+    out.delete(b);
+  }
   for (const r of legs) {
     if (used.has(r) || !out.has(r)) continue;
     if (r.transfer_account) {
@@ -670,7 +780,9 @@ export function pairTransfers(rows: ImportRow[]): ImportRow[] {
         const from = r.transfer_account;
         r.transfer_account = r.account;
         r.account = from;
-        r.amount_minor = -r.amount_minor!;
+        const got = r.amount_minor!;
+        r.amount_minor = -(r.received_minor ?? got);
+        if (r.received_minor) r.received_minor = got;
       }
     } else {
       delete r.transfer;

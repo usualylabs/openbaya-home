@@ -24,6 +24,7 @@ function sums(rows: ImportRow[]): Record<string, number> {
 function rowsOf(r: Awaited<ReturnType<typeof read>>): ImportRow[] {
   if (r.kind === "rows") return r.rows;
   if (r.kind === "table") return I.statementRows(r.table, r.mapping);
+  if (r.kind === "tables") throw new Error("tables");
   return r.bundle.rows;
 }
 

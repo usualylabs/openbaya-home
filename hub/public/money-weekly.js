@@ -541,7 +541,12 @@ async function open(K, body, file) {
       }
     }
     const read = await P.readMoneyFile(file.name, bytes, K.today());
-    if (read.kind === "full" || read.multi || (read.kind === "rows" && read.table))
+    if (
+      read.kind === "full" ||
+      read.kind === "tables" ||
+      read.multi ||
+      (read.kind === "rows" && read.table)
+    )
       throw new Error(
         "That's another app's export. Bring it in with Migration import, further down.",
       );

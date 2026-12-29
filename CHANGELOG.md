@@ -2,6 +2,14 @@
 
 Every change to OpenBaya, newest first. Each line is one merged change; the number is its pull request in the main repository.
 
+## 2026-12-29
+
+- Money → Migration import reads other apps' backups as well as their exports: a database (.db, .sqlite) or an XML file. When a file holds several tables it asks which has the entries, likeliest first
+- Migration import: columns for Sub-category, Account, Transfer to account, Currency, Tags and Note. Next you say which of your accounts, categories and tags each old name is; save that as a list, fill it in with Excel and load it back when there are hundreds
+- Migration import knows the Android app Expense Manager by its CSV or its database: transfers are joined from both halves, other currencies included, and opening balances aren't counted as income
+- Fixed: an imported history keeps the category each entry had; a payee's usual category used to replace it
+- Fixed: a transfer between two currencies in another app's export could come in twice, and amounts with more than four decimals were left out
+
 ## 2026-12-25
 
 - Payments: tick 💳 Payment on any event, new or already there, and it keeps reminding the adults it's for, several times a day, until someone marks it paid. Android notifications have Paid and Snooze buttons; on an iPhone, tap the notification for the same choices, plus Got it (stop reminding only me). Today lists what's still To pay. How many times a day, the hours, how early it starts and how long Snooze waits are in Family → Reminders → Payments, and one event can have its own number

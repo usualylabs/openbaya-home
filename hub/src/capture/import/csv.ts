@@ -138,7 +138,7 @@ export function parseAmount(raw: string, decimal: DecimalMark = "."): number | n
   const group = decimal === "." ? /,/g : /\./g;
   s = s.replace(group, "");
   if (decimal === ",") s = s.replace(",", ".");
-  if (!/^\d+(\.\d{1,4})?$|^\.\d{1,4}$/.test(s)) return null;
+  if (!/^\d+(\.\d{1,15})?$|^\.\d{1,15}$/.test(s)) return null;
   return sign * Math.round(Number(s) * 100);
 }
 
@@ -253,6 +253,11 @@ export type Field =
   | "reference"
   | "currency"
   | "category"
+  | "subcategory"
+  | "account"
+  | "transfer_account"
+  | "tags"
+  | "note"
   | "type";
 
 export type Mapping = Partial<Record<Field, number>> & {
@@ -283,7 +288,7 @@ const NAMES: [Field, RegExp][] = [
   ["balance", /^(balance|running balance|saldo|solde|account balance|balance \(\w+\))$/],
   [
     "payee",
-    /^(payee|merchant|counterparty|name|beneficiary|payee name|merchant name|empfänger|bénéficiaire)$/,
+    /^(payee|payee ?\/ ?payer|merchant|counterparty|name|beneficiary|payee name|merchant name|empfänger|bénéficiaire)$/,
   ],
   [
     "description",
@@ -294,7 +299,12 @@ const NAMES: [Field, RegExp][] = [
     /^(reference|ref|ref\.|transaction id|id|cheque( number)?|check( number)?|fitid|transaction reference|referenz)$/,
   ],
   ["currency", /^(currency|ccy|währung|devise|moneda)$/],
-  ["category", /^(category|categories|kategorie|catégorie|categoría)$/],
+  ["category", /^(category|categories|category name|main category|kategorie|catégorie|categoría)$/],
+  ["subcategory", /^(sub[- ]?category|sub[- ]?categories|sub[- ]?category name|unterkategorie)$/],
+  ["transfer_account", /^(transfer account|to account|transfer to)$/],
+  ["account", /^(account|accounts|account name|from account|wallet)$/],
+  ["tags", /^(tags?|labels?|hashtags?)$/],
+  ["note", /^(notes?|comments?)$/],
   ["type", /^(type|transaction type|direction|debit\/credit|cr\/dr|dr\/cr)$/],
 ];
 
@@ -359,6 +369,10 @@ export type StatementRow = {
   currency: string;
   category: string;
   problems: string[];
+  account?: string;
+  transfer_account?: string;
+  tags?: string[];
+  note?: string;
 };
 
 export type Table = {
@@ -368,6 +382,12 @@ export type Table = {
   separator: Separator;
   encoding: Encoding;
 };
+
+/** A CSV file's lines, as they are. */
+export function parseCsv(bytes: Uint8Array): string[][] {
+  const { text } = decodeBytes(bytes);
+  return parseDelimited(text, sniffSeparator(text));
+}
 
 /** A CSV file as a table: header found, rows above it skipped, footer rows dropped later. */
 export function readCsvTable(bytes: Uint8Array): Table {
@@ -388,6 +408,11 @@ export function completeMapping(
   const amounts = [...col(map.amount), ...col(map.out), ...col(map.in), ...col(map.balance)];
   const dates = col(map.date).filter(looksDate);
   const orders = dateOrders(dates);
+  // A bank writes its one account on every line: that's no reason to ask which is which.
+  if (map.account !== undefined && new Set(col(map.account).filter(Boolean)).size < 2) {
+    map = { ...map };
+    delete map.account;
+  }
   return {
     mapping: {
       sign: "negative_out",
@@ -429,7 +454,9 @@ export function statementRows(table: Table, map: Mapping): StatementRow[] {
     if (amount === null) problems.push("no amount");
     else if (amount === 0) problems.push("zero amount");
     const description = get(r, map.description);
-    out.push({
+    const top = get(r, map.category);
+    const sub = get(r, map.subcategory);
+    const row: StatementRow = {
       line: table.first + k,
       date,
       amount_minor: amount,
@@ -439,9 +466,22 @@ export function statementRows(table: Table, map: Mapping): StatementRow[] {
       balance_minor:
         map.balance === undefined ? null : parseAmount(get(r, map.balance), map.decimal),
       currency: get(r, map.currency).toUpperCase(),
-      category: get(r, map.category),
+      category: top && sub && top !== sub ? `${top} › ${sub}` : sub || top,
       problems,
-    });
+    };
+    if (map.account !== undefined) {
+      row.account = get(r, map.account);
+      if (!row.account) problems.push("no account");
+    }
+    const to = get(r, map.transfer_account);
+    if (to && to !== row.account) row.transfer_account = to;
+    if (map.tags !== undefined)
+      row.tags = get(r, map.tags)
+        .split(/[,;|]/)
+        .map((t) => t.trim().replace(/^#/, ""))
+        .filter(Boolean);
+    if (get(r, map.note)) row.note = get(r, map.note);
+    out.push(row);
   });
   return out;
 }

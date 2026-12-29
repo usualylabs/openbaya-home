@@ -2,7 +2,8 @@
 // Files are read on this device (the capture bundle's moneyImport); only the entries go to the hub.
 // K is money.js's toolbox: ui (h, toast, openSheet…), mapi, data(), act, reload, fmt…
 
-const ACCEPT = ".csv,.tsv,.txt,.xlsx,.ofx,.qfx,.qif,.xml,.sta,.mt940,.940,.zip";
+const ACCEPT =
+  ".csv,.tsv,.txt,.xlsx,.ofx,.qfx,.qif,.xml,.sta,.mt940,.940,.zip,.db,.sqlite,.sqlite3,.db3";
 const CHUNK = 300;
 const FIELDS = [
   ["date", "Date"],
@@ -15,11 +16,23 @@ const FIELDS = [
   ["reference", "Reference"],
   ["balance", "Balance"],
   ["category", "Category"],
+  ["subcategory", "Sub-category"],
+  ["account", "Account"],
+  ["transfer_account", "Transfer to account"],
+  ["currency", "Currency"],
+  ["tags", "Tags"],
+  ["note", "Note"],
 ];
 const SKIP_WHY = { imported: "already imported", entered: "already entered" };
 const ERRORS = {
   old_excel: "That's an old Excel file (.xls). Save it as .xlsx or CSV and try again.",
   unknown_format: "That file isn't one Money can read. Try the bank's CSV, OFX or QIF download.",
+  settings_file:
+    "That XML file holds the app's settings, with no entries in it. Choose its database (.db) or its CSV export.",
+  bad_database: "That database can't be read: it's damaged, or locked with a password.",
+  bad_xml: "That XML file is cut short or damaged.",
+  no_tables: "There are no entries to be found in that file.",
+  too_big: "That database is too big to read here. Try the app's CSV export.",
 };
 
 function download(name, blob) {
@@ -60,7 +73,7 @@ export async function importView(K, body) {
     h("strong", "Choose a file, or drop it here"),
     h(
       "span.muted",
-      "Bank statements (CSV, Excel, OFX, QFX, QIF, CAMT.053, MT940), other money apps' exports, the Expense Planner's full export, or Money's own export. The file is read on this device.",
+      "Bank statements (CSV, Excel, OFX, QFX, QIF, CAMT.053, MT940), other money apps' exports and backups (CSV, database or XML), the Expense Planner's full export, or Money's own export. The file is read on this device.",
     ),
     input,
   );
@@ -169,7 +182,17 @@ async function start(K, body, file, formats) {
     K.ui.toast(ERRORS[e.message] || e.message);
     return;
   }
-  const st = { K, P, h, body, file, bytes, read, formats, accountMap: {} };
+  begin({ K, P, h, body, file, bytes, read, formats });
+}
+
+/** The first step this file needs. */
+function begin(st) {
+  const { P, read, formats } = st;
+  st.accountMap = {};
+  st.names = { category: new Map(), tag: new Map(), payee: new Map(), currency: new Map() };
+  st.single = false;
+  st.history = false;
+  if (read.kind === "tables") return tablesStep(st);
   if (read.kind === "table") {
     const sig = P.headerSignature(read.table.header);
     const saved = formats.find((f) => f.header_sig === sig);
@@ -207,12 +230,54 @@ function frame(st, title, ...content) {
   );
 }
 
+/** A database or XML file with several tables: which one has the entries. */
+function tablesStep(st) {
+  const { h, P } = st;
+  frame(
+    st,
+    "Which part has the entries?",
+    h("p.muted", "The likeliest is first. Pick the one whose lines look like your spending."),
+    h(
+      "ul.money-list",
+      st.read.tables.slice(0, 30).map(({ name, table }) =>
+        h(
+          "li.row",
+          h(
+            "span",
+            h("strong", name),
+            h(
+              "span.muted",
+              ` · ${table.rows.length.toLocaleString()} ${table.rows.length === 1 ? "line" : "lines"} · ${table.header.slice(0, 8).join(", ")}`,
+            ),
+          ),
+          h(
+            "button",
+            {
+              type: "button",
+              "aria-label": `Use ${name}`,
+              onclick: () => {
+                st.read = P.fromTable(table, st.read.source);
+                begin(st);
+              },
+            },
+            "Use this",
+          ),
+        ),
+      ),
+    ),
+  );
+}
+
 /** Step 1 for bank tables: which column is which. */
 function mapStep(st) {
   const { h, P, K } = st;
   const t = st.read.table;
   const preview = h("div.money-preview");
   const show = () => {
+    const many = st.mapping.account !== undefined;
+    const hasCat = st.mapping.category !== undefined || st.mapping.subcategory !== undefined;
+    into.hidden = many;
+    said.hidden = !many;
     const rows = P.statementRows(t, st.mapping);
     const bad = rows.filter((r) => r.problems.length);
     fill(
@@ -232,6 +297,8 @@ function mapStep(st) {
             h("th", "Date"),
             h("th", "Description"),
             h("th", "Amount"),
+            many ? h("th", "Account") : null,
+            hasCat ? h("th", "Category") : null,
             h("th", ""),
           ),
         ),
@@ -249,6 +316,8 @@ function mapStep(st) {
                   ? "—"
                   : K.fmt(r.amount_minor, r.currency || accCurrency(st)),
               ),
+              many ? h("td", r.account || "—") : null,
+              hasCat ? h("td", r.category || "—") : null,
               h("td.error", r.problems.join(", ")),
             ),
           ),
@@ -291,6 +360,12 @@ function mapStep(st) {
       ),
     );
   const account = h("select", { "aria-label": "Into account" }, K.accountOptions(st.account));
+  const into = h("label", "Into account", account);
+  const said = h(
+    "p.muted",
+    { hidden: true },
+    "The file names an account on each line. Next, say which of yours each one is.",
+  );
   const remember = h("input", { type: "checkbox", checked: !st.savedFormat });
   const name = h("input", {
     value: st.savedFormat?.name ?? "My bank",
@@ -325,7 +400,8 @@ function mapStep(st) {
       ? h("p.warn", "Both day-first and month-first dates fit this file. Check the preview.")
       : null,
     preview,
-    h("label", "Into account", account),
+    into,
+    said,
     h("label.check", remember, " Remember these columns as ", name),
     h(
       "div.row",
@@ -350,8 +426,14 @@ function mapStep(st) {
                 account_id: st.account,
               }).catch(() => null);
             st.rows = P.statementRows(t, st.mapping);
-            st.single = true;
-            checkStep(st);
+            const m = st.mapping;
+            st.single = m.account === undefined;
+            // An app's history has names to match; a bank statement goes straight on.
+            if (!st.single || m.subcategory !== undefined || m.tags !== undefined) {
+              st.history = true;
+              st.rows = P.pairTransfers(st.rows);
+              accountsStep(st);
+            } else checkStep(st);
           },
         },
         "Next",
@@ -396,15 +478,29 @@ function accountsStep(st) {
     const match = d.accounts.find((a) => a.name.toLowerCase() === n.toLowerCase());
     const s = h(
       "select",
-      { "aria-label": `Account for ${n}` },
+      {
+        "aria-label": `Account for ${n}`,
+        onchange: () => (cur.hidden = s.value !== ""),
+      },
       h("option", { value: "", selected: !match }, `New account “${n}”`),
       K.accountOptions(match?.id),
     );
-    return [n, s];
+    // A new account can't change its currency later, and the file may not say.
+    const has = st.rows.find((r) => r.account === n && r.currency)?.currency;
+    const cur = h("input", {
+      value: has || K.base(),
+      maxlength: 3,
+      autocapitalize: "characters",
+      "aria-label": `Currency of ${n}`,
+      title: "Currency",
+      hidden: !!match,
+    });
+    return [n, s, bundle ? null : cur];
   });
   const single = names.length
     ? null
-    : h("select", { "aria-label": "Into account" }, K.accountOptions(null));
+    : h("select", { "aria-label": "Into account" }, K.accountOptions(st.account));
+  const matching = bundle || st.read.kind === "tables" ? null : matchNames(st, selects);
   frame(
     st,
     names.length ? "Which accounts?" : "Into which account?",
@@ -418,7 +514,13 @@ function accountsStep(st) {
       ? h("p.muted", "Not brought over yet: ", bundle.left_out.join(", "), ".")
       : null,
     order,
-    single ? h("label", "Account", single) : selects.map(([n, s]) => h("label", n, s)),
+    single
+      ? h("label", "Account", single)
+      : h(
+          "div.money-map",
+          selects.map(([n, s, cur]) => h("label", n, s, cur)),
+        ),
+    matching,
     h(
       "div.row",
       h(
@@ -429,22 +531,284 @@ function accountsStep(st) {
             if (single) {
               st.account = single.value;
               st.single = true;
-            } else for (const [n, s] of selects) st.accountMap[n] = s.value || null;
+            } else {
+              const odd = selects.find(
+                ([, s, cur]) => cur && !s.value && !/^[a-z]{3}$/i.test(cur.value.trim()),
+              );
+              if (odd) return K.ui.toast(`Give ${odd[0]} a currency, like GBP or INR`);
+              for (const [n, s, cur] of selects) {
+                st.accountMap[n] = s.value || null;
+                if (cur) st.names.currency.set(n, cur.value.trim().toUpperCase());
+              }
+            }
             checkStep(st);
           },
         },
         "Next",
       ),
+      st.read.kind === "rows" && st.read.table
+        ? h(
+            "button",
+            {
+              type: "button",
+              onclick: () => {
+                const { table, source } = st.read;
+                const guess = P.completeMapping(table, P.guessMapping(table.header));
+                st.read = { kind: "table", source, table, ...guess };
+                begin(st);
+              },
+            },
+            "Choose the columns myself",
+          )
+        : null,
     ),
   );
 }
 
+const catKey = (kind, path) => `${kind}|${path}`;
+const kindOf = (r) => (r.amount_minor < 0 ? "expense" : "income");
+
+/** Money's own category at a path ("Food › Groceries"), or null. */
+function catAt(K, kind, path) {
+  const [top, ...rest] = path.toLowerCase().split(" › ");
+  const child = rest.join(" › ");
+  const cats = K.data().categories.filter((c) => c.kind === kind);
+  const parent = cats.find((c) => !c.parent_id && c.name.toLowerCase() === top);
+  if (!parent || !child) return parent ?? null;
+  return cats.find((c) => c.parent_id === parent.id && c.name.toLowerCase() === child) ?? null;
+}
+
+/**
+ * The file's categories and tags beside Money's: each can be one you have, a new one, or left out.
+ * st.names holds the choices: a category's id, "" to leave out, or nothing for new;
+ * a tag's list of names; a payee's name, or "" for none.
+ */
+function matchNames(st, accountSelects) {
+  const { h, K, P } = st;
+  const cats = new Map();
+  const tags = new Map();
+  for (const r of st.rows) {
+    if (r.problems.length) continue;
+    if (r.category && !r.transfer_account && !r.adjustment)
+      cats.set(catKey(kindOf(r), r.category), (cats.get(catKey(kindOf(r), r.category)) ?? 0) + 1);
+    for (const t of r.tags ?? []) tags.set(t, (tags.get(t) ?? 0) + 1);
+  }
+  if (!cats.size && !tags.size) return null;
+  const { category, tag, payee } = st.names;
+  for (const k of cats.keys()) {
+    const [kind, path] = [k.slice(0, k.indexOf("|")), k.slice(k.indexOf("|") + 1)];
+    const c = catAt(K, kind, path);
+    if (c && !category.has(k)) category.set(k, c.id);
+  }
+  const myTags = K.data().tags;
+  const isTag = (t) => myTags.some((x) => x.name.toLowerCase() === t.toLowerCase());
+  const most = (m) => [...m].sort((a, b) => b[1] - a[1]);
+
+  // Hundreds of long lists are only made when opened.
+  const group = (title, names, line) => {
+    const summary = h("summary");
+    const list = h("div.money-map");
+    const box = h(
+      "details",
+      { ontoggle: () => box.open && !list.childElementCount && list.append(...names.map(line)) },
+      summary,
+      list,
+    );
+    return {
+      box,
+      redraw: () => (
+        (summary.textContent = title()),
+        box.open ? list.replaceChildren(...names.map(line)) : list.replaceChildren()
+      ),
+      count: () => (summary.textContent = title()),
+    };
+  };
+  const catBox = group(
+    () => {
+      const fresh = [...cats.keys()].filter((k) => !category.has(k)).length;
+      return `Categories: ${cats.size} in the file${fresh ? `, ${fresh} will be made new` : ", all matched"}`;
+    },
+    most(cats),
+    ([k, n]) => {
+      const kind = k.slice(0, k.indexOf("|"));
+      const path = k.slice(k.indexOf("|") + 1);
+      const now = category.get(k);
+      const s = h(
+        "select",
+        {
+          "aria-label": `Category for ${path}`,
+          onchange: () => {
+            if (s.value === "+") category.delete(k);
+            else category.set(k, s.value);
+            catBox.count();
+          },
+        },
+        h("option", { value: "+", selected: now === undefined }, `New “${path}”`),
+        K.catOptions(kind, now || null),
+      );
+      if (now === "") s.value = "";
+      return h("label", `${path} (${n}${kind === "income" ? ", money in" : ""})`, s);
+    },
+  );
+  const tagBox = group(
+    () => {
+      const fresh = [...tags.keys()].filter((t) => !tag.has(t) && !isTag(t)).length;
+      return `Tags: ${tags.size} in the file${fresh ? `, ${fresh} will be made new` : ", all matched"}`;
+    },
+    most(tags),
+    ([t, n]) => {
+      const now = tag.get(t);
+      const same = isTag(t);
+      const s = h(
+        "select",
+        {
+          "aria-label": `Tag for ${t}`,
+          onchange: () => {
+            if (s.value === "+") tag.delete(t);
+            else tag.set(t, s.value ? s.value.split("\n") : []);
+            tagBox.count();
+          },
+        },
+        h("option", { value: "+" }, same ? `Keep “${t}”` : `New “${t}”`),
+        h("option", { value: "" }, "— leave out —"),
+        now?.length && !(now.length === 1 && isTag(now[0]))
+          ? h("option", { value: now.join("\n") }, now.join(" + "))
+          : null,
+        myTags
+          .filter((x) => x.name.toLowerCase() !== t.toLowerCase())
+          .map((x) => h("option", { value: x.name }, x.name)),
+      );
+      s.value = now ? now.join("\n") : "+";
+      return h("label", `${t} (${n})`, s);
+    },
+  );
+  catBox.count();
+  tagBox.count();
+
+  const useList = async (file) => {
+    const bytes = new Uint8Array(await file.arrayBuffer());
+    const rows = P.isZip(bytes) ? await P.readXlsx(bytes) : P.parseCsv(bytes);
+    const list = P.readMatches(rows);
+    if (!list) throw new Error("That list needs three columns: What, Old name, New name.");
+    let used = 0;
+    const lost = [];
+    for (const m of list) {
+      if (m.what === "category") {
+        for (const kind of ["expense", "income"]) {
+          const k = [...cats.keys()].find(
+            (x) => x.toLowerCase() === catKey(kind, m.old).toLowerCase(),
+          );
+          if (!k) continue;
+          const c = m.now ? catAt(K, kind, m.now) : null;
+          if (m.now && !c) lost.push(`${m.now}${kind === "income" ? " (money in)" : ""}`);
+          else {
+            category.set(k, c ? c.id : "");
+            used++;
+          }
+        }
+      } else if (m.what === "tag") {
+        const t = [...tags.keys()].find((x) => x.toLowerCase() === m.old.toLowerCase());
+        if (!t) continue;
+        tag.set(t, m.now.split(/\s*\+\s*/).filter(Boolean));
+        used++;
+      } else if (m.what === "payee") {
+        payee.set(m.old.toLowerCase(), m.now);
+        used++;
+      } else {
+        const s = accountSelects.find(([n]) => n.toLowerCase() === m.old.toLowerCase())?.[1];
+        const a = K.data().accounts.find((x) => x.name.toLowerCase() === m.now.toLowerCase());
+        if (!s || !a) {
+          if (s && m.now) lost.push(m.now);
+          continue;
+        }
+        s.value = a.id;
+        s.dispatchEvent(new Event("change"));
+        used++;
+      }
+    }
+    catBox.redraw();
+    tagBox.redraw();
+    const names = [...new Set(lost)];
+    fill(
+      result,
+      `${used.toLocaleString()} matched from ${file.name}.`,
+      names.length
+        ? h(
+            "span.error",
+            ` Not in Money, so not matched: ${names.slice(0, 12).join(", ")}${names.length > 12 ? ` and ${names.length - 12} more` : ""}.`,
+          )
+        : null,
+    );
+  };
+  const result = h("p.muted", { role: "status" });
+  const input = h("input", {
+    type: "file",
+    accept: ".csv,.xlsx",
+    hidden: true,
+    onchange: () => {
+      const f = input.files[0];
+      input.value = "";
+      if (f) useList(f).catch((e) => K.ui.toast(e.message));
+    },
+  });
+  const saveList = () => {
+    const cell = (s) => `"${(/^[=+\-@\t]/.test(s) ? `'${s}` : s).replace(/"/g, '""')}"`;
+    const byId = (id) => K.data().categories.find((c) => c.id === id);
+    const path = (id) => {
+      const c = byId(id);
+      return c ? (c.parent_id ? `${byId(c.parent_id)?.name} › ${c.name}` : c.name) : "";
+    };
+    const lines = [
+      ["What", "Old name", "New name"],
+      ...accountSelects.map(([n, s]) => [
+        "account",
+        n,
+        s.value ? K.data().accounts.find((a) => a.id === s.value)?.name : n,
+      ]),
+      ...most(cats).map(([k]) => {
+        const p = k.slice(k.indexOf("|") + 1);
+        return ["category", p, category.has(k) ? path(category.get(k)) : p];
+      }),
+      ...most(tags).map(([t]) => ["tag", t, tag.has(t) ? tag.get(t).join(" + ") : t]),
+    ];
+    const text = lines.map((l) => l.map((x) => cell(x ?? "")).join(",")).join("\r\n");
+    download("money-name-list.csv", new Blob(["\ufeff", text], { type: "text/csv" }));
+  };
+  return h(
+    "div",
+    h("h3", "Categories and tags"),
+    h(
+      "p.muted",
+      "Names Money already has are matched. Change any below, or save the list, fill in the New name column in Excel and load it back. An empty new name leaves that one out.",
+    ),
+    cats.size ? catBox.box : null,
+    tags.size ? tagBox.box : null,
+    h(
+      "div.row",
+      h("button", { type: "button", onclick: saveList }, "Save the list"),
+      h("button", { type: "button", onclick: () => input.click() }, "Load a filled-in list"),
+      input,
+    ),
+    result,
+  );
+}
+
 /** Turns file rows into entries for the hub (names still as names). */
-function plan(st) {
+export function plan(st) {
   const { K, P } = st;
   const d = K.data();
   const ctx = { rules: st.rules, payees: d.payees };
   const acc = (name) => (st.single ? st.account : (st.accountMap[name] ?? `new:${name}`));
+  // An app's own history: each entry keeps the category it was given there.
+  const history = st.history || st.read.kind !== "table";
+  const curOf = (id) =>
+    id.startsWith("new:")
+      ? st.names.currency.get(id.slice(4))
+      : d.accounts.find((a) => a.id === id)?.currency;
+  const { category, tag, payee } = st.names;
+  const tagsOf = (r) => [
+    ...new Set((r.tags ?? []).flatMap((t) => tag.get(t) ?? [t.slice(0, 40).trim()])),
+  ];
   const out = [];
   for (const r of st.rows) {
     if (r.problems.length || !r.date || !r.amount_minor) continue;
@@ -454,7 +818,7 @@ function plan(st) {
       description: r.description || null,
       note: r.note || null,
       status: r.status,
-      tags: r.tags ?? [],
+      tags: tagsOf(r),
       fingerprint: P.fingerprint(r),
       row: r,
     };
@@ -468,6 +832,7 @@ function plan(st) {
         if (received) [amount, received] = [received, amount];
       }
       if (account === other) continue;
+      if (received === amount && curOf(account) === curOf(other)) received = null;
       Object.assign(e, {
         type: "transfer",
         transfer_account: other,
@@ -475,15 +840,21 @@ function plan(st) {
         received_minor: received,
       });
     } else {
-      const c = P.classify({ description: r.description, payee: r.payee }, ctx);
-      const kind = r.amount_minor < 0 ? "expense" : "income";
+      const said = payee.get((r.payee ?? "").toLowerCase());
+      const name = said ?? r.payee;
+      const text = said === undefined ? r.description : said;
+      const c = P.classify({ description: text, payee: name }, ctx);
+      const kind = kindOf(r);
+      const pick = r.category ? category.get(catKey(kind, r.category)) : undefined;
+      const own = r.category && (history || pick !== undefined);
+      const category_id = own ? (pick ?? null) : c.category_id;
       Object.assign(e, {
         type: kind,
         amount_minor: Math.abs(r.amount_minor),
         payee_id: c.payee_id,
-        payee_name: c.payee_id ? null : r.payee || null,
-        category_id: c.category_id,
-        category_name: c.category_id ? null : r.category || null,
+        payee_name: c.payee_id ? null : name || null,
+        category_id: category_id || null,
+        category_name: category_id || pick !== undefined ? null : r.category || null,
         kind,
       });
       const parts = (r.splits ?? []).map((s) => ({
@@ -623,7 +994,10 @@ async function run(st) {
   for (const e of todo)
     for (const id of [e.account, e.transfer_account])
       if (id?.startsWith("new:") && !accounts.has(id.slice(4)))
-        accounts.set(id.slice(4), { name: id.slice(4) });
+        accounts.set(id.slice(4), {
+          name: id.slice(4),
+          currency: st.names.currency.get(id.slice(4)),
+        });
   const categories = new Map((bundle?.categories ?? []).map((c) => [`${c.kind}|${c.path}`, c]));
   for (const e of todo) {
     if (e.category_name)
