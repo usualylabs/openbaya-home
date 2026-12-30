@@ -187,8 +187,11 @@ export function hideAmounts(root) {
       else for (const n of m.addedNodes) if (n.isConnected || root.contains(n)) hideIn(n);
     }
   }).observe(root, { childList: true, subtree: true, characterData: true });
-  for (const r of roots) if (!r.isConnected) roots.delete(r);
   roots.add(root);
+  // Later, not now: another root may have been made a moment ago and not be on the page yet.
+  setTimeout(() => {
+    for (const r of roots) if (!r.isConnected) roots.delete(r);
+  }, 5000);
   return root;
 }
 
