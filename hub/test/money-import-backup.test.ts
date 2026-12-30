@@ -3,7 +3,7 @@ import { moneyImport as I } from "../src/capture";
 import { EXPENSE_MANAGER_DB, OTHER_APP_DB } from "./fixtures/money-backups";
 import { twoAdults } from "./two-adults";
 // @ts-expect-error the app's own page script
-import { catNamed, plan } from "../public/money-import.js";
+import { catNamed, inDates, plan } from "../public/money-import.js";
 
 // Every file here is invented: invented shops, accounts and amounts.
 
@@ -206,6 +206,23 @@ describe("Migration import: columns and names", () => {
       { what: "account", old: "Purse", now: "Wallet" },
     ]);
     expect(await I.readMatchFile(enc("Date,Amount\n2026-01-01,5"))).toBeNull();
+  });
+
+  it("brings in only the entries between two dates, both days included", async () => {
+    const r = await read("2026.db", await db(EXPENSE_MANAGER_DB));
+    if (r.kind !== "rows") throw new Error(r.kind);
+    const days = (from: string, to: string) =>
+      inDates(r.rows, from, to).map((x: { date: string }) => x.date);
+    const all = r.rows.map((x) => x.date);
+    expect(days("", "")).toEqual(all);
+    expect(days("2026-01-02", "2026-01-03")).toEqual(
+      all.filter((d) => d === "2026-01-02" || d === "2026-01-03"),
+    );
+    expect(days("2026-01-03", "")).toEqual(all.filter((d) => d! >= "2026-01-03"));
+    expect(days("", "2026-01-02")).toEqual(all.filter((d) => d! <= "2026-01-02"));
+    expect(days("2030-01-01", "")).toEqual([]);
+    // A date that can't be read is still listed as a problem.
+    expect(inDates([{ date: null, problems: ["date"] }], "2026-01-01", "")).toHaveLength(1);
   });
 
   it("a mapping file may name a sub-category alone, when only one has that name", () => {

@@ -207,10 +207,10 @@ function begin(st) {
   if (read.kind === "rows") {
     st.rows = read.rows;
     st.orders = read.orders;
-    return listStep(st);
+    return datesStep(st, listStep);
   }
   st.rows = read.bundle.rows;
-  return accountsStep(st);
+  return datesStep(st, accountsStep);
 }
 
 function frame(st, title, ...content) {
@@ -432,8 +432,8 @@ function mapStep(st) {
             if (!st.single || m.subcategory !== undefined || m.tags !== undefined) {
               st.history = true;
               st.rows = P.pairTransfers(st.rows);
-              listStep(st);
-            } else checkStep(st);
+              datesStep(st, listStep);
+            } else datesStep(st, checkStep);
           },
         },
         "Next",
@@ -446,6 +446,107 @@ function mapStep(st) {
 function accCurrency(st) {
   const a = st.K.data().accounts.find((x) => x.id === st.account);
   return a?.currency || st.K.base();
+}
+
+/**
+ * The rows from one day to another, both included; an empty date is no limit.
+ * A row whose date can't be read stays, to be listed with the other problems.
+ */
+export function inDates(rows, from, to) {
+  return rows.filter((r) => !r.date || ((!from || r.date >= from) && (!to || r.date <= to)));
+}
+
+/** Which dates to bring in: what's outside them is never matched, checked or added. */
+function datesStep(st, next) {
+  const { h, K, P } = st;
+  let all = st.rows;
+  const first = () => {
+    const days = all.flatMap((r) => (r.date ? [r.date] : [])).sort();
+    return [days[0], days.at(-1)];
+  };
+  if (!first()[0]) return next(st); // no entries: nothing to choose
+  const long = (d) =>
+    new Date(`${d}T12:00:00Z`).toLocaleDateString("en-GB", {
+      day: "numeric",
+      month: "long",
+      year: "numeric",
+      timeZone: "UTC",
+    });
+  const dated = (rows) => rows.filter((r) => r.date && !r.problems.length).length;
+  const span = h("p");
+  const count = h("p", { role: "status" });
+  const early = h(
+    "p.muted",
+    { hidden: true },
+    "Anything before the start date stays out, opening balances too, so balances here won't match the old app's by themselves. Afterwards, set each account's opening balance to what it held at the start of that day.",
+  );
+  const date = (value, label) =>
+    h("input", { type: "date", value: value || "", "aria-label": label, oninput: () => show() });
+  const from = date(st.from, "Start date");
+  const to = date(st.to, "End date");
+  const show = () => {
+    const [a, b] = first();
+    span.textContent = `This file runs from ${long(a)} to ${long(b)}.`;
+    const n = dated(inDates(all, from.value, to.value));
+    const total = dated(all);
+    count.textContent =
+      n === total
+        ? `All ${total.toLocaleString()} entries will come in.`
+        : `${n.toLocaleString()} of ${total.toLocaleString()} entries will come in; ${(total - n).toLocaleString()} are outside these dates.`;
+    early.hidden = !from.value || from.value <= a;
+  };
+  const order =
+    st.orders?.length > 1 && st.read.source === "QIF"
+      ? h(
+          "label",
+          "Dates in the file are",
+          h(
+            "select",
+            {
+              onchange: (e) => {
+                all = P.rereadQif(st.bytes, e.target.value);
+                show();
+              },
+            },
+            h("option", { value: "mdy" }, "month first (12/31)"),
+            h("option", { value: "dmy" }, "day first (31/12)"),
+          ),
+        )
+      : null;
+  frame(
+    st,
+    "Which dates?",
+    span,
+    h("div.money-map", order, h("label", "Start date", from), h("label", "End date", to)),
+    h("p.muted", "Both days are included. Leave a date empty for no limit on that side."),
+    count,
+    early,
+    h(
+      "div.row",
+      h(
+        "button.primary",
+        {
+          type: "button",
+          onclick: () => {
+            // A half-typed date reads as empty, which would mean no limit.
+            if (from.validity.badInput || to.validity.badInput)
+              return K.ui.toast("Finish the date, or clear it");
+            if (from.value && to.value && from.value > to.value)
+              return K.ui.toast("The start date is after the end date");
+            const rows = inDates(all, from.value, to.value);
+            if (!dated(rows) && dated(all)) return K.ui.toast("No entries between those dates");
+            st.from = from.value;
+            st.to = to.value;
+            st.outside = all.length - rows.length;
+            st.rows = rows;
+            next(st);
+          },
+        },
+        "Next",
+      ),
+    ),
+  );
+  show();
 }
 
 /** A mapping file: the old names beside Money's. Null isn't returned; a wrong file throws. */
@@ -535,23 +636,6 @@ function accountsStep(st) {
   ];
   const bundle = st.read.kind === "full" ? st.read.bundle : null;
   for (const a of bundle?.accounts ?? []) if (!names.includes(a.name)) names.push(a.name);
-  const order =
-    st.orders?.length > 1 && st.read.source === "QIF"
-      ? h(
-          "label",
-          "Dates are",
-          h(
-            "select",
-            {
-              onchange: (e) => {
-                st.rows = P.rereadQif(st.bytes, e.target.value);
-              },
-            },
-            h("option", { value: "mdy" }, "month first (12/31)"),
-            h("option", { value: "dmy" }, "day first (31/12)"),
-          ),
-        )
-      : null;
   const selects = names.map((n) => {
     const match = d.accounts.find((a) => a.name.toLowerCase() === n.toLowerCase());
     const s = h(
@@ -591,7 +675,6 @@ function accountsStep(st) {
     bundle?.left_out?.length
       ? h("p.muted", "Not brought over yet: ", bundle.left_out.join(", "), ".")
       : null,
-    order,
     single
       ? h("label", "Account", single)
       : h(
@@ -1040,6 +1123,7 @@ async function check(st) {
       skip.length ? ` · ${skip.length} already in Money` : "",
       bills.length ? ` · ${bills.length} pay a due bill` : "",
       left.length ? ` · ${left.length} rows left out` : "",
+      st.outside ? ` · ${st.outside.toLocaleString()} outside your dates` : "",
     ),
     skip.length
       ? h(
@@ -1172,6 +1256,7 @@ async function run(st) {
       skipped_imported: skipped.filter((e) => e.check.reason === "imported").length,
       skipped_entered: skipped.filter((e) => e.check.reason === "entered").length,
       left_out: st.rows.filter((r) => r.problems.length).length,
+      ...(st.outside ? { outside_dates: st.outside } : {}),
       made: startRes.made,
     };
     const fin = await K.mapi("POST", `imports/${startRes.id}/finish`, {
@@ -1220,6 +1305,7 @@ function report(st, counts, made, batch) {
       line(counts.skipped_imported, "skipped, already imported"),
       line(counts.skipped_entered, "skipped, already entered"),
       line(counts.left_out, "rows left out (problems)"),
+      line(st.outside, "left out, outside your dates"),
       line(made.accounts, "new accounts"),
       line(made.categories, "new categories"),
       line(made.payees, "new payees"),
