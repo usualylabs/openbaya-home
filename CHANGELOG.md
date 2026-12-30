@@ -2,6 +2,12 @@
 
 Every change to OpenBaya, newest first. Each line is one merged change; the number is its pull request in the main repository.
 
+## 2026-12-30
+
+- Money: figures are hidden as `****` until you touch one, and hidden again when you touch it again: net worth, spent, the change on last period, account balances, plans, reports, charts and the calendar. Entries keep their amounts. Everything is hidden again each time a screen opens; a page you print or save as PDF has its figures
+- Migration import: a step that asks for a mapping file (old names to new ones, CSV or Excel), so every old entry goes under your categories, accounts, tags and payees as they're called now. It takes What / Old name / New name, or a column each for old and new. A new category Money doesn't have yet is made under its new name
+- Fixed: the parts of a split entry follow the matched categories too
+
 ## 2026-12-29
 
 - Money → Migration import reads other apps' backups as well as their exports: a database (.db, .sqlite) or an XML file. When a file holds several tables it asks which has the entries, likeliest first

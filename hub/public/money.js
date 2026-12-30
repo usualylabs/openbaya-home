@@ -2,6 +2,8 @@
 // Money has its own lock: a passkey (or a PIN) gives a session kept only in this tab
 // (sessionStorage), sent as x-money-session. All text from the API goes in as textContent.
 
+import { hideAmounts, learnSign } from "./money-hide.js";
+
 const SESSION_KEY = "openbaya.money.session";
 const VIEW_KEY = "openbaya.money.view";
 
@@ -63,10 +65,22 @@ function errorText(code) {
 
 // ---------- money formatting ----------
 
+const writers = new Map();
 function fmt(minor, currency) {
   try {
-    return new Intl.NumberFormat(undefined, { style: "currency", currency }).format(minor / 100);
+    if (!writers.has(currency)) {
+      const f = new Intl.NumberFormat(undefined, { style: "currency", currency });
+      learnSign(
+        f
+          .formatToParts(1)
+          .find((p) => p.type === "currency")
+          ?.value.trim(),
+      );
+      writers.set(currency, f);
+    }
+    return writers.get(currency).format(minor / 100);
   } catch {
+    learnSign(currency);
     return `${(minor / 100).toFixed(2)} ${currency}`;
   }
 }
@@ -116,6 +130,7 @@ function K() {
     calc: (expr) => moreModule.calc(expr),
     put,
     txnRow,
+    hideAmounts,
     catOptions,
     accountOptions,
     icon,
@@ -1133,6 +1148,17 @@ const UNDER = Object.fromEntries(
   ].map((v) => [v, "data"]),
 );
 
+/** Screens that are the entries themselves, or work on them: their amounts stay in view. */
+const SHOWS_AMOUNTS = new Set([
+  "entries",
+  "finish",
+  "history",
+  "import",
+  "weekly",
+  "data",
+  "setupfile",
+]);
+
 let drawn = null;
 function closeMenu() {
   document.querySelector(".mx")?.classList.remove("mx-menu-open");
@@ -1262,7 +1288,9 @@ function draw() {
       : null;
   drawn = view;
   if (same?.tall) body.style.minHeight = `${same.tall}px`; // no jump while it's read again
-  render(h("div.money.mx", rail, h("div.mx-main", head, strip, back, body), scrim, drawer));
+  const all = h("div.money.mx", rail, h("div.mx-main", head, strip, back, body), scrim, drawer);
+  if (!SHOWS_AMOUNTS.has(view)) hideAmounts(all);
+  render(all);
   if (view === "accounts") homeHero(head);
   const later = (name) => (b) => more().then((m) => m[name](K(), b));
   const screen =
@@ -1360,7 +1388,7 @@ async function homeHero(head) {
       h(
         "div.mx-hero-main",
         h("div.mx-lbl", "Spent this period"),
-        h("div.mx-big", whole, pence ? h("small", `.${pence}`) : null),
+        h("div.mx-big", { "data-figure": "" }, whole, pence ? h("small", `.${pence}`) : null),
         p.plan
           ? h(
               over ? "span.mx-chip.bad" : "span.mx-chip",
@@ -1902,7 +1930,7 @@ function txnRow(t, accountId, dated = true) {
               : "Expense");
   const tags = (t.tags || []).map((id) => byId(data.tags, id)?.name).filter(Boolean);
   const row = h(
-    "li.item",
+    "li.item.money-entry",
     ui.tappable(() => {
       document
         .querySelectorAll(".money-entries li.item.on")

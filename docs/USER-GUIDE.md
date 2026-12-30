@@ -144,6 +144,12 @@ accounts and what's in them. Then set a lock: a **passkey** (Face ID, fingerprin
 | **Settings**        | The lock, reminders, and Housekeeping for deleted items.                                                                                                                                                                                                                                                                                                      |
 | **Private account** | Only its owner sees it and what's in it. The other adult sees nothing of it, or "Private transfer" where shared money moved.                                                                                                                                                                                                                                  |
 
+### Hidden figures
+
+Net worth, what you've spent, account balances, plans and reports show as `****`, so nobody beside you
+reads them. **Touch one** to see it, touch it again to hide it. Entries always show their amounts, and
+a report you print or save as PDF has its figures.
+
 ### The weekly statement
 
 1. **Through the week**, photograph your receipts: Receipt → **Keep for the bank statement**. There's
@@ -162,9 +168,10 @@ Cash never shows on a statement: tap **Paid in cash** on that receipt. If a tip 
 the amounts differ, the receipt is offered beside the line and you say yes or no. Tick **Only I see it** when adding a receipt
 to keep it from the other adult. For a long history or another app's export, use **Migration import**,
 further down the same screen: CSV, Excel, OFX, QFX, QIF, CAMT.053, MT940, or an app's own backup as a
-database (.db) or XML file. You say which of your accounts, categories and tags each old name becomes.
-With hundreds of them, tap **Save the list**, fill in the New name column in Excel, then **Load a
-filled-in list**. Every entry keeps the category it had.
+database (.db) or XML file. If your names have changed since, add a **mapping file** when it asks: CSV or
+Excel, with the columns What (category, account, tag or payee), Old name and New name. Every old entry
+then goes under the new names. No file yet? Carry on, tap **Save the list**, fill in the New name column
+in Excel, then **Load a filled-in list**. Every entry keeps the category it had.
 
 ### Undo and redo an import
 

@@ -3023,8 +3023,8 @@ export async function accountView(K, a) {
     }, "Moved");
   K.ui.openSheet(
     h("h1", a.name),
-    h("p.money-big", K.fmt(a.balance_minor, a.currency)),
-    extra,
+    K.hideAmounts(h("p.money-big", K.fmt(a.balance_minor, a.currency))),
+    K.hideAmounts(extra),
     h(
       "div.row",
       h(

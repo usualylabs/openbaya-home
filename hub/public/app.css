@@ -2254,6 +2254,36 @@ li.menu-special textarea {
   font-variant-numeric: tabular-nums;
   font-weight: 600;
 }
+/* A hidden figure: touch to show it, touch again to hide it (money-hide.js) */
+.money-num {
+  cursor: pointer;
+  touch-action: manipulation;
+}
+span.money-num {
+  position: relative;
+  border-radius: 4px;
+}
+/* a finger's worth of room around it, without moving anything */
+span.money-num::after {
+  content: "";
+  position: absolute;
+  inset: -8px -6px;
+}
+/* in a calendar day the rest of the box still opens the day */
+button .money-num::after {
+  display: none;
+}
+.money-num:focus:not(:focus-visible) {
+  outline: none;
+}
+.money-num:not(.on) {
+  letter-spacing: 0.06em;
+  user-select: none;
+}
+/* red would say it's below zero */
+:is(.neg, .error) > .money-num:not(.on) {
+  color: var(--paper);
+}
 .money-amt.neg {
   color: var(--bad);
 }

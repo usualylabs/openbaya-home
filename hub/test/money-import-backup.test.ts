@@ -3,7 +3,7 @@ import { moneyImport as I } from "../src/capture";
 import { EXPENSE_MANAGER_DB, OTHER_APP_DB } from "./fixtures/money-backups";
 import { twoAdults } from "./two-adults";
 // @ts-expect-error the app's own page script
-import { plan } from "../public/money-import.js";
+import { catNamed, plan } from "../public/money-import.js";
 
 // Every file here is invented: invented shops, accounts and amounts.
 
@@ -171,6 +171,103 @@ describe("Migration import: columns and names", () => {
       { what: "tag", old: "=x", now: "A + B" },
     ]);
     expect(I.readMatches([["Date", "Amount"]])).toBeNull();
+  });
+
+  it("reads a mapping file as pairs of columns, from CSV or any sheet of a workbook", async () => {
+    const csv = [
+      "Old category,Old sub-category,New category,New sub-category,Old tag,New tag",
+      "Food,Lunch,Food,Eating out,,",
+      "Fun,,Leisure,,Trip,Holiday",
+    ].join("\n");
+    expect(await I.readMatchFile(enc(csv))).toEqual([
+      { what: "category", old: "Food › Lunch", now: "Food › Eating out" },
+      { what: "category", old: "Fun", now: "Leisure" },
+      { what: "tag", old: "Trip", now: "Holiday" },
+    ]);
+    const book = I.writeXlsx([
+      { name: "Notes", rows: [["Hello"]] },
+      {
+        name: "Categories",
+        rows: [
+          ["What", "Old name", "New name", "Note"],
+          ["category", "Fun", "Leisure", "x"],
+        ],
+      },
+      {
+        name: "Accounts",
+        rows: [
+          ["Old account", "New account"],
+          ["Purse", "Wallet"],
+        ],
+      },
+    ]);
+    expect(await I.readMatchFile(book)).toEqual([
+      { what: "category", old: "Fun", now: "Leisure" },
+      { what: "account", old: "Purse", now: "Wallet" },
+    ]);
+    expect(await I.readMatchFile(enc("Date,Amount\n2026-01-01,5"))).toBeNull();
+  });
+
+  it("a mapping file may name a sub-category alone, when only one has that name", () => {
+    const c = (id: string, name: string, parent_id: string | null = null) => ({
+      id,
+      name,
+      parent_id,
+      kind: "expense",
+    });
+    const categories = [c("f", "Food"), c("g", "Groceries", "f"), c("x", "Gifts", "f")];
+    categories.push(c("h", "Home"), c("y", "Gifts", "h"));
+    const K = { data: () => ({ categories }) };
+    expect(catNamed(K, "expense", "groceries")?.id).toBe("g");
+    expect(catNamed(K, "expense", "Food › Groceries")?.id).toBe("g");
+    expect(catNamed(K, "expense", "Gifts")).toBeNull(); // two of them: not guessed
+    expect(catNamed(K, "income", "Groceries")).toBeNull();
+  });
+
+  it("a mapped name Money doesn't have yet is made under the new name, in split entries too", () => {
+    const row = (over: object) => ({
+      line: 1,
+      date: "2026-01-02",
+      amount_minor: -300,
+      description: "",
+      account: "Everyday",
+      problems: [],
+      ...over,
+    });
+    const st = {
+      K: { data: () => ({ accounts: [], payees: [], categories: [] }) },
+      P: I,
+      rules: [],
+      read: { kind: "rows" },
+      rows: [
+        row({ category: "Fun" }),
+        row({
+          category: "Fun",
+          splits: [
+            { category: "Fun", amount_minor: -100 },
+            { category: "Lunch", amount_minor: -150 },
+            { category: "Other", amount_minor: -50 },
+          ],
+        }),
+      ],
+      accountMap: { Everyday: "e" },
+      names: {
+        category: new Map([
+          ["expense|Fun", "+Leisure › Days out"],
+          ["expense|Lunch", "eating"],
+        ]),
+        tag: new Map(),
+        payee: new Map(),
+        currency: new Map(),
+      },
+    };
+    const e = plan(st) as Record<string, unknown>[];
+    expect(e[0]).toMatchObject({ category_id: null, category_name: "Leisure › Days out" });
+    expect(e[1]!.splits).toEqual([
+      { category_name: "Leisure › Days out", amount_minor: 100 },
+      { category_id: "eating", amount_minor: 150 },
+      { category_name: "Other", amount_minor: 50 },
+    ]);
   });
 
   it("keeps the category an entry had, not the payee's usual one, and follows the matched names", async () => {

@@ -207,7 +207,7 @@ function begin(st) {
   if (read.kind === "rows") {
     st.rows = read.rows;
     st.orders = read.orders;
-    return accountsStep(st);
+    return listStep(st);
   }
   st.rows = read.bundle.rows;
   return accountsStep(st);
@@ -432,7 +432,7 @@ function mapStep(st) {
             if (!st.single || m.subcategory !== undefined || m.tags !== undefined) {
               st.history = true;
               st.rows = P.pairTransfers(st.rows);
-              accountsStep(st);
+              listStep(st);
             } else checkStep(st);
           },
         },
@@ -446,6 +446,84 @@ function mapStep(st) {
 function accCurrency(st) {
   const a = st.K.data().accounts.find((x) => x.id === st.account);
   return a?.currency || st.K.base();
+}
+
+/** A mapping file: the old names beside Money's. Null isn't returned; a wrong file throws. */
+async function readList(st, file) {
+  let list = null;
+  try {
+    list = await st.P.readMatchFile(new Uint8Array(await file.arrayBuffer()));
+  } catch {
+    /* said below */
+  }
+  if (!list?.length)
+    throw new Error(
+      "That isn't a mapping file. It needs the columns What, Old name and New name, or Old category and New category.",
+    );
+  return { name: file.name, list };
+}
+
+/** Before matching by hand: is there a file that says which old name is which new one? */
+function listStep(st) {
+  const { h, K } = st;
+  st.list = null;
+  const named = st.rows.some((r) => r.category || r.tags?.length);
+  if (!named) return accountsStep(st);
+  const status = h("p.muted", { role: "status" });
+  const take = async (file) => {
+    if (!file) return;
+    try {
+      st.list = await readList(st, file);
+    } catch (e) {
+      return fill(status, h("span.error", e.message));
+    }
+    accountsStep(st);
+  };
+  const input = h("input", {
+    type: "file",
+    accept: ".csv,.xlsx",
+    "aria-label": "Mapping file",
+    onchange: (e) => take(e.target.files[0]),
+  });
+  const drop = h(
+    "label.money-drop",
+    {
+      ondragover: (e) => {
+        e.preventDefault();
+        drop.classList.add("over");
+      },
+      ondragleave: () => drop.classList.remove("over"),
+      ondrop: (e) => {
+        e.preventDefault();
+        drop.classList.remove("over");
+        take(e.dataTransfer.files[0]);
+      },
+    },
+    h("strong", "Choose the mapping file, or drop it here"),
+    h(
+      "span.muted",
+      "CSV or Excel, with the columns What (category, account, tag or payee), Old name and New name. Or a column each for Old category, Old sub-category, New category and New sub-category.",
+    ),
+    input,
+  );
+  frame(
+    st,
+    "Have your names changed?",
+    h(
+      "p",
+      "If your categories, accounts, tags or payees have new names now, add a file that says which old name is which new one. Every old entry then goes under the new names.",
+    ),
+    drop,
+    status,
+    h(
+      "div.row",
+      h("button", { type: "button", onclick: () => accountsStep(st) }, "Carry on without one"),
+    ),
+    h(
+      "p.muted",
+      "No file yet? Carry on: the next screen can save one with every old name in it, ready to fill in.",
+    ),
+  );
 }
 
 /** Step 1 for ready rows: which account each file account is (or one account for the file). */
@@ -566,6 +644,8 @@ function accountsStep(st) {
 }
 
 const catKey = (kind, path) => `${kind}|${path}`;
+/** A choice of "+Food › Lunch" is a category to be made under that name. */
+const isNew = (v) => typeof v === "string" && v.startsWith("+");
 const kindOf = (r) => (r.amount_minor < 0 ? "expense" : "income");
 
 /** Money's own category at a path ("Food › Groceries"), or null. */
@@ -576,6 +656,16 @@ function catAt(K, kind, path) {
   const parent = cats.find((c) => !c.parent_id && c.name.toLowerCase() === top);
   if (!parent || !child) return parent ?? null;
   return cats.find((c) => c.parent_id === parent.id && c.name.toLowerCase() === child) ?? null;
+}
+
+/** What a mapping file's new name means: a whole path, or a sub-category by its own name alone. */
+export function catNamed(K, kind, path) {
+  const exact = catAt(K, kind, path);
+  if (exact || path.includes(" › ")) return exact;
+  const subs = K.data().categories.filter(
+    (c) => c.kind === kind && c.parent_id && c.name.toLowerCase() === path.toLowerCase(),
+  );
+  return subs.length === 1 ? subs[0] : null;
 }
 
 /**
@@ -589,8 +679,12 @@ function matchNames(st, accountSelects) {
   const tags = new Map();
   for (const r of st.rows) {
     if (r.problems.length) continue;
-    if (r.category && !r.transfer_account && !r.adjustment)
-      cats.set(catKey(kindOf(r), r.category), (cats.get(catKey(kindOf(r), r.category)) ?? 0) + 1);
+    if (!r.transfer_account && !r.adjustment)
+      for (const path of new Set([r.category, ...(r.splits ?? []).map((s) => s.category)]))
+        if (path) {
+          const k = catKey(kindOf(r), path);
+          cats.set(k, (cats.get(k) ?? 0) + 1);
+        }
     for (const t of r.tags ?? []) tags.set(t, (tags.get(t) ?? 0) + 1);
   }
   if (!cats.size && !tags.size) return null;
@@ -625,7 +719,9 @@ function matchNames(st, accountSelects) {
   };
   const catBox = group(
     () => {
-      const fresh = [...cats.keys()].filter((k) => !category.has(k)).length;
+      const fresh = [...cats.keys()].filter(
+        (k) => !category.has(k) || isNew(category.get(k)),
+      ).length;
       return `Categories: ${cats.size} in the file${fresh ? `, ${fresh} will be made new` : ", all matched"}`;
     },
     most(cats),
@@ -644,9 +740,10 @@ function matchNames(st, accountSelects) {
           },
         },
         h("option", { value: "+", selected: now === undefined }, `New “${path}”`),
-        K.catOptions(kind, now || null),
+        isNew(now) ? h("option", { value: now }, `New “${now.slice(1)}”`) : null,
+        K.catOptions(kind, isNew(now) ? null : now || null),
       );
-      if (now === "") s.value = "";
+      if (now === "" || isNew(now)) s.value = now;
       return h("label", `${path} (${n}${kind === "income" ? ", money in" : ""})`, s);
     },
   );
@@ -685,12 +782,9 @@ function matchNames(st, accountSelects) {
   catBox.count();
   tagBox.count();
 
-  const useList = async (file) => {
-    const bytes = new Uint8Array(await file.arrayBuffer());
-    const rows = P.isZip(bytes) ? await P.readXlsx(bytes) : P.parseCsv(bytes);
-    const list = P.readMatches(rows);
-    if (!list) throw new Error("That list needs three columns: What, Old name, New name.");
+  const useList = ({ name: fileName, list }) => {
     let used = 0;
+    const made = new Set();
     const lost = [];
     for (const m of list) {
       if (m.what === "category") {
@@ -699,12 +793,15 @@ function matchNames(st, accountSelects) {
             (x) => x.toLowerCase() === catKey(kind, m.old).toLowerCase(),
           );
           if (!k) continue;
-          const c = m.now ? catAt(K, kind, m.now) : null;
-          if (m.now && !c) lost.push(`${m.now}${kind === "income" ? " (money in)" : ""}`);
-          else {
-            category.set(k, c ? c.id : "");
-            used++;
+          const c = m.now ? catNamed(K, kind, m.now) : null;
+          // There, but for money going the other way: said, not made a second time.
+          if (m.now && !c && catNamed(K, kind === "income" ? "expense" : "income", m.now)) {
+            lost.push(`${m.now}${kind === "income" ? " (money in)" : " (money out)"}`);
+            continue;
           }
+          if (m.now && !c) made.add(m.now);
+          category.set(k, c ? c.id : m.now ? `+${m.now}` : "");
+          used++;
         }
       } else if (m.what === "tag") {
         const t = [...tags.keys()].find((x) => x.toLowerCase() === m.old.toLowerCase());
@@ -731,7 +828,10 @@ function matchNames(st, accountSelects) {
     const names = [...new Set(lost)];
     fill(
       result,
-      `${used.toLocaleString()} matched from ${file.name}.`,
+      `${used.toLocaleString()} matched from ${fileName}.`,
+      made.size
+        ? ` New categories to be made: ${[...made].slice(0, 12).join(", ")}${made.size > 12 ? ` and ${made.size - 12} more` : ""}.`
+        : null,
       names.length
         ? h(
             "span.error",
@@ -748,13 +848,17 @@ function matchNames(st, accountSelects) {
     onchange: () => {
       const f = input.files[0];
       input.value = "";
-      if (f) useList(f).catch((e) => K.ui.toast(e.message));
+      if (f)
+        readList(st, f)
+          .then(useList)
+          .catch((e) => K.ui.toast(e.message));
     },
   });
   const saveList = () => {
     const cell = (s) => `"${(/^[=+\-@\t]/.test(s) ? `'${s}` : s).replace(/"/g, '""')}"`;
     const byId = (id) => K.data().categories.find((c) => c.id === id);
     const path = (id) => {
+      if (isNew(id)) return id.slice(1);
       const c = byId(id);
       return c ? (c.parent_id ? `${byId(c.parent_id)?.name} › ${c.name}` : c.name) : "";
     };
@@ -774,8 +878,10 @@ function matchNames(st, accountSelects) {
     const text = lines.map((l) => l.map((x) => cell(x ?? "")).join(",")).join("\r\n");
     download("money-name-list.csv", new Blob(["\ufeff", text], { type: "text/csv" }));
   };
+  if (st.list) useList(st.list);
   return h(
     "div",
+    result,
     h("h3", "Categories and tags"),
     h(
       "p.muted",
@@ -789,7 +895,6 @@ function matchNames(st, accountSelects) {
       h("button", { type: "button", onclick: () => input.click() }, "Load a filled-in list"),
       input,
     ),
-    result,
   );
 }
 
@@ -847,20 +952,29 @@ export function plan(st) {
       const kind = kindOf(r);
       const pick = r.category ? category.get(catKey(kind, r.category)) : undefined;
       const own = r.category && (history || pick !== undefined);
-      const category_id = own ? (pick ?? null) : c.category_id;
+      const category_id = own ? (isNew(pick) ? null : (pick ?? null)) : c.category_id;
       Object.assign(e, {
         type: kind,
         amount_minor: Math.abs(r.amount_minor),
         payee_id: c.payee_id,
         payee_name: c.payee_id ? null : name || null,
         category_id: category_id || null,
-        category_name: category_id || pick !== undefined ? null : r.category || null,
+        category_name: isNew(pick)
+          ? pick.slice(1)
+          : category_id || pick !== undefined
+            ? null
+            : r.category || null,
         kind,
       });
-      const parts = (r.splits ?? []).map((s) => ({
-        category_name: s.category,
-        amount_minor: Math.abs(s.amount_minor),
-      }));
+      const parts = (r.splits ?? []).map((s) => {
+        const to = category.get(catKey(kind, s.category));
+        return {
+          ...(to === undefined || isNew(to)
+            ? { category_name: isNew(to) ? to.slice(1) : s.category }
+            : { category_id: to || null }),
+          amount_minor: Math.abs(s.amount_minor),
+        };
+      });
       if (parts.length > 1 && parts.reduce((a, s) => a + s.amount_minor, 0) === e.amount_minor)
         e.splits = parts;
     }
@@ -1002,7 +1116,7 @@ async function run(st) {
   for (const e of todo) {
     if (e.category_name)
       categories.set(`${e.kind}|${e.category_name}`, { path: e.category_name, kind: e.kind });
-    for (const s of e.splits ?? [])
+    for (const s of (e.splits ?? []).filter((x) => x.category_name))
       categories.set(`${e.kind}|${s.category_name}`, { path: s.category_name, kind: e.kind });
   }
   const payees = new Map((bundle?.payees ?? []).map((p) => [p.name.toLowerCase(), p]));
@@ -1040,7 +1154,7 @@ async function run(st) {
       payee_id: e.payee_id ?? (e.payee_name ? startRes.payees[e.payee_name.toLowerCase()] : null),
       category_id: e.category_id ?? (e.category_name ? C(e.kind, e.category_name) : null),
       splits: e.splits?.map((s) => ({
-        category_id: C(e.kind, s.category_name),
+        category_id: s.category_name ? C(e.kind, s.category_name) : s.category_id,
         amount_minor: s.amount_minor,
       })),
       tag_ids: e.tags.map((t) => startRes.tags[t.toLowerCase()]).filter(Boolean),

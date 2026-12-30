@@ -411,33 +411,35 @@ function closeSheet(K, b, done) {
   });
   K.ui.openSheet(
     h("h1", "Review this period"),
-    h(
-      "table.money-table",
+    K.hideAmounts(
       h(
-        "thead",
+        "table.money-table",
         h(
-          "tr",
-          h("th", ""),
-          h("th", "Planned"),
-          h("th", "Spent"),
-          h("th", "Difference"),
-          h("th", "Next period"),
-        ),
-      ),
-      h(
-        "tbody",
-        rows.map(({ l, choice, pct }) =>
+          "thead",
           h(
             "tr",
-            h("td", targetName(K, l)),
-            h("td.num", money(K, l.planned_minor)),
-            h("td.num", money(K, l.spent)),
+            h("th", ""),
+            h("th", "Planned"),
+            h("th", "Spent"),
+            h("th", "Difference"),
+            h("th", "Next period"),
+          ),
+        ),
+        h(
+          "tbody",
+          rows.map(({ l, choice, pct }) =>
             h(
-              "td.num",
-              { class: l.planned_minor - l.spent < 0 ? "error" : "" },
-              money(K, l.planned_minor - l.spent),
+              "tr",
+              h("td", targetName(K, l)),
+              h("td.num", money(K, l.planned_minor)),
+              h("td.num", money(K, l.spent)),
+              h(
+                "td.num",
+                { class: l.planned_minor - l.spent < 0 ? "error" : "" },
+                money(K, l.planned_minor - l.spent),
+              ),
+              h("td", choice, " ", pct),
             ),
-            h("td", choice, " ", pct),
           ),
         ),
       ),
