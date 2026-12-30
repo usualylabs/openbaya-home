@@ -3326,7 +3326,7 @@ button .money-num::after {
   gap: 4px 14px;
   font-size: 0.9em;
 }
-.money-rp-legend span {
+.money-rp-legend li > span:first-child {
   display: inline-block;
   width: 10px;
   height: 10px;
@@ -3465,18 +3465,20 @@ button .money-num::after {
   line-height: 1.55;
 }
 .money-summary-grid {
-  display: grid;
-  grid-template-columns: repeat(3, 1fr);
+  display: flex;
+  flex-wrap: wrap;
   gap: 10px;
   margin: 10px 0;
 }
 .money-summary-grid > div {
+  flex: 1 1 0;
   background: color-mix(in srgb, var(--paper) 5%, transparent);
   border-radius: 12px;
   padding: 10px;
 }
 .money-summary-grid strong {
-  font-size: 1.3em;
+  font-size: clamp(1em, 0.55em + 2vw, 1.3em);
+  white-space: nowrap;
 }
 .money-insights li {
   display: flex;
@@ -3555,8 +3557,7 @@ button .money-num::after {
 
 /* M16: owed and owing */
 .money-summary-grid > div {
-  min-width: 0;
-  overflow-wrap: anywhere;
+  min-width: max-content;
 }
 .money-owed {
   padding: 8px 0;
@@ -5309,8 +5310,7 @@ body.waiting::after {
   }
   /* The colours are the chart: keep them when the printer drops backgrounds. */
   .money-rp-heat .grid span,
-  .money-rp-legend span,
-  .money-rp-legend span::before,
+  .money-rp-legend li > span:first-child,
   .money-rp-blocks * {
     -webkit-print-color-adjust: exact;
     print-color-adjust: exact;

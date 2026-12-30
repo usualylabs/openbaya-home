@@ -344,6 +344,8 @@ export async function reportsView(K, body) {
           "aria-label": "Open a report",
           onchange: (e) => {
             const v = e.target.value;
+            // The top line is the report already open.
+            if (!v) return;
             if (v.startsWith("x:")) {
               current = {
                 name: v === "x:items" ? "Item prices" : "Monthly family summary",

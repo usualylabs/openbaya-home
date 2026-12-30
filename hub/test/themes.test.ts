@@ -86,6 +86,19 @@ describe("themes", () => {
   });
 });
 
+describe("The key under a report's chart", () => {
+  it("only the colour dot is dot-sized, so a percentage beside it stays on one line", () => {
+    const app = page("app.css").replace(/\s+/g, " ");
+    expect(app).toMatch(/\.money-rp-legend li > span:first-child \{[^}]*width: 10px;/);
+    expect(app).not.toMatch(/\.money-rp-legend span/);
+  });
+  it("the family summary's boxes never break an amount across two lines", () => {
+    const app = page("app.css").replace(/\s+/g, " ");
+    expect(app).toMatch(/\.money-summary-grid strong \{[^}]*white-space: nowrap;/);
+    expect(app).toMatch(/\.money-summary-grid > div \{ min-width: max-content;/);
+  });
+});
+
 describe("The bar of tabs", () => {
   const app = page("app.css").replace(/\s+/g, " ");
   const [phone, laptop] = [

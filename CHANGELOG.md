@@ -5,6 +5,8 @@ Every change to OpenBaya, newest first. Each line is one merged change; the numb
 ## 2026-12-30
 
 - On a phone, the tabs at the bottom are now a floating bar with a border all round and the current tab highlighted, so there's no empty strip under them. Money's own menu and the laptop layout are unchanged
+- Fixed: in a report, the percentages in the key under the chart were squashed, one digit to a line
+- Fixed: on a phone, the family summary's amounts no longer break across two lines
 - Fixed: an event, payment or to-do set to every month on the 29th, 30th or 31st missed the shorter months. It now falls on their last day and goes back to its own day after. Repeats you already have get their missing dates, from today on
 - Fixed: moving "this and later ones" of a monthly event to another day keeps every later one on that day of the month
 - Money: figures are hidden as `****` until you touch one, and hidden again when you touch it again: net worth, spent, the change on last period, account balances, plans, reports, charts and the calendar. Entries keep their amounts. Everything is hidden again each time a screen opens; a page you print or save as PDF has its figures
