@@ -36,16 +36,16 @@ The next seven days, or a month view. Tap a day to see it, tap an event to edit 
 
 ## Events
 
-| Field                   |                                                                                                                                                                                                                                |
-| ----------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
-| **What, When, All day** | The basics. The day of the week is shown as you pick a date.                                                                                                                                                                   |
-| **Repeats**             | Daily, weekly, fortnightly, monthly or yearly, until a date if you like. When you change or delete one, choose this one, a few weeks (holidays) or this and later ones.                                                        |
-| **Remind me**           | At the start, 15 or 30 minutes, 1 or 2 hours, a day or a week before, the evening before, or that morning. Several at once.                                                                                                    |
-| **💳 Payment**          | Keeps reminding the adults it's for, several times a day, until someone taps **Paid**. Works on events already in the calendar and on those from a linked calendar. **Payment reminders** gives this one its own number a day. |
-| **Who's it for**        | Tap one or more people. Each of them sees it on their card, in their agenda and gets its reminders.                                                                                                                            |
-| **Where, Kind**         | Kinds: birthday, appointment, school, social, bins, festival, renewal, other.                                                                                                                                                  |
-| **Born in (year)**      | Birthdays only: shows the age they turn. Birthdays repeat yearly and remind the evening before and that morning by default.                                                                                                    |
-| **Prep**                | Things to do before: they appear in the Car park and Coming up.                                                                                                                                                                |
+| Field                   |                                                                                                                                                                                                                                    |
+| ----------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| **What, When, All day** | The basics. The day of the week is shown as you pick a date.                                                                                                                                                                       |
+| **Repeats**             | Daily, weekly, fortnightly, monthly or yearly, until a date if you like. Monthly on the 31st means the last day of a shorter month. When you change or delete one, choose this one, a few weeks (holidays) or this and later ones. |
+| **Remind me**           | At the start, 15 or 30 minutes, 1 or 2 hours, a day or a week before, the evening before, or that morning. Several at once.                                                                                                        |
+| **💳 Payment**          | Keeps reminding the adults it's for, several times a day, until someone taps **Paid**. Works on events already in the calendar and on those from a linked calendar. **Payment reminders** gives this one its own number a day.     |
+| **Who's it for**        | Tap one or more people. Each of them sees it on their card, in their agenda and gets its reminders.                                                                                                                                |
+| **Where, Kind**         | Kinds: birthday, appointment, school, social, bins, festival, renewal, other.                                                                                                                                                      |
+| **Born in (year)**      | Birthdays only: shows the age they turn. Birthdays repeat yearly and remind the evening before and that morning by default.                                                                                                        |
+| **Prep**                | Things to do before: they appear in the Car park and Coming up.                                                                                                                                                                    |
 
 ## Lists
 

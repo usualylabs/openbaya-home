@@ -4,6 +4,8 @@ Every change to OpenBaya, newest first. Each line is one merged change; the numb
 
 ## 2026-12-30
 
+- Fixed: an event, payment or to-do set to every month on the 29th, 30th or 31st missed the shorter months. It now falls on their last day and goes back to its own day after. Repeats you already have get their missing dates, from today on
+- Fixed: moving "this and later ones" of a monthly event to another day keeps every later one on that day of the month
 - Money: figures are hidden as `****` until you touch one, and hidden again when you touch it again: net worth, spent, the change on last period, account balances, plans, reports, charts and the calendar. Entries keep their amounts. Everything is hidden again each time a screen opens; a page you print or save as PDF has its figures
 - Money → Settings → Hidden numbers: choose whether a touch shows only that number or every number on the screen. The choice is per phone
 - Fixed: on an iPhone, the tabs sat higher on short screens, with a large empty space under them

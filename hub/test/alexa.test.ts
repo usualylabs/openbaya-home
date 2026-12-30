@@ -1,7 +1,7 @@
 import { env } from "cloudflare:test";
 import { beforeAll, describe, expect, it } from "vitest";
 import { handle } from "../src/app";
-import { daysFor, dayWords } from "../src/alexa/skill";
+import { daysFor, dayWords, leadCode } from "../src/alexa/skill";
 import { isCertUrl, setCertFetcher } from "../src/alexa/verify";
 import { alexaCert, alexaKey, otherCert, otherKey } from "./fixtures/alexa-cert";
 import { call, setUpHome, testEnv } from "./helpers";
@@ -375,5 +375,139 @@ describe("Money on Alexa (M11)", () => {
     expect((await alexa(endpoint, intent("BalanceIntent"))).text).toMatch(/aren't read out loud/);
     await post("money/settings", "PATCH", { alexa_balances: true });
     expect((await alexa(endpoint, intent("BalanceIntent"))).text).toBe("Joint: £74.50.");
+  });
+});
+
+describe("what a speaker says when something's missing or not there", () => {
+  it.each([
+    ["AddShoppingIntent", {}, /didn't catch what to add/],
+    ["AddThinkingIntent", {}, /didn't catch what to add/],
+    ["CompleteChoreIntent", {}, /^Which one\?$/],
+    ["CompleteChoreIntent", { chore: "the moon" }, /couldn't find the moon/],
+    ["AddEventIntent", {}, /What's the event\?/],
+    ["AddEventIntent", { text: "piano lesson" }, /didn't catch a day/],
+    ["MarkObservanceIntent", { name: "eid" }, /Say the day and the name/],
+    ["AddBirthdayIntent", { name: "Zed" }, /Say whose birthday and the date/],
+    ["AddGiftIntent", { gift: "a kite" }, /who it's from/],
+    ["GiftIdeaIntent", { idea: "a scarf" }, /who it's for/],
+    ["RunningLowIntent", {}, /which one is running low/],
+    ["RemindIntent", { lead: "eve" }, /Add the event first/],
+    ["ReadListIntent", { shop: "Nowhere" }, /couldn't find a shop called Nowhere/],
+    ["ReadListIntent", {}, /^Nothing on the shopping list\.$/],
+    ["PrepareIntent", {}, /^Nothing to prepare this week\.$/],
+    ["MissedIntent", {}, /\S/],
+    ["AMAZON.StopIntent", {}, /^Okay\.$/],
+    ["AMAZON.CancelIntent", {}, /^Okay\.$/],
+    ["AMAZON.YesIntent", {}, /^Okay\.$/],
+    ["AMAZON.NoIntent", {}, /^Okay\.$/],
+    ["AMAZON.HelpIntent", {}, /Try: what's on/],
+    ["SingASongIntent", {}, /can't do that yet/],
+  ] as [string, Record<string, string>, RegExp][])("%s %j", async (name, slots, said) => {
+    const { endpoint } = await linked();
+    const r = await alexa(endpoint, intent(name, slots));
+    expect(r.status).toBe(200);
+    expect(r.text).toMatch(said);
+  });
+
+  it("ends quietly, and copes with a request it doesn't know", async () => {
+    const { endpoint } = await linked();
+    const end = await alexa(endpoint, { type: "SessionEndedRequest" });
+    expect(end.data).toEqual({ version: "1.0", response: {} });
+    expect((await alexa(endpoint, { type: "Something.New" })).text).toMatch(/didn't get that/);
+  });
+
+  it("reads one shop's own list, however its name is said", async () => {
+    const { home, endpoint } = await linked();
+    const t = { token: home.token };
+    const shop = (await call("POST", "/api/v0/shops", { ...t, body: { name: "B&Q Corner" } })).body;
+    const add = (body: object) =>
+      call("POST", "/api/v0/chores", { ...t, body: { list: "shopping", ...body } });
+    await add({ title: "Paint", shop_id: shop.id });
+    await add({ title: "Milk" });
+    await add({ title: "Surprise cake", visibility: "private" });
+    const read = async (name?: string) =>
+      (await alexa(endpoint, intent("ReadListIntent", name ? { shop: name } : {}))).text;
+    expect(await read("b and q corner")).toBe("1 on the B&Q Corner list: Paint.");
+    const all = await read();
+    expect(all).toMatch(/^2 on the shopping list: /);
+    expect(all).not.toContain("Surprise"); // someone's private item is never read out
+  });
+
+  it("follows an event through to a thing to prepare and a reminder, or to neither", async () => {
+    const { home, endpoint } = await linked();
+    const asked = await alexa(
+      endpoint,
+      intent("AddEventIntent", { text: "fair on Friday at 3pm" }),
+    );
+    const no = await alexa(endpoint, intent("AMAZON.NoIntent"), { attrs: asked.attrs });
+    expect(no.text).toBe("Okay, I didn't add it.");
+    const count = async () =>
+      (await testEnv.DB.prepare("SELECT COUNT(*) AS n FROM event WHERE household_id = ?")
+        .bind(home.household.id)
+        .first<{ n: number }>())!.n;
+    expect(await count()).toBe(0);
+
+    const added = await alexa(endpoint, intent("AMAZON.YesIntent"), { attrs: asked.attrs });
+    expect(await count()).toBe(1);
+    const again = await alexa(endpoint, intent("AMAZON.YesIntent"), { attrs: added.attrs });
+    expect(again.text).toMatch(/What do you need to prepare/);
+    const empty = await alexa(endpoint, intent("PrepItemIntent"), { attrs: added.attrs });
+    expect(empty.text).toMatch(/What do you need to prepare/);
+    const prep = await alexa(endpoint, intent("PrepItemIntent", { item: "a cake" }), {
+      attrs: added.attrs,
+    });
+    expect(prep.text).toMatch(/^Added a cake for .*Anything else/);
+    const ask = await alexa(endpoint, intent("AMAZON.NoIntent"), { attrs: prep.attrs });
+    expect(ask.text).toMatch(/Want a reminder/);
+    const when = await alexa(endpoint, intent("RemindIntent", { lead: "whenever" }), {
+      attrs: ask.attrs,
+    });
+    expect(when.text).toMatch(/^When\?/);
+    const done = await alexa(endpoint, intent("RemindIntent", { lead: "an hour before" }), {
+      attrs: when.attrs,
+    });
+    expect(done.text).toBe("Okay, I'll remind you an hour before.");
+    const enough = await alexa(endpoint, intent("AMAZON.NoIntent"), { attrs: ask.attrs });
+    expect(enough.text).toBe("Okay, all done.");
+  });
+
+  it("a thing to prepare with no event being talked about goes on the chores", async () => {
+    const { endpoint } = await linked();
+    const r = await alexa(endpoint, intent("PrepItemIntent", { item: "the tent" }));
+    expect(r.text).toBe("Added the tent to the chores.");
+  });
+
+  it("an observance can be for this year alone", async () => {
+    const { home, endpoint } = await linked();
+    const ask = await alexa(
+      endpoint,
+      intent("MarkObservanceIntent", { date: "2027-03-05", name: "founders day" }),
+    );
+    expect(ask.text).toMatch(/^Founders Day on Friday 5 March/);
+    const no = await alexa(endpoint, intent("AMAZON.NoIntent"), { attrs: ask.attrs });
+    expect(no.text).toBe("Added Founders Day, just this once.");
+    const { results } = await testEnv.DB.prepare("SELECT 1 FROM event WHERE household_id = ?")
+      .bind(home.household.id)
+      .all();
+    expect(results).toHaveLength(1);
+  });
+
+  it.each([
+    ["the night before", "eve"],
+    ["that morning", "morning"],
+    ["a day before", "1d"],
+    ["a quarter of an hour before", "15m"],
+    ["one hour before", "1h"],
+    ["when it starts", "start"],
+    ["1d", "1d"],
+    ["never", null],
+  ])("understands “%s” as a reminder", (said, code) => {
+    expect(leadCode(said)).toBe(code);
+  });
+
+  it("a body that isn't JSON is refused", async () => {
+    const { endpoint } = await linked();
+    const res = await handle(new Request(endpoint, { method: "POST", body: "{" }), testEnv);
+    expect(res.status).toBe(400);
   });
 });

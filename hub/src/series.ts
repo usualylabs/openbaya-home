@@ -3,9 +3,9 @@ import { kindColumn, kindExt } from "./kinds";
 // everything that reads events (agenda, TV, Alexa, reminders) works unchanged, and skipping
 // one week or a run of holiday weeks is just deleting those rows. A cron tops series up so
 // there are always repeats a year ahead; repeats already deleted are never brought back.
-import ICAL from "ical.js";
 import type { Env } from "./env";
 import { bad } from "./http";
+import { seriesDates } from "./recur";
 import { addDays, clock, isDate, localDate, zonedToUtc } from "./time";
 
 export const REPEATS = {
@@ -110,13 +110,10 @@ export function timesOn(
 
 /** Dates of the series anchored at `anchor`, strictly after `after` and up to `to`. */
 export function datesBetween(rrule: string, anchor: string, after: string, to: string): string[] {
-  const iterator = ICAL.Recur.fromString(rrule).iterator(ICAL.Time.fromDateString(anchor));
   const out: string[] = [];
-  for (let i = 0; i < 2000; i++) {
-    const next = iterator.next();
-    if (!next) break;
-    const date = next.toString().slice(0, 10);
-    if (date > to) break;
+  let i = 0;
+  for (const date of seriesDates(rrule, anchor)) {
+    if (date > to || ++i > 2000) break;
     if (date > after) out.push(date);
   }
   return out;
@@ -197,8 +194,38 @@ export async function createSeries(
   ]);
 }
 
+/** Monthly repeats made before short months counted get the ones they missed, from today, once. */
+async function addShortMonths(env: Env): Promise<void> {
+  const { results } = await env.DB.prepare(
+    `SELECT s.id, s.household_id, s.rrule, s.generated_to, s.template, h.timezone
+       FROM event_series s JOIN household h ON h.id = s.household_id WHERE s.short_months = 0`,
+  ).all<{
+    id: string;
+    household_id: string;
+    rrule: string;
+    generated_to: string;
+    template: string;
+    timezone: string;
+  }>();
+  for (const s of results)
+    try {
+      const t = JSON.parse(s.template) as Template & { anchor: string };
+      const yesterday = addDays(localDate(new Date(), s.timezone), -1);
+      const missed = datesBetween(s.rrule, t.anchor, yesterday, s.generated_to).filter(
+        (d) => d > t.anchor && d.slice(8) !== t.anchor.slice(8),
+      );
+      await env.DB.batch([
+        ...repeatRows(env.DB, s.household_id, s.id, t, missed, s.timezone),
+        env.DB.prepare("UPDATE event_series SET short_months = 1 WHERE id = ?").bind(s.id),
+      ]);
+    } catch (err) {
+      console.error("short months failed", s.id, err);
+    }
+}
+
 /** Cron: keeps every open series a year ahead. */
 export async function topUpSeries(env: Env): Promise<void> {
+  await addShortMonths(env);
   const { results } = await env.DB.prepare(
     `SELECT s.id, s.household_id, s.rrule, s.until, s.generated_to, s.template, h.timezone
        FROM event_series s JOIN household h ON h.id = s.household_id

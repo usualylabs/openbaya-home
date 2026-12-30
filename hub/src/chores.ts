@@ -4,7 +4,7 @@ import { stopCritical } from "./critical";
 import { today, loadPeople, type Person } from "./events";
 import { assertPerson, type Ctx } from "./household";
 import { bad, HttpError, json, newId, nowIso, oneOf, optString, readJson, reqString } from "./http";
-import { firstOnOrAfter, nextOccurrence, parseRrule } from "./recur";
+import { firstOnOrAfter, monthDay, nextOccurrence, parseRrule } from "./recur";
 import {
   assertShop,
   guessCategory,
@@ -196,8 +196,8 @@ export async function createChore(request: Request, ctx: Ctx): Promise<Response>
 
   const id = newId();
   await ctx.env.DB.prepare(
-    `INSERT INTO chore (id, household_id, list, visibility, created_by, assignee_id, title, recurrence, due_on, event_id, category, shop_id, critical)
-     VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+    `INSERT INTO chore (id, household_id, list, visibility, created_by, assignee_id, title, recurrence, due_on, month_day, event_id, category, shop_id, critical)
+     VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
   )
     .bind(
       id,
@@ -209,6 +209,7 @@ export async function createChore(request: Request, ctx: Ctx): Promise<Response>
       title,
       recurrence,
       dueOn,
+      monthDay(recurrence, dueOn),
       eventId,
       category,
       shopId,
@@ -260,7 +261,7 @@ export async function updateChore(id: string, request: Request, ctx: Ctx): Promi
 
   await ctx.env.DB.prepare(
     `UPDATE chore SET title = ?, list = ?, visibility = ?, assignee_id = ?, due_on = ?, recurrence = ?,
-        category = ?, shop_id = ?, critical = ?
+        month_day = CASE WHEN ? THEN month_day ELSE ? END, category = ?, shop_id = ?, critical = ?
       WHERE id = ? AND household_id = ?`,
   )
     .bind(
@@ -270,6 +271,8 @@ export async function updateChore(id: string, request: Request, ctx: Ctx): Promi
       assigneeId,
       dueOn,
       recurrence,
+      dueOn === row.due_on && recurrence === row.recurrence ? 1 : 0, // the same turn keeps its day
+      monthDay(recurrence, dueOn),
       category,
       shopId,
       critical,
@@ -296,7 +299,10 @@ export async function completeChore(id: string, ctx: Ctx, url?: URL): Promise<Re
   if (chore.recurrence) {
     const anchor = chore.due_on ?? today(ctx);
     const after = chore.due_on && chore.due_on > today(ctx) ? chore.due_on : today(ctx);
-    const next = nextOccurrence(chore.recurrence, anchor, after);
+    const kept = await ctx.env.DB.prepare("SELECT month_day FROM chore WHERE id = ?")
+      .bind(id)
+      .first<{ month_day: number | null }>();
+    const next = nextOccurrence(chore.recurrence, anchor, after, kept?.month_day);
     await ctx.env.DB.prepare(
       "UPDATE chore SET due_on = ?, last_done_at = ?, done_at = ? WHERE id = ? AND household_id = ?",
     )

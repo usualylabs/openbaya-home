@@ -16,6 +16,7 @@
     "@cloudflare/vitest-pool-workers": "^0.5.41",
     "@cloudflare/workers-types": "^4.20241127.0",
     "esbuild": "^0.21.5",
+    "linkedom": "^0.18.15",
     "qrcode-generator": "^1.5.2",
     "typescript": "^5.6.3",
     "vitest": "^2.1.6",

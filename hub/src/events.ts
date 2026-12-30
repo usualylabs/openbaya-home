@@ -1,8 +1,10 @@
 // Native events, merge/dedupe and the agenda (issues #11, #15 native part).
 import { assertPerson, type Ctx } from "./household";
+import { addMonths } from "./money/plan";
 import { bad, HttpError, json, newId, nowIso, oneOf, optString, readJson, reqString } from "./http";
 import {
   createSeries,
+  datesBetween,
   readRepeat,
   startDate,
   templateOf,
@@ -514,24 +516,34 @@ async function updateFollowing(
     .bind(seriesId, ctx.householdId, before.starts_at, editedId)
     .all<{ id: string; starts_at: string; all_day: number }>();
   const series = await db
-    .prepare("SELECT template, generated_to FROM event_series WHERE id = ?")
+    .prepare("SELECT rrule, template, generated_to FROM event_series WHERE id = ?")
     .bind(seriesId)
-    .first<{ template: string; generated_to: string }>();
+    .first<{ rrule: string; template: string; generated_to: string }>();
   // Moved to another day (Saturday to Thursday): every later date moves by the same days,
   // and so does the series' anchor, so dates added later fall on the new day too.
+  const from = startDate(before, ctx.tz);
+  const to = startDate(after, ctx.tz);
   const shift = Math.round(
-    (Date.parse(`${startDate(after, ctx.tz)}T00:00:00Z`) -
-      Date.parse(`${startDate(before, ctx.tz)}T00:00:00Z`)) /
-      86_400_000,
+    (Date.parse(`${to}T00:00:00Z`) - Date.parse(`${from}T00:00:00Z`)) / 86_400_000,
   );
   const oldAnchor = series ? (JSON.parse(series.template) as { anchor: string }).anchor : null;
-  const anchor = oldAnchor && shift ? addDays(oldAnchor, shift) : oldAnchor;
+  // Months aren't all as long: a monthly one moved to the 31st is on the 31st, or the last day, of
+  // each month. Only a date someone had moved by itself still moves by days.
+  const upTo = series?.generated_to.slice(0, 10) ?? "";
+  const planned =
+    series?.rrule === "FREQ=MONTHLY" && oldAnchor && shift
+      ? datesBetween(series.rrule, oldAnchor, "", upTo)
+      : [];
+  const monthly = planned.includes(from);
+  const month = (d: string) => Number(d.slice(0, 4)) * 12 + Number(d.slice(5, 7));
+  const move = (d: string) =>
+    monthly && planned.includes(d)
+      ? addMonths(to, month(d) - month(from), Number(to.slice(8, 10)))
+      : addDays(d, shift);
+  const anchor = monthly ? to : oldAnchor && shift ? addDays(oldAnchor, shift) : oldAnchor;
   await db.batch([
     ...results.map((r) => {
-      const day = addDays(
-        startDate({ all_day: r.all_day === 1, starts_at: r.starts_at }, ctx.tz),
-        shift,
-      );
+      const day = move(startDate({ all_day: r.all_day === 1, starts_at: r.starts_at }, ctx.tz));
       const times = timesOn(t, day, ctx.tz);
       return db
         .prepare(
@@ -560,9 +572,7 @@ async function updateFollowing(
       .prepare("UPDATE event_series SET template = ?, generated_to = ? WHERE id = ?")
       .bind(
         JSON.stringify({ ...t, anchor }),
-        series && shift
-          ? addDays(series.generated_to.slice(0, 10), shift)
-          : (series?.generated_to ?? null),
+        series && shift ? move(monthly ? planned.at(-1)! : upTo) : (series?.generated_to ?? null),
         seriesId,
       ),
   ]);
