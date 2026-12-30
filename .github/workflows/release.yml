@@ -1,0 +1,33 @@
+# A new version for people who installed from their phone: push a tag such as v2026.12.30.
+name: Release
+on:
+  push:
+    tags: ["v*"]
+permissions:
+  contents: write
+jobs:
+  release:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - run: npm install
+      - run: npm test
+      - run: npm run package -w hub
+      - name: Publish openbaya.zip
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          cat > notes.md <<'NOTES'
+          Install or update OpenBaya from your phone. No computer and no GitHub account needed.
+
+          1. Download **openbaya.zip** below. Don't unzip it.
+          2. Follow the guide, with a picture for each step: https://usualylabs.github.io/openbaya/install-phone.html
+
+          Already installed? Choose this zip in your installer and use the same name. Everything you've saved stays.
+
+          What's new: https://github.com/usualylabs/openbaya-home/blob/main/CHANGELOG.md
+          NOTES
+          gh release create "$GITHUB_REF_NAME" hub/dist/openbaya.zip hub/dist/installer.txt --title "OpenBaya ${GITHUB_REF_NAME#v}" --notes-file notes.md --latest

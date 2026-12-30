@@ -21,6 +21,7 @@ export default defineWorkersConfig(async () => {
           wrangler: { configPath: "./wrangler.toml" },
           miniflare: {
             compatibilityFlags: ["nodejs_compat"], // required by the test pool only
+            d1Databases: ["EMPTY"], // no tables: for the package that makes its own
             bindings: { TEST_MIGRATIONS: migrations, TEST_PAGES: pages, HUB_VERSION: "test" },
           },
         },

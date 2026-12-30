@@ -10,7 +10,8 @@ Cloudflare account, and only your family can see it.
 > The name comes from the baya weaver, which weaves a safe, closed nest from what is around it.
 
 - **Website, screenshots and video:** https://usualylabs.github.io/openbaya/
-- **Install guide:** [docs/INSTALL.md](docs/INSTALL.md)
+- **Install from your phone, no computer or GitHub account:** https://usualylabs.github.io/openbaya/install-phone.html
+- **Install from a computer, to change the code:** [docs/INSTALL.md](docs/INSTALL.md)
 - **How to use it:** [docs/USER-GUIDE.md](docs/USER-GUIDE.md)
 - **Privacy and disclaimer:** [PRIVACY.md](PRIVACY.md)
 - **Installing or extending it with an AI assistant (Claude or similar):** [docs/AI-GUIDE.md](docs/AI-GUIDE.md)
@@ -33,7 +34,18 @@ Cloudflare account, and only your family can see it.
 
 Phones use the installable web app (iPhone and Android): nothing to download from an app store.
 
-## Install in about 15 minutes
+## Install from your phone in about 5 minutes
+
+No computer, no command line and no GitHub account. Download
+[openbaya.zip](https://github.com/usualylabs/openbaya-home/releases/latest/download/openbaya.zip),
+paste a short installer into your own free Cloudflare account, and it does the rest: database, app,
+password and reminders. Every step has a picture: https://usualylabs.github.io/openbaya/install-phone.html
+
+To update, choose the newer zip in the same installer. Everything you've saved stays.
+
+## Install from a computer in about 15 minutes
+
+For anyone who wants to change the code or add Alexa.
 
 You need a computer with [Node.js 22 or newer](https://nodejs.org) and [Git](https://git-scm.com), and a
 free [Cloudflare account](https://dash.cloudflare.com/sign-up).

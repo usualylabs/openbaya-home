@@ -559,7 +559,9 @@ async function showWelcome() {
   let status = { set_up: true, setup_enabled: false };
   try {
     status = await api("GET", "status");
-  } catch {
+  } catch (e) {
+    // Just installed from the package: /start gets it ready, then comes back here.
+    if (e.code === "getting_ready" || e.code === "not_ready") return location.replace("/start");
     // offline: show join screen
   }
   const standalone = navigator.standalone || matchMedia("(display-mode: standalone)").matches;
@@ -749,7 +751,7 @@ function setupForm() {
     h("h2", "Set up your family"),
     h(
       "p",
-      "This is the first device, so it creates your household. You'll need the setup key that npm run setup printed; it's also in openbaya-keys.txt on that computer.",
+      "This is the first device, so it creates your household. You'll need your setup key: the setup password you saved when you installed OpenBaya. (Installed from a computer? It's in openbaya-keys.txt there.)",
     ),
     h("label", { for: "skey" }, "Setup key"),
     key,
@@ -4197,7 +4199,7 @@ function base64UrlToBytes(value) {
 async function turnOnNotifications() {
   const { key } = await api("GET", "push/vapid-key");
   if ((await Notification.requestPermission()) !== "granted")
-    throw new Error("Notifications weren't allowed. You can allow them in your phone's settings.");
+    throw new Error(`Notifications weren't allowed. ${allowHelp()}`);
   const reg = await navigator.serviceWorker.ready;
   let sub = await reg.pushManager.getSubscription();
   const serverKey = base64UrlToBytes(key);
@@ -4216,6 +4218,14 @@ async function turnOnNotifications() {
   await api("POST", "push/subscriptions", sub.toJSON());
 }
 
+/** Where to allow them: Android's browser keeps its own list of blocked addresses. */
+const allowHelp = () =>
+  /Android/.test(navigator.userAgent)
+    ? "Open this address in your browser (not Incognito), tap the icon at the left of the address bar, then Permissions, and allow Notifications. Then close OpenBaya fully and open it again."
+    : /iPhone|iPad|iPod/.test(navigator.userAgent)
+      ? "In your iPhone's Settings, open Notifications, then OpenBaya, and allow them. Then come back here."
+      : "Use the icon at the left of the address bar to allow them, then refresh this page.";
+
 function notificationControls(status) {
   const busy = (fn) => async (ev) => {
     ev.target.disabled = true;
@@ -4233,10 +4243,7 @@ function notificationControls(status) {
     );
   if (status === "unsupported") return h("p.sub", "This browser can't show notifications.");
   if (status === "blocked")
-    return h(
-      "p.sub",
-      "Notifications are blocked for this app. Allow them in your phone's settings, then come back here.",
-    );
+    return h("p.sub", `Notifications are blocked for OpenBaya. ${allowHelp()}`);
   if (status === "off")
     return h(
       "button.primary",

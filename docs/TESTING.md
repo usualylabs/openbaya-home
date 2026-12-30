@@ -492,6 +492,18 @@ In the demo hub (`npm run dev` in `hub`, port 8800, with a demo family and **inv
 - [ ] `docs/REGISTER.md` has this release's requests, bugs and decisions, with no names, places or health details.
 - [ ] The changed files are copied to the public repository (`openbaya-home`), with its docs updated.
 
+### The package (installed from a phone, no computer)
+
+- [ ] `npm run package` in `hub` makes `dist/openbaya.zip` (no file over 25 MB) and `dist/installer.txt`, the code to paste.
+- [ ] The pasted page passes on only its own requests, and only to Cloudflare (automated: package.test.ts).
+- [ ] A wrong file, a wrong Cloudflare code and a name already used each say so in words; it never replaces something it didn't install (automated: package.test.ts; screens by hand at 375 px).
+- [ ] Install: database, every file, the program, both reminder clocks and the address, in that order; nothing starts if a file is missing; a stopped install carries on (automated: package.test.ts).
+- [ ] First visit: the front page leads to `/start`, which makes the tables and then offers to set up the family (automated: package.test.ts, against an empty database; by hand).
+- [ ] Update with a newer zip and the same name: the family, setup password, keys and notifications stay (automated: package.test.ts; on Cloudflare: by hand).
+- [ ] On Cloudflare: a reminder arrives by itself after a fresh install (by hand).
+- [ ] The website's phone guide (install-phone.html): Copy the installer code gives exactly `hub/package/paste.js`, the download link gives the newest zip, and nothing scrolls sideways at 320 px.
+- [ ] With notifications blocked, the message says where to allow them for this kind of phone: the address bar on Android, Settings on iPhone (by hand).
+
 ## 7. Backwards compatibility checks
 
 Run these whenever the change touches the named part.

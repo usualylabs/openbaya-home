@@ -1,5 +1,9 @@
 # Install OpenBaya
 
+> **Only want to use it?** You don't need a computer, this guide or a GitHub account:
+> [install it from your phone](https://usualylabs.github.io/openbaya/install-phone.html). This guide is for installing from a computer, so you can change
+> the code or add Alexa.
+
 About 15 minutes for the hub and the first phone, plus 10 for a TV and 15 for Alexa. Nothing
 here costs money. You need a computer only for this part; afterwards everything happens on
 phones. A friendlier version with pictures: https://usualylabs.github.io/openbaya/install.html

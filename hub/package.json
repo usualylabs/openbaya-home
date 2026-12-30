@@ -7,6 +7,7 @@
     "build:capture": "esbuild src/capture/index.ts --bundle --format=esm --minify --target=es2020 --outfile=public/vendor/capture.js",
     "copy:vendor": "node scripts/copy-vendor.mjs",
     "deploy": "npm run build:capture && npm run copy:vendor && wrangler deploy",
+    "package": "npm run build:capture && npm run copy:vendor && node scripts/package.mjs",
     "db:migrate:local": "wrangler d1 migrations apply openbaya --local",
     "db:migrate:remote": "wrangler d1 migrations apply openbaya --remote",
     "typecheck": "tsc --noEmit",
