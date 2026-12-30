@@ -36,7 +36,8 @@ Phones use the installable web app (iPhone and Android): nothing to download fro
 
 ## Install from your phone in about 5 minutes
 
-No computer, no command line and no GitHub account. Download
+About 7 minutes in all, including making the account. No computer, no command line and no GitHub
+account. Download
 [openbaya.zip](https://github.com/usualylabs/openbaya-home/releases/latest/download/openbaya.zip),
 paste a short installer into your own free Cloudflare account, and it does the rest: database, app,
 password and reminders. Every step has a picture: https://usualylabs.github.io/openbaya/install-phone.html
