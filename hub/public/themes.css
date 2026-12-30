@@ -754,6 +754,10 @@
   border-color: var(--paper);
   color: var(--ink);
 }
+/* square, like everything else in this theme */
+[data-theme^="editorial"] #tabs {
+  border-radius: 0;
+}
 [data-theme^="editorial"] #tabs button[aria-current="page"] {
   font-weight: 700;
 }

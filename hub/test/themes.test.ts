@@ -85,3 +85,26 @@ describe("themes", () => {
       expect(contrast(c["--mx-on"], c[k]), `text on ${k}`).toBeGreaterThanOrEqual(4.5);
   });
 });
+
+describe("The bar of tabs", () => {
+  const app = page("app.css").replace(/\s+/g, " ");
+  const [phone, laptop] = [
+    / #tabs \{ position: fixed;[^}]*\}/,
+    / #tabs \{ inset: 0 auto 0 0;[^}]*\}/,
+  ].map((r) => r.exec(app)?.[0] ?? "");
+  it("floats on a phone with a border all round, clear of an iPhone's home line", () => {
+    expect(phone).toMatch(
+      /bottom: var\(--tabs-gap\);.*border: 1px solid [^;]+; border-radius: 999px;/,
+    );
+    expect(app).toContain("--tabs-gap: max(10px, calc(env(safe-area-inset-bottom) - 12px));");
+  });
+  it("on a laptop it stays down the left side, with no gap kept below the page", () => {
+    expect(laptop).toMatch(/border-radius: 0;.*border: 0; border-right: 1px/);
+    expect(app).toMatch(/--tabs: 0px; --dock: 0px;/);
+  });
+  it("what sits above it starts from the room it takes", () => {
+    for (const what of ["\\.fab", "#toast", "\\.money-weekly-go", "\\.money-bulkbar"])
+      expect(app, what).toMatch(new RegExp(` ${what} \\{[^}]*bottom: calc\\(var\\(--dock\\) \\+`));
+    expect(app).not.toMatch(/var\(--tabs\) \+ env/);
+  });
+});

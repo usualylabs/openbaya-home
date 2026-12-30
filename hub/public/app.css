@@ -8,7 +8,11 @@
   --ok: #4fd1a5;
   --bad: #ff8a8a;
   --line: rgba(243, 237, 225, 0.12);
-  --tabs: 64px;
+  --tabs: 60px;
+  /* The tabs float: this far off the bottom, just clear of an iPhone's home line. --dock is all the
+     room they take, so what sits above them starts there. */
+  --tabs-gap: max(10px, calc(env(safe-area-inset-bottom) - 12px));
+  --dock: calc(var(--tabs) + var(--tabs-gap));
   color-scheme: dark;
 }
 * {
@@ -29,7 +33,7 @@ body {
     Roboto,
     sans-serif;
   -webkit-tap-highlight-color: transparent;
-  padding: env(safe-area-inset-top) 0 calc(var(--tabs) + env(safe-area-inset-bottom));
+  padding: env(safe-area-inset-top) 0 var(--dock);
 }
 main {
   max-width: 560px;
@@ -244,21 +248,28 @@ label {
 }
 #tabs {
   position: fixed;
-  left: 0;
-  right: 0;
-  bottom: 0;
+  left: max(12px, env(safe-area-inset-left));
+  right: max(12px, env(safe-area-inset-right));
+  bottom: var(--tabs-gap);
+  max-width: 520px;
+  height: var(--tabs);
+  margin: 0 auto;
+  padding: 4px;
   display: flex;
   background: rgba(11, 20, 38, 0.96);
-  border-top: 1px solid var(--line);
-  padding-bottom: env(safe-area-inset-bottom);
+  border: 1px solid color-mix(in srgb, var(--paper) 22%, transparent);
+  border-radius: 999px;
+  box-shadow: 0 6px 20px rgba(0, 0, 0, 0.22);
   backdrop-filter: blur(10px);
 }
 #tabs button {
   flex: 1;
+  min-width: 0;
+  padding: 0;
   background: none;
   border: none;
-  border-radius: 0;
-  height: var(--tabs);
+  border-radius: 999px;
+  height: 100%;
   display: flex;
   flex-direction: column;
   align-items: center;
@@ -273,6 +284,7 @@ label {
 }
 #tabs button[aria-current="page"] {
   color: var(--paper);
+  background: color-mix(in srgb, var(--paper) 12%, transparent);
 }
 #tabs button[aria-current="page"] span {
   filter: none;
@@ -281,7 +293,7 @@ label {
 .fab {
   position: fixed;
   right: 20px;
-  bottom: calc(var(--tabs) + 20px + env(safe-area-inset-bottom));
+  bottom: calc(var(--dock) + 20px);
   width: 60px;
   height: 60px;
   border-radius: 50%;
@@ -365,7 +377,7 @@ form[aria-busy] button[type="submit"] {
   position: fixed;
   left: 50%;
   transform: translateX(-50%);
-  bottom: calc(var(--tabs) + 16px + env(safe-area-inset-bottom));
+  bottom: calc(var(--dock) + 16px);
   background: var(--paper);
   color: var(--bg2);
   padding: 10px 16px;
@@ -1280,7 +1292,7 @@ body.sheet-open {
 .speed-dial .dial-menu {
   position: fixed;
   right: 24px;
-  bottom: calc(var(--tabs) + 92px + env(safe-area-inset-bottom));
+  bottom: calc(var(--dock) + 92px);
   display: flex;
   flex-direction: column;
   align-items: flex-end;
@@ -2593,7 +2605,7 @@ button .money-num::after {
   gap: 6px;
   align-items: center;
   position: sticky;
-  bottom: 0;
+  bottom: calc(var(--dock) + 8px);
   z-index: 2;
   padding: 8px;
   margin: 0 -8px;
@@ -2920,7 +2932,7 @@ button .money-num::after {
 }
 .money-weekly-go {
   position: sticky;
-  bottom: calc(var(--tabs) + env(safe-area-inset-bottom));
+  bottom: calc(var(--dock) + 8px);
   gap: 0.7rem;
   align-items: center;
   padding: 0.7rem 0;
@@ -3759,7 +3771,6 @@ body:has(.mx) .neg {
 }
 body:has(.mx) #tabs {
   background: var(--nav);
-  border-top: 1px solid var(--line);
 }
 
 /* the shell */
@@ -4264,7 +4275,7 @@ body:has(.mx) .money-group {
     padding: 10px 0;
     position: sticky;
     top: 0;
-    height: calc(100dvh - var(--tabs) - env(safe-area-inset-bottom));
+    height: calc(100dvh - var(--dock));
     overflow-y: auto;
     scrollbar-width: none;
   }
@@ -4543,26 +4554,34 @@ body:has(.mx) .money-big {
   :root {
     --side: 76px;
     --tabs: 0px;
+    --dock: 0px;
   }
   body {
     padding-bottom: 0;
     padding-left: var(--side);
   }
   #tabs {
-    top: 0;
-    right: auto;
+    inset: 0 auto 0 0;
     width: var(--side);
+    height: auto;
+    margin: 0;
+    border-radius: 0;
+    box-shadow: none;
     flex-direction: column;
     justify-content: flex-start;
     gap: 2px;
     padding: 14px 0 0;
-    border-top: 0;
+    border: 0;
     border-right: 1px solid var(--line);
   }
   #tabs button {
     flex: none;
+    border-radius: 0;
     height: 64px;
     width: 100%;
+  }
+  #tabs button[aria-current="page"] {
+    background: none;
   }
   main {
     padding-bottom: 32px;
