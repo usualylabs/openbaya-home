@@ -2,7 +2,7 @@
 // Money has its own lock: a passkey (or a PIN) gives a session kept only in this tab
 // (sessionStorage), sent as x-money-session. All text from the API goes in as textContent.
 
-import { hideAmounts, learnSign } from "./money-hide.js";
+import { hideAmounts, learnSign, setShowsAll, showsAll } from "./money-hide.js";
 
 const SESSION_KEY = "openbaya.money.session";
 const VIEW_KEY = "openbaya.money.view";
@@ -2672,6 +2672,26 @@ async function settings(body) {
           onclick: openPin,
         },
         "Set or change my PIN",
+      ),
+    ),
+    h(
+      "section.card",
+      h("h2", "Hidden numbers"),
+      h(
+        "label.check",
+        h("input", {
+          type: "checkbox",
+          checked: showsAll(),
+          onchange: (e) => {
+            setShowsAll(e.target.checked);
+            ui.toast("Saved");
+          },
+        }),
+        "One touch shows every number on the screen",
+      ),
+      h(
+        "p.muted",
+        "Touch any number again to hide them all. When this is off, a touch shows only the number you touch. For this phone only.",
       ),
     ),
     h(

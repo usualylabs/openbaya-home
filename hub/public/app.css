@@ -838,6 +838,9 @@ body {
    background-attachment: fixed, which left a black band below short pages. */
 html {
   background: var(--bg2);
+  /* On an iPhone's Home Screen app, a page shorter than the screen is laid out without the
+     clock's strip, and the tabs then float that far above the bottom. This makes up for it. */
+  min-height: calc(100% + env(safe-area-inset-top));
 }
 body {
   background: transparent;

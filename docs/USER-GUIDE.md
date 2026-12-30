@@ -148,7 +148,8 @@ accounts and what's in them. Then set a lock: a **passkey** (Face ID, fingerprin
 
 Net worth, what you've spent, account balances, plans and reports show as `****`, so nobody beside you
 reads them. **Touch one** to see it, touch it again to hide it. Entries always show their amounts, and
-a report you print or save as PDF has its figures.
+a report you print or save as PDF has its figures. To show the whole screen with one touch, turn on
+**One touch shows every number on the screen** in Money → Settings → Hidden numbers, on each phone that wants it.
 
 ### The weekly statement
 

@@ -55,6 +55,18 @@ export const starred = (text) =>
 const real = new WeakMap();
 /** Places whose figure is showing: one redrawn as you type stays showing. */
 const open = new WeakSet();
+/** Every root still on screen, and those whose figures were all shown with one touch. */
+const roots = new Set();
+const allOpen = new WeakSet();
+const inOpenRoot = (node) => [...roots].some((r) => allOpen.has(r) && r.contains(node));
+
+/** This phone's choice (Money → Settings): one touch shows that figure, or the whole screen's. */
+const ALL_KEY = "openbaya.money.show-all";
+export const showsAll = () => localStorage.getItem(ALL_KEY) === "1";
+export function setShowsAll(on) {
+  if (on) localStorage.setItem(ALL_KEY, "1");
+  else localStorage.removeItem(ALL_KEY);
+}
 
 function show(el, on) {
   const was = real.get(el);
@@ -88,10 +100,9 @@ function hideText(node) {
   }
   const inSvg = parent.namespaceURI === NS;
   const focusable = !parent.closest("button, summary, label");
+  const on = open.has(parent) || inOpenRoot(parent);
   node.replaceWith(
-    ...parts.map((x) =>
-      x.n ? make([document.createTextNode(x.n)], inSvg, focusable, open.has(parent)) : x,
-    ),
+    ...parts.map((x) => (x.n ? make([document.createTextNode(x.n)], inSvg, focusable, on) : x)),
   );
 }
 
@@ -103,7 +114,7 @@ function hideIn(top) {
   if (top.matches("[data-figure]")) whole.push(top);
   for (const el of whole) {
     if (el.querySelector(":scope > .money-num")) continue;
-    el.replaceChildren(make([...el.childNodes], false, true, open.has(el)));
+    el.replaceChildren(make([...el.childNodes], false, true, open.has(el) || inOpenRoot(el)));
   }
   const walk = document.createTreeWalker(top, NodeFilter.SHOW_ELEMENT | NodeFilter.SHOW_TEXT, {
     acceptNode: (n) =>
@@ -123,14 +134,25 @@ function hideIn(top) {
   texts.forEach(hideText);
 }
 
-function toggle(el) {
-  const on = !el.classList.contains("on");
+function set(el, on) {
   if (on) open.add(el.parentElement);
   else open.delete(el.parentElement);
   show(el, on);
 }
 
-const roots = new Set();
+function toggle(el) {
+  const on = !el.classList.contains("on");
+  if (!showsAll()) return set(el, on);
+  // A pop-up and the screen under it are two screens: only the touched one changes.
+  const sheet = el.closest("#sheet");
+  for (const r of roots) {
+    if (!r.isConnected || r.closest("#sheet") !== sheet) continue;
+    if (on) allOpen.add(r);
+    else allOpen.delete(r);
+    r.querySelectorAll(".money-num").forEach((x) => set(x, on));
+  }
+}
+
 /** Hides every figure in root, now and whatever is drawn into it later. */
 export function hideAmounts(root) {
   const hit = (e) => e.target.closest?.(".money-num");
