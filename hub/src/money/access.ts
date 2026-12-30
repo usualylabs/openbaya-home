@@ -63,7 +63,8 @@ export async function requireUnlocked(
   if (idle > 30_000 && !quiet)
     await ctx.env.DB.prepare("UPDATE money_session SET last_used_at = ? WHERE token_hash = ?")
       .bind(new Date().toISOString(), hash)
-      .run();
+      .run()
+      .catch((err) => console.error("money last used not saved", err));
 }
 
 /** Wraps a money route: adults only, and unlocked unless `open` (the lock's own routes). */

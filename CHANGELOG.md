@@ -4,6 +4,7 @@ Every change to OpenBaya, newest first. Each line is one merged change; the numb
 
 ## 2026-12-30
 
+- Fixed: when a day's free Cloudflare allowance ran out (for example after moving in years of money entries), the app wouldn't open and showed `internal_error`. It now opens and shows everything; only saving waits until midnight UTC, and the message says so
 - Install OpenBaya from a phone, with no computer, command line or GitHub account: download one file, paste a short installer into your own free Cloudflare account, and it makes the database, sends the app, sets the password and turns on reminders. Choosing a newer download updates it and keeps everything
 - When notifications are blocked, the message says where to allow them on an Android phone, an iPhone or a laptop
 - Plan: Change dates sets a period's first and last day yourself, instead of pay day to pay day. Everything spent between them counts, days already gone too; its plan comes along, and the next period runs from the day after to your pay day. Undo or Back to pay-day dates puts it back. Money's home, alerts, reports and the year grid use the same dates

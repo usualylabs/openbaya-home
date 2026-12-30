@@ -56,14 +56,19 @@ export async function authenticate(request: Request, env: Env): Promise<Ctx | nu
   if (!row) return null;
   if (row.expires_at && row.expires_at <= nowIso()) {
     // A guest TV's time is up: its key goes for good.
-    await env.DB.prepare("DELETE FROM device WHERE id = ?").bind(row.id).run();
+    await env.DB.prepare("DELETE FROM device WHERE id = ?")
+      .bind(row.id)
+      .run()
+      .catch((err) => console.error("old guest TV not cleared", err));
     return null;
   }
-  // Touch at most once a minute to keep writes low.
+  // Touch at most once a minute to keep writes low. It's only a note of when the device was last
+  // here, so a database that can't save just now must not keep the family out.
   if (!row.last_seen_at || Date.now() - Date.parse(row.last_seen_at) > 60_000) {
     await env.DB.prepare("UPDATE device SET last_seen_at = ? WHERE id = ?")
       .bind(nowIso(), row.id)
-      .run();
+      .run()
+      .catch((err) => console.error("last seen not saved", err));
   }
   return {
     env,
@@ -289,7 +294,8 @@ export async function householdView(env: Env, householdId: string) {
   // Guest TVs whose time is up go now, even if they were switched off and never asked again.
   await env.DB.prepare("DELETE FROM device WHERE household_id = ? AND expires_at <= ?")
     .bind(householdId, nowIso())
-    .run();
+    .run()
+    .catch((err) => console.error("old guest TVs not cleared", err));
   const devices = await env.DB.prepare(
     `SELECT id, kind, platform, name, room, person_id, last_seen_at, is_primary, critical_alerts, guest, expires_at,
             EXISTS (SELECT 1 FROM push_subscription s WHERE s.device_id = device.id) AS notifications

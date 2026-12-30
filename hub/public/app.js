@@ -239,6 +239,7 @@ function friendlyError(data) {
   // Nothing readable came back: the hub was reached but broke off, so it isn't the connection.
   if (!data) return "The hub couldn't finish that. Try again in a moment.";
   const messages = {
+    internal_error: "Something went wrong on the hub. Try again in a moment.",
     bad_code: "That code is wrong or has expired. Ask for a new one.",
     bad_setup_key: "That setup key doesn't match the one set on the hub.",
     already_set_up: "This hub is already set up. Join with a code instead.",

@@ -9,6 +9,18 @@ export function error(status: number, code: string, message?: string): Response 
   return json(message ? { error: code, message } : { error: code }, status);
 }
 
+/**
+ * Cloudflare's free plan allows so many rows a day; past that the database refuses until
+ * midnight UTC. Its wording has changed before, so this looks for the gist of it.
+ */
+export function isDailyLimit(err: unknown): boolean {
+  const text = String(err);
+  return /\bdaily\b/i.test(text) && /\blimits?\b/i.test(text) && /\b(D1|free|rows?)\b/i.test(text);
+}
+
+export const DAILY_LIMIT =
+  "Today's free Cloudflare allowance is used up, so nothing new can be saved until midnight UTC. Your family's information is safe.";
+
 export class HttpError extends Error {
   constructor(
     readonly status: number,

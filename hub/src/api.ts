@@ -65,7 +65,7 @@ import {
   clearFamilyData,
   type Ctx,
 } from "./household";
-import { error, HttpError, json } from "./http";
+import { DAILY_LIMIT, error, HttpError, isDailyLimit, json } from "./http";
 import { listDeleted, removeDeleted } from "./money/housekeeping";
 import {
   createMealPlan,
@@ -619,6 +619,7 @@ export async function handleApi(request: Request, env: Env): Promise<Response> {
     console.error("api error", err);
     // A list or an object where a word or number belongs: the request's fault, not the hub's.
     if (/D1_TYPE_ERROR/.test(String(err))) return error(400, "bad_value");
+    if (isDailyLimit(err)) return error(503, "daily_limit", DAILY_LIMIT);
     return error(500, "internal_error");
   }
 }

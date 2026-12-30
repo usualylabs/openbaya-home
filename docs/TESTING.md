@@ -478,6 +478,7 @@ In the demo hub (`npm run dev` in `hub`, port 8800, with a demo family and **inv
 
 ### OPS: release and hosting
 
+- [ ] Daily allowance used up (`daily-limit.test.ts`): the app opens and shows the calendar, lists and meals; a save says nothing new can be saved until midnight UTC; an unlocked Money stays open; an expired guest TV is still turned away.
 - [ ] Wrangler is run from `hub`, never from the repository root ("Worker name missing").
 - [ ] Secrets set with `npx wrangler secret put NAME` from `hub`; never printed or committed.
 - [ ] Remote migrations are applied **before** deploying code that needs them.
