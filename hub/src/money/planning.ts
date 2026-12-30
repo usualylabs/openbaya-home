@@ -46,7 +46,7 @@ async function readBase(ctx: MoneyCtx) {
   const s = await readSettings(ctx);
   return {
     currency: String(s.base_currency),
-    payDay: (s.pay_day as number | null) ?? null,
+    calendar: P.calendarOf(s),
     kind: (KINDS.includes(s.budget_kind as P.PeriodKind) ? s.budget_kind : "month") as P.PeriodKind,
     settings: s,
   };
@@ -228,13 +228,13 @@ async function periodState(
   ctx: MoneyCtx,
   kind: P.PeriodKind,
   period: P.Period,
-  payDay: number | null,
+  calendar: P.Calendar,
   cur: string,
   rs: Rate[],
 ) {
   const back: P.Period[] = [period];
   for (let i = 0; i < CARRY_BACK; i++)
-    back.push(P.periodOf(P.addDays(back[i]!.start, -1), kind, payDay));
+    back.push(P.periodOf(P.addDays(back[i]!.start, -1), kind, calendar));
   const { results } = await ctx.env.DB.prepare(
     `SELECT id, target_type, target_id, planned_minor, carry, alerts, start FROM money_budget
       WHERE household_id = ? AND period_kind = ? AND start IN (SELECT value FROM json_each(?))
@@ -274,9 +274,9 @@ export async function getBudget(request: Request, ctx: MoneyCtx): Promise<Respon
     ? (q.get("kind") as P.PeriodKind)
     : b.kind;
   const day = isDate(q.get("date")) ? q.get("date")! : todayOf(ctx, q);
-  const period = P.periodOf(day, kind, b.payDay);
+  const period = P.periodOf(day, kind, b.calendar);
   const rs = await rates(ctx);
-  const { ls, spent, carried } = await periodState(ctx, kind, period, b.payDay, b.currency, rs);
+  const { ls, spent, carried } = await periodState(ctx, kind, period, b.calendar, b.currency, rs);
   const now = todayOf(ctx, q);
   const out = ls.map((l) => ({
     ...l,
@@ -301,6 +301,7 @@ export async function getBudget(request: Request, ctx: MoneyCtx): Promise<Respon
   return json({
     kind,
     period,
+    own_dates: kind === "month" && b.calendar.own.some((o) => o.start === period.start),
     currency: b.currency,
     lines: out,
     spent_minor: spent.total,
@@ -499,7 +500,7 @@ export async function putBudget(request: Request, ctx: MoneyCtx): Promise<Respon
   const b = await base(ctx);
   const kind = KINDS.includes(body.kind as P.PeriodKind) ? (body.kind as P.PeriodKind) : b.kind;
   const day = isDate(body.date) ? body.date : todayOf(ctx);
-  const period = P.periodOf(day, kind, b.payDay);
+  const period = P.periodOf(day, kind, b.calendar);
   if (!Array.isArray(body.lines) || body.lines.length > 300) bad("bad_lines");
   const want = objects(body.lines, "bad_lines").map(readLine);
   const keys = new Set(want.map((w) => `${w.target_type}|${w.target_id}`));
@@ -508,11 +509,19 @@ export async function putBudget(request: Request, ctx: MoneyCtx): Promise<Respon
   return json({ period, batch_id: batch });
 }
 
-/** GET money/budget/prefill?date=&kind=&method= : a suggested amount per category. */
+/**
+ * GET money/budget/prefill?date=&kind=&method= : a suggested amount per category. With
+ * method=dates&from=&to= it's what was spent between those days; when they cover several periods
+ * of this length, the average of one.
+ */
 export async function prefillBudget(request: Request, ctx: MoneyCtx): Promise<Response> {
   const q = new URL(request.url).searchParams;
-  const method = (q.get("method") ?? "avg3") as P.Prefill;
-  if (!["recurring", "last_period", "avg3", "avg6", "last_year", "last_plan"].includes(method))
+  const method = (q.get("method") ?? "avg3") as P.Prefill | "dates";
+  if (
+    !["dates", "recurring", "last_period", "avg3", "avg6", "last_year", "last_plan"].includes(
+      method,
+    )
+  )
     bad("bad_method");
   const b = await base(ctx);
   const kind = KINDS.includes(q.get("kind") as P.PeriodKind)
@@ -521,12 +530,24 @@ export async function prefillBudget(request: Request, ctx: MoneyCtx): Promise<Re
   const period = P.periodOf(
     isDate(q.get("date")) ? q.get("date")! : todayOf(ctx, q),
     kind,
-    b.payDay,
+    b.calendar,
   );
   const rs = await rates(ctx);
   const out = new Map<string, number>();
   let income = 0;
-  if (method === "recurring") {
+  let over = 1;
+  if (method === "dates") {
+    const [from, to] = [q.get("from"), q.get("to")];
+    if (!isDate(from) || !isDate(to) || to < from)
+      bad("bad_dates", "Choose a first and a last day");
+    const days = (x: P.Period) => P.daysBetween(x.start, x.end) + 1;
+    const range = { start: from as string, end: to as string };
+    over = Math.max(1, Math.round(days(range) / days(period)));
+    const [spent] = await spendingIn(ctx, [range], b.currency, rs);
+    for (const [id, v] of spent!.top)
+      if (id !== "(none)" && v > 0) out.set(id, Math.round(v / over));
+    income = Math.round(spent!.income / over);
+  } else if (method === "recurring") {
     const due = await dueIn(ctx, period.start, period.end);
     const { results: cats } = await ctx.env.DB.prepare(
       "SELECT id, parent_id FROM money_category WHERE household_id = ?",
@@ -544,8 +565,8 @@ export async function prefillBudget(request: Request, ctx: MoneyCtx): Promise<Re
         );
     }
   } else if (method === "last_plan") {
-    let p = P.periodOf(P.addDays(period.start, -1), kind, b.payDay);
-    for (let i = 0; i < 12; i++, p = P.periodOf(P.addDays(p.start, -1), kind, b.payDay)) {
+    let p = P.periodOf(P.addDays(period.start, -1), kind, b.calendar);
+    for (let i = 0; i < 12; i++, p = P.periodOf(P.addDays(p.start, -1), kind, b.calendar)) {
       const ls = await lines(ctx, kind, p.start);
       if (!ls.length) continue;
       for (const l of ls) {
@@ -558,13 +579,13 @@ export async function prefillBudget(request: Request, ctx: MoneyCtx): Promise<Re
     const n = method === "avg6" ? 6 : method === "avg3" ? 3 : 1;
     const periods: P.Period[] = [];
     if (method === "last_year") {
-      const ly = P.periodOf(P.addMonths(period.start, -12), kind, b.payDay);
+      const ly = P.periodOf(P.addMonths(period.start, -12), kind, b.calendar);
       periods.push(ly);
     } else
       for (
-        let p = P.periodOf(P.addDays(period.start, -1), kind, b.payDay), i = 0;
+        let p = P.periodOf(P.addDays(period.start, -1), kind, b.calendar), i = 0;
         i < n;
-        i++, p = P.periodOf(P.addDays(p.start, -1), kind, b.payDay)
+        i++, p = P.periodOf(P.addDays(p.start, -1), kind, b.calendar)
       )
         periods.push(p);
     const spends = await spendingIn(ctx, periods, b.currency, rs);
@@ -588,6 +609,7 @@ export async function prefillBudget(request: Request, ctx: MoneyCtx): Promise<Re
   return json({
     period,
     method,
+    over,
     income_minor: income,
     lines: [...out.entries()].map(([category_id, planned_minor]) => ({
       target_type: "category",
@@ -606,8 +628,8 @@ export async function closePeriod(request: Request, ctx: MoneyCtx): Promise<Resp
   const b = await base(ctx);
   const kind = KINDS.includes(body.kind as P.PeriodKind) ? (body.kind as P.PeriodKind) : b.kind;
   const day = isDate(body.date) ? body.date : todayOf(ctx);
-  const period = P.periodOf(day, kind, b.payDay);
-  const next = P.nextPeriod(period, kind, b.payDay);
+  const period = P.periodOf(day, kind, b.calendar);
+  const next = P.nextPeriod(period, kind, b.calendar);
   const rs = await rates(ctx);
   const [all, spent] = await Promise.all([
     lines(ctx, kind, period.start),
@@ -642,11 +664,19 @@ export async function closePeriod(request: Request, ctx: MoneyCtx): Promise<Resp
   return json({ period: next, batch_id: batch, lines: want }, 201);
 }
 
-/** The twelve monthly periods that start in a year, each on the pay day. */
-const yearPeriods = (year: number, payDay: number | null) =>
-  Array.from({ length: 12 }, (_, i) =>
-    P.periodOf(P.addDays(P.addMonths(`${year}-01-01`, i + 1, 1), -1), "month", payDay),
-  );
+/**
+ * The periods that start in each month of a year: one from its pay day, or none or a few when some
+ * have dates of their own. The longest comes first: it's the one the grid's cell sets.
+ */
+function yearPeriods(year: number, calendar: P.Calendar): P.Period[][] {
+  const out: P.Period[][] = Array.from({ length: 12 }, () => []);
+  let p = P.periodOf(`${year}-01-01`, "month", calendar);
+  for (; p.start <= `${year}-12-31`; p = P.nextPeriod(p, "month", calendar))
+    if (p.start >= `${year}-01-01`) out[Number(p.start.slice(5, 7)) - 1]!.push(p);
+  const days = (x: P.Period) => P.daysBetween(x.start, x.end);
+  for (const m of out) m.sort((a, b) => days(b) - days(a));
+  return out;
+}
 
 /** GET money/budget/grid?year=&mode=planned|actual : months across, categories down. */
 export async function getGrid(request: Request, ctx: MoneyCtx): Promise<Response> {
@@ -654,14 +684,14 @@ export async function getGrid(request: Request, ctx: MoneyCtx): Promise<Response
   const year = Number(q.get("year") ?? todayOf(ctx, q).slice(0, 4));
   if (!Number.isInteger(year) || year < 2000 || year > 2100) bad("bad_year");
   const b = await base(ctx);
-  const periods = yearPeriods(year, b.payDay);
-  const at = new Map(periods.map((p, i) => [p.start, i]));
+  const months = yearPeriods(year, b.calendar);
+  const at = new Map(months.flatMap((ps, i) => ps.map((p) => [p.start, i] as const)));
+  const periods = months.flat();
   const plannedCells: Record<string, number[]> = {};
   for (const p of await budgetRows(ctx, "month", [...at.keys()]))
     if (p.target_type === "category")
-      (plannedCells[String(p.target_id)] ??= Array(12).fill(0))[at.get(String(p.start))!] = Number(
-        p.planned_minor,
-      );
+      (plannedCells[String(p.target_id)] ??= Array(12).fill(0))[at.get(String(p.start))!]! +=
+        Number(p.planned_minor);
   const actual: Record<string, number[]> = {};
   if (q.get("mode") !== "planned") {
     // One query for the year, grouped by period, top category and currency.
@@ -678,12 +708,12 @@ export async function getGrid(request: Request, ctx: MoneyCtx): Promise<Response
       .all<{ m: number; cat: string; currency: string; amt: number }>();
     const rs = await rates(ctx);
     for (const r of results)
-      (actual[r.cat] ??= Array(12).fill(0))[Number(r.m)]! +=
+      (actual[r.cat] ??= Array(12).fill(0))[at.get(periods[Number(r.m)]!.start)!]! +=
         convert(r.amt, r.currency, b.currency, rs, periods[Number(r.m)]!.end) ?? 0;
   }
   return json({
     year,
-    months: periods.map((p) => p.start),
+    months: months.map((ps) => ps[0]?.start ?? null),
     currency: b.currency,
     planned: plannedCells,
     actual,
@@ -696,10 +726,14 @@ export async function putGrid(request: Request, ctx: MoneyCtx): Promise<Response
   const year = intIn(body.year, "year", 2000, 2100);
   if (!Array.isArray(body.cells) || !body.cells.length || body.cells.length > 1200)
     bad("bad_cells");
-  const periods = yearPeriods(year, (await base(ctx)).payDay);
+  const months = yearPeriods(year, (await base(ctx)).calendar);
   const cells = new Map<string, Want>();
+  // A month where more than one period starts: the others' plans count towards its cell.
+  const others = new Map<string, Want>();
   for (const c of objects(body.cells, "bad_cells")) {
-    const start = periods[intIn(c.month, "month", 1, 12) - 1]!.start;
+    const [main, ...rest] = months[intIn(c.month, "month", 1, 12) - 1]!;
+    if (!main) bad("no_period", "No plan period starts in one of those months");
+    const start = main!.start;
     const id = String(c.category_id);
     cells.set(`${start}|${id}`, {
       start,
@@ -709,10 +743,29 @@ export async function putGrid(request: Request, ctx: MoneyCtx): Promise<Response
       carry: "none",
       alerts: null,
     });
+    for (const p of rest) others.set(`${p.start}|${id}`, cells.get(`${start}|${id}`)!);
   }
   const want = [...cells.values()];
   await checkTargets(ctx, want);
-  const old = await budgetRows(ctx, "month", [...new Set(want.map((w) => w.start))]);
+  const old = await budgetRows(ctx, "month", [
+    ...new Set([...cells.keys(), ...others.keys()].map((k) => k.slice(0, 10))),
+  ]);
+  for (const o of old) {
+    const main = others.get(`${String(o.start)}|${String(o.target_id)}`);
+    if (!main || o.target_type !== "category") continue;
+    const had = Number(o.planned_minor);
+    // It keeps its plan when the cell has room for it; otherwise it takes what there is.
+    const part = Math.min(had, main.planned_minor);
+    main.planned_minor -= part;
+    if (part !== had)
+      want.push({
+        ...main,
+        start: String(o.start),
+        planned_minor: part,
+        carry: o.carry as P.Carry,
+        alerts: (o.alerts as string | null) ?? null,
+      });
+  }
   // The grid sets amounts only: a line keeps its carry-over and alerts.
   for (const o of old) {
     const w = cells.get(`${String(o.start)}|${String(o.target_id)}`);
@@ -1553,7 +1606,7 @@ export async function getPot(request: Request, ctx: MoneyCtx): Promise<Response>
   // Is this month's transfer into the pot made?
   let late = false;
   if (pot) {
-    const month = P.periodOf(now, "month", b.payDay);
+    const month = P.periodOf(now, "month", b.calendar);
     const n = await ctx.env.DB.prepare(
       "SELECT COUNT(*) AS n FROM money_txn WHERE household_id = ? AND type = 'transfer' AND transfer_account_id = ? AND date BETWEEN ? AND ?",
     )
@@ -1774,7 +1827,7 @@ export async function debtPlan(request: Request, ctx: MoneyCtx): Promise<Respons
         .bind(cat.id, ctx.householdId, nowIso())
         .run();
     }
-    const period = P.periodOf(todayOf(ctx), b.kind, b.payDay);
+    const period = P.periodOf(todayOf(ctx), b.kind, b.calendar);
     const ls = (await liveLines(ctx, await lines(ctx, b.kind, period.start))).map((l) => ({
       target_type: l.target_type,
       target_id: l.target_id,

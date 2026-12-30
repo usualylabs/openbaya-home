@@ -39,16 +39,39 @@ export function lastWorkingDay(s: string): string {
 
 export type PeriodKind = "month" | "quarter" | "year";
 export type Period = { start: string; end: string };
+/** A period whose dates the family chose. `was`: the start of the one it took the place of. */
+export type OwnPeriod = Period & { id: string; was: string };
+/** What decides the monthly periods: the pay day alone, or with some periods' own dates. */
+export type Calendar = number | null | { payDay: number | null; own: OwnPeriod[] };
+export const calendarOf = (s: Record<string, unknown>) => ({
+  payDay: s.pay_day === null || s.pay_day === undefined ? null : Number(s.pay_day),
+  own: (typeof s.plan_dates === "string"
+    ? JSON.parse(s.plan_dates)
+    : (s.plan_dates ?? [])) as OwnPeriod[],
+});
 
 /**
  * The period a date falls in. Monthly periods start on pay day (the 1st when none); a pay day past
  * a short month's end starts on that month's last day. Quarters and years start on the 1st.
+ * A period with dates of its own counts as chosen; the ones beside it give way, so every day is in
+ * exactly one period.
  */
 export function periodOf(
   date: string,
   kind: PeriodKind = "month",
-  payDay: number | null = null,
+  calendar: Calendar = null,
 ): Period {
+  if (calendar && typeof calendar === "object") {
+    const p = periodOf(date, kind, calendar.payDay);
+    if (kind !== "month") return p;
+    for (const o of calendar.own) {
+      if (date >= o.start && date <= o.end) return { start: o.start, end: o.end };
+      if (o.end < date && o.end >= p.start) p.start = addDays(o.end, 1);
+      if (o.start > date && o.start <= p.end) p.end = addDays(o.start, -1);
+    }
+    return p;
+  }
+  const payDay = calendar;
   const d = D(date);
   const y = d.getUTCFullYear();
   const m = d.getUTCMonth();
@@ -67,8 +90,59 @@ export function periodOf(
   const ny = D(start).getUTCFullYear() + (nm === 12 ? 1 : 0);
   return { start, end: addDays(startIn(ny, nm % 12), -1) };
 }
-export function nextPeriod(p: Period, kind: PeriodKind, payDay: number | null = null): Period {
-  return periodOf(addDays(p.end, 1), kind, payDay);
+export function nextPeriod(p: Period, kind: PeriodKind, calendar: Calendar = null): Period {
+  return periodOf(addDays(p.end, 1), kind, calendar);
+}
+
+/**
+ * Where each plan goes when the periods change: from the old start to the new one. A period given
+ * other dates takes its plan along; the rest go to the period they share most days with. A plan
+ * left with no period keeps its place, unseen, and is back when the dates are.
+ */
+export function movedStarts(
+  starts: string[],
+  before: Exclude<Calendar, number | null>,
+  after: Exclude<Calendar, number | null>,
+): Map<string, string> {
+  const to = new Map<string, string>();
+  const taken = new Set<string>();
+  const put = (from: string, start: string) => {
+    if (to.has(from) || taken.has(start)) return;
+    to.set(from, start);
+    taken.add(start);
+  };
+  const startsPeriod = (d: string) => periodOf(d, "month", after).start === d;
+  for (const o of before.own) {
+    const same = after.own.find((n) => n.id === o.id);
+    put(o.start, same ? same.start : periodOf(o.was, "month", after).start);
+  }
+  for (const n of after.own) if (!before.own.some((o) => o.id === n.id)) put(n.was, n.start);
+  // Another pay day: each month's plan stays that month's.
+  if ((before.payDay ?? 1) !== (after.payDay ?? 1))
+    for (const s of starts) {
+      const c = addMonths(s, 0, after.payDay ?? 1);
+      if (startsPeriod(c)) put(s, c);
+    }
+  const pairs: [number, string, string][] = [];
+  for (const s of starts) {
+    if (to.has(s)) continue;
+    const was = periodOf(s, "month", before);
+    // One left without a period earlier: a month from its start.
+    const end = was.start === s ? was.end : addDays(addMonths(s, 1), -1);
+    for (let p = periodOf(s, "month", after); p.start <= end; p = nextPeriod(p, "month", after)) {
+      const from = p.start > s ? p.start : s;
+      pairs.push([daysBetween(from, p.end < end ? p.end : end), s, p.start]);
+    }
+  }
+  pairs.sort((a, b) => b[0] - a[0] || a[1].localeCompare(b[1]));
+  for (const [, s, start] of pairs) put(s, start);
+  for (const s of starts) {
+    if (to.has(s) || !taken.has(s)) continue;
+    let d = addDays(s, 1);
+    while (startsPeriod(d) || starts.includes(d)) d = addDays(d, 1);
+    to.set(s, d);
+  }
+  return new Map([...to].filter(([from, start]) => from !== start && starts.includes(from)));
 }
 
 // ---------- splitting ----------

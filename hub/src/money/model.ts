@@ -1,5 +1,6 @@
 import { isDate } from "../time";
 import { readTerms } from "./planning";
+import * as P from "./plan";
 import { EVERY, nextOn, type Every } from "./plan";
 // Money's records: settings, accounts, groups, categories, tags, payees and transactions.
 // Every change goes through commit() in store.ts, so it is recorded with who made it and can be
@@ -161,6 +162,7 @@ const SETTINGS_DEFAULT = {
   pot_account_id: null,
   low_balance_minor: 0,
   no_spend_goal: null,
+  plan_dates: null,
 };
 
 export async function readSettings(ctx: Ctx): Promise<Record<string, unknown>> {
@@ -168,7 +170,11 @@ export async function readSettings(ctx: Ctx): Promise<Record<string, unknown>> {
     .bind(ctx.householdId)
     .first<Record<string, unknown>>();
   const s = { household_id: ctx.householdId, ...SETTINGS_DEFAULT, ...(row ?? {}) };
-  return { ...s, currencies: JSON.parse(String(s.currencies)) as string[] };
+  return {
+    ...s,
+    currencies: JSON.parse(String(s.currencies)) as string[],
+    plan_dates: P.calendarOf(s).own,
+  };
 }
 
 function applySettings(row: Record<string, unknown>, body: Record<string, unknown>) {
@@ -224,9 +230,65 @@ export async function updateSettings(request: Request, ctx: MoneyCtx): Promise<R
   const batch = await commit(ctx, [
     { entity: "settings", id: ctx.householdId, before, after: { row }, summary: "Money settings" },
   ]);
-  if (body.pay_day !== undefined && (before?.row.pay_day ?? null) !== row.pay_day)
-    await alignBudgets(ctx.env.DB, ctx.householdId);
+  await alignBudgets(ctx.env.DB, ctx.householdId, before?.row ?? {}, row);
   return json({ ...(await readSettings(ctx)), batch_id: batch });
+}
+
+/** How many periods may have dates of their own (five years of them). */
+const MOST_OWN = 60;
+
+/**
+ * PUT money/budget/dates {date, start, end} or {date, reset: true}: the period `date` is in runs
+ * from `start` to `end` instead of from pay day to pay day, or goes back to pay day. Its plan
+ * goes with it.
+ */
+export async function setPlanDates(request: Request, ctx: MoneyCtx): Promise<Response> {
+  const body = await readJson(request);
+  const day = date(body.date, "date");
+  const before = await snapshot(ctx.env.DB, "settings", ctx.householdId, ctx.householdId);
+  if (!before) throw new HttpError(409, "not_set_up");
+  if ((before.row.budget_kind ?? "month") !== "month") bad("bad_budget_kind");
+  const cal = P.calendarOf(before.row);
+  const period = P.periodOf(day, "month", cal);
+  const mine = cal.own.find((o) => o.start === period.start);
+  const own = cal.own.filter((o) => o !== mine);
+  if (body.reset !== true) {
+    const start = date(body.start, "start");
+    const end = date(body.end, "end");
+    if (end < start) bad("bad_dates", "The last day is before the first");
+    if (P.daysBetween(start, end) > 366) bad("bad_dates", "A period can be a year at most");
+    const hit = own.find((o) => o.start <= end && o.end >= start);
+    if (hit)
+      throw new HttpError(
+        409,
+        "dates_overlap",
+        `Those dates run into another period you chose (${hit.start} to ${hit.end}). Change that one first.`,
+      );
+    if (own.length >= MOST_OWN) bad("too_many", "Too many periods have dates of their own");
+    if (mine || start !== period.start || end !== period.end)
+      own.push({ id: mine?.id ?? newId(), start, end, was: mine?.was ?? period.start });
+  }
+  own.sort((a, b) => a.start.localeCompare(b.start));
+  const row: Record<string, unknown> = {
+    ...before.row,
+    plan_dates: own.length ? JSON.stringify(own) : null,
+    updated_at: nowIso(),
+  };
+  const batch =
+    row.plan_dates === (before.row.plan_dates ?? null)
+      ? null
+      : await commit(ctx, [
+          {
+            entity: "settings",
+            id: ctx.householdId,
+            before,
+            after: { row },
+            summary: body.reset === true ? "Plan back to pay-day dates" : "Plan dates changed",
+          },
+        ]);
+  if (batch) await alignBudgets(ctx.env.DB, ctx.householdId, before.row, row);
+  const at = body.reset === true ? (mine?.was ?? day) : String(body.start);
+  return json({ period: P.periodOf(at, "month", P.calendarOf(row)), batch_id: batch });
 }
 
 // ---- the starter set and setup ----

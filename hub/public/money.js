@@ -2648,6 +2648,23 @@ async function settings(body) {
       h("option", { value: m, selected: m === s.lock_minutes }, `${m} minute${m > 1 ? "s" : ""}`),
     ),
   );
+  const nth = (n) => `${n}${n > 3 && n < 21 ? "th" : (["th", "st", "nd", "rd"][n % 10] ?? "th")}`;
+  const pay = h(
+    "select",
+    {
+      "aria-label": "Pay day",
+      onchange: (e) =>
+        act(
+          () =>
+            mapi("PATCH", "settings", { pay_day: e.target.value ? Number(e.target.value) : null }),
+          "Pay day changed",
+        ),
+    },
+    h("option", { value: "", selected: !(s.pay_day > 1) }, "None: plan from the 1st"),
+    Array.from({ length: 30 }, (_, i) => i + 2).map((n) =>
+      h("option", { value: n, selected: n === s.pay_day }, `The ${nth(n)}`),
+    ),
+  );
   const keys = h("ul.list");
   const reminders = h("div");
   more()
@@ -2655,6 +2672,15 @@ async function settings(body) {
     .catch(() => null);
   put(
     left,
+    h(
+      "section.card",
+      h("h2", "Pay day"),
+      h("label", "Each month's plan starts on", pay),
+      h(
+        "p.muted",
+        "In a month without that day it's the last day. Plans you've made move along. To change the dates of one period only, use Change dates in Plan.",
+      ),
+    ),
     h(
       "section.card",
       h("h2", "Lock"),

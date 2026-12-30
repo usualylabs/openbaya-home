@@ -142,6 +142,11 @@ async function budget(K, box, date = K.keep().budget ?? null) {
         h("h2", rangeLabel(b.period.start, b.period.end)),
         h("button", { type: "button", "aria-label": "Later period", onclick: () => go(next) }, "›"),
       ),
+      h(
+        "p.money-plan-dates",
+        b.own_dates ? h("span.muted", "Dates you chose ") : null,
+        h("button.link", { type: "button", onclick: () => datesSheet(K, b) }, "Change dates"),
+      ),
       b.lines.length
         ? [
             h(
@@ -225,6 +230,54 @@ async function budget(K, box, date = K.keep().budget ?? null) {
   );
 }
 
+const dayAfter = (s, n) => {
+  const d = new Date(`${s}T12:00:00Z`);
+  d.setUTCDate(d.getUTCDate() + n);
+  return d.toISOString().slice(0, 10);
+};
+
+/** The first and last day of the period being looked at, instead of pay day to pay day. */
+function datesSheet(K, b) {
+  const { h } = K.ui;
+  const from = h("input", { type: "date", value: b.period.start, "aria-label": "First day" });
+  const to = h("input", { type: "date", value: b.period.end, "aria-label": "Last day" });
+  const send = (body, said) =>
+    K.act(async () => {
+      const r = await K.mapi("PUT", "budget/dates", { date: b.period.start, ...body });
+      K.keep().budget = r.period.start;
+      return r;
+    }, said);
+  K.ui.openSheet(
+    h("h1", "Dates for this plan"),
+    h("label", "First day", from),
+    h("label", "Last day", to),
+    h(
+      "p.muted",
+      "Everything spent between these dates counts, days already gone too. Its plan comes along, and the period after it starts the next day and runs to your pay day.",
+    ),
+    h(
+      "button.primary",
+      {
+        type: "button",
+        onclick: () => {
+          if (!from.value || !to.value) return K.ui.toast("Choose both days");
+          if (to.value < from.value) return K.ui.toast("The last day is before the first");
+          send({ start: from.value, end: to.value }, "Dates changed");
+        },
+      },
+      "Use these dates",
+    ),
+    b.own_dates
+      ? h(
+          "button",
+          { type: "button", onclick: () => send({ reset: true }, "Back to pay-day dates") },
+          "Back to pay-day dates",
+        )
+      : null,
+    h("p.muted", "To move every period, change your pay day in Money → Settings."),
+  );
+}
+
 /** Plan ahead: income, then each category, pre-filled; the difference shown as you go. */
 function planAhead(K, b, done) {
   const { h } = K.ui;
@@ -293,12 +346,43 @@ function planAhead(K, b, done) {
       ["last_year", "Same period last year"],
       ["last_plan", "Last plan"],
       ["recurring", "Repeats due"],
+      ["dates", "Dates I choose"],
     ],
     "avg3",
-    { "aria-label": "Fill from" },
+    {
+      "aria-label": "Fill from",
+      onchange: () => (range.hidden = method.value !== "dates"),
+    },
+  );
+  // As many days as this period has, just before it.
+  const days = Math.round((Date.parse(b.period.end) - Date.parse(b.period.start)) / 864e5) + 1;
+  const from = h("input", {
+    type: "date",
+    value: dayAfter(b.period.start, -days),
+    "aria-label": "Fill from this day",
+  });
+  const to = h("input", {
+    type: "date",
+    value: dayAfter(b.period.start, -1),
+    "aria-label": "Fill to this day",
+  });
+  const filled = h("p.muted", { hidden: true });
+  const range = h(
+    "div",
+    { hidden: true },
+    h("div.row", h("label", "From", from), h("label", "To", to)),
+    h("p.muted", "Uses what was spent between these days."),
   );
   const fill = async () => {
-    const p = await K.mapi("GET", `budget/prefill?date=${b.period.start}&method=${method.value}`);
+    const own = method.value === "dates";
+    if (own && (!from.value || !to.value || to.value < from.value))
+      return K.ui.toast("Choose a first and a last day");
+    const p = await K.mapi(
+      "GET",
+      `budget/prefill?date=${b.period.start}&method=${method.value}${own ? `&from=${from.value}&to=${to.value}` : ""}`,
+    );
+    filled.hidden = !(p.over > 1);
+    filled.textContent = `Those days hold about ${p.over} periods of this length, so each amount is the average of one.`;
     const by = new Map(p.lines.map((l) => [l.target_id, l.planned_minor]));
     for (const r of rows) r.input.value = by.get(r.c.id) ? (by.get(r.c.id) / 100).toFixed(2) : "";
     if (p.income_minor) income.value = (p.income_minor / 100).toFixed(2);
@@ -313,6 +397,8 @@ function planAhead(K, b, done) {
       h("label", "Fill from ", method),
       h("button", { type: "button", onclick: fill }, "Fill"),
     ),
+    range,
+    filled,
     h("label", "Income", income),
     h(
       "table.money-table",
@@ -499,7 +585,8 @@ async function grid(K, box, year = null, mode = null) {
   const dirty = new Map();
   const cell = (r, m) => {
     const v = src[cats[r].id]?.[m] ?? 0;
-    if (mode !== "planned") return h("td.num", v ? (v / 100).toFixed(2) : "");
+    // With dates of their own, a long period can leave a month where none starts.
+    if (mode !== "planned" || !g.months[m]) return h("td.num", v ? (v / 100).toFixed(2) : "");
     return h(
       "td.num",
       {
@@ -527,7 +614,7 @@ async function grid(K, box, year = null, mode = null) {
         h("th", "Category"),
         // With a pay day, a month's plan runs from that day: say which.
         months.map((m, i) => {
-          const from = Number(g.months[i].slice(8));
+          const from = Number((g.months[i] ?? "").slice(8));
           return h("th", from > 1 ? `${from} ${m}` : m);
         }),
         h("th", "Year"),
@@ -670,7 +757,7 @@ async function grid(K, box, year = null, mode = null) {
         mode === "planned"
           ? "Type in a cell, use the arrow keys, or paste a block from a spreadsheet."
           : "What was spent each month.",
-        Number(g.months[0].slice(8)) > 1
+        g.months.some((d) => d && Number(d.slice(8)) > 1)
           ? " Each column is a budget period, starting on that day."
           : null,
       ),

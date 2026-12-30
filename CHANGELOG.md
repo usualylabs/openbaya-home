@@ -4,6 +4,9 @@ Every change to OpenBaya, newest first. Each line is one merged change; the numb
 
 ## 2026-12-30
 
+- Plan: Change dates sets a period's first and last day yourself, instead of pay day to pay day. Everything spent between them counts, days already gone too; its plan comes along, and the next period runs from the day after to your pay day. Undo or Back to pay-day dates puts it back. Money's home, alerts, reports and the year grid use the same dates
+- Plan → Fill from: Dates I choose fills the amounts from what was spent between any two past days. When they hold several periods, each amount is the average of one
+- Money → Settings → Pay day: change it at any time; plans you've made move along
 - On a phone, the tabs at the bottom are now a floating bar with a border all round and the current tab highlighted, so there's no empty strip under them. Money's own menu and the laptop layout are unchanged
 - Fixed: in a report, the percentages in the key under the chart were squashed, one digit to a line
 - Fixed: on a phone, the family summary's amounts no longer break across two lines

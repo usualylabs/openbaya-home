@@ -510,6 +510,7 @@ export const routes: [string, RegExp, Handler][] = [
   ["GET", /^money\/budget$/, money((r, c) => PL.getBudget(r, c))],
   ["PUT", /^money\/budget$/, money((r, c) => PL.putBudget(r, c))],
   ["GET", /^money\/budget\/prefill$/, money((r, c) => PL.prefillBudget(r, c))],
+  ["PUT", /^money\/budget\/dates$/, money((r, c) => M.setPlanDates(r, c))],
   ["POST", /^money\/budget\/close$/, money((r, c) => PL.closePeriod(r, c))],
   ["GET", /^money\/budget\/grid$/, money((r, c) => PL.getGrid(r, c))],
   ["PUT", /^money\/budget\/grid$/, money((r, c) => PL.putGrid(r, c))],

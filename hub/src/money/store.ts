@@ -2,6 +2,7 @@
 // account's running total (moved_minor) right, and undoing a whole batch.
 import { HttpError, newId, nowIso } from "../http";
 import type { MoneyCtx } from "./access";
+import { calendarOf, movedStarts } from "./plan";
 import { hiddenAccounts, isHidden, touchesHidden } from "./privacy";
 
 export type Entity =
@@ -743,21 +744,52 @@ export async function undoBatch(ctx: MoneyCtx, batchId: string): Promise<string>
       changes.filter((c) => c.entity === "txn" && !c.before && c.after).map((c) => c.id),
     ),
   });
-  if (results.some((r) => r.entity === "settings")) await alignBudgets(ctx.env.DB, ctx.householdId);
+  const settings = changes.find((c) => c.entity === "settings");
+  if (settings)
+    await alignBudgets(
+      ctx.env.DB,
+      ctx.householdId,
+      settings.before?.row ?? {},
+      settings.after?.row ?? {},
+    );
   return undone;
 }
 
-/** Monthly budgets start on the pay day: when that changes, each month's lines move with it. */
-export async function alignBudgets(db: D1Database, householdId: string): Promise<void> {
-  await db
+/** When the pay day or a period's own dates change, each period's plan moves with it. */
+export async function alignBudgets(
+  db: D1Database,
+  householdId: string,
+  before: Row,
+  after: Row,
+): Promise<void> {
+  const [was, is] = [calendarOf(before), calendarOf(after)];
+  if (JSON.stringify(was) === JSON.stringify(is)) return;
+  const { results } = await db
     .prepare(
-      `UPDATE OR IGNORE money_budget SET start = substr(start, 1, 8) || printf('%02d', min(
-           COALESCE((SELECT pay_day FROM money_settings WHERE household_id = ?1), 1),
-           CAST(strftime('%d', substr(start, 1, 7) || '-01', '+1 month', '-1 day') AS INTEGER)))
-        WHERE household_id = ?1 AND period_kind = 'month'`,
+      "SELECT DISTINCT start FROM money_budget WHERE household_id = ? AND period_kind = 'month' ORDER BY start",
     )
     .bind(householdId)
-    .run();
+    .all<{ start: string }>();
+  const moved = movedStarts(
+    results.map((r) => r.start),
+    was,
+    is,
+  );
+  if (!moved.size) return;
+  // In two steps, so a plan moving to where another one still is doesn't meet it.
+  await db.batch([
+    db
+      .prepare(
+        `UPDATE money_budget SET start = '>' || (SELECT value FROM json_each(?2) WHERE key = start)
+          WHERE household_id = ?1 AND period_kind = 'month' AND start IN (SELECT key FROM json_each(?2))`,
+      )
+      .bind(householdId, JSON.stringify(Object.fromEntries(moved))),
+    db
+      .prepare(
+        "UPDATE money_budget SET start = substr(start, 2) WHERE household_id = ? AND period_kind = 'month' AND start LIKE '>%'",
+      )
+      .bind(householdId),
+  ]);
 }
 
 /** Whether transactions or other records still point at it (so removing it would lose them). */

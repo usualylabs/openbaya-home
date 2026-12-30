@@ -423,26 +423,26 @@ async function runParts(spec: Spec, ctx: MoneyCtx, from: string, to: string) {
 async function budgets(ctx: MoneyCtx, from: string, to: string) {
   const s = await readSettings(ctx);
   const kind = (s.budget_kind ?? "month") as P.PeriodKind;
-  const payDay = s.pay_day === null || s.pay_day === undefined ? null : Number(s.pay_day);
-  let p = P.periodOf(from, kind, payDay);
+  const calendar = P.calendarOf(s);
+  let p = P.periodOf(from, kind, calendar);
   if (p.start !== from) return new Map<string, number>();
-  let periods = 1;
+  const starts = [p.start];
   while (p.end < to) {
-    p = P.nextPeriod(p, kind, payDay);
-    periods++;
+    p = P.nextPeriod(p, kind, calendar);
+    starts.push(p.start);
   }
   if (p.end !== to) return new Map<string, number>();
   const { n } = (await ctx.env.DB.prepare(
-    "SELECT COUNT(DISTINCT start) AS n FROM money_budget WHERE household_id = ? AND period_kind = ? AND start BETWEEN ? AND ?",
+    "SELECT COUNT(DISTINCT start) AS n FROM money_budget WHERE household_id = ? AND period_kind = ? AND start IN (SELECT value FROM json_each(?))",
   )
-    .bind(ctx.householdId, kind, from, to)
+    .bind(ctx.householdId, kind, JSON.stringify(starts))
     .first<{ n: number }>())!;
-  if (n < periods) return new Map<string, number>();
+  if (n < starts.length) return new Map<string, number>();
   const { results } = await ctx.env.DB.prepare(
     `SELECT target_id, SUM(planned_minor) AS planned FROM money_budget
-      WHERE household_id = ? AND target_type = 'category' AND period_kind = ? AND start BETWEEN ? AND ? GROUP BY 1`,
+      WHERE household_id = ? AND target_type = 'category' AND period_kind = ? AND start IN (SELECT value FROM json_each(?)) GROUP BY 1`,
   )
-    .bind(ctx.householdId, kind, from, to)
+    .bind(ctx.householdId, kind, JSON.stringify(starts))
     .all<{ target_id: string; planned: number }>();
   return new Map(results.map((r) => [r.target_id, r.planned]));
 }

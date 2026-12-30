@@ -76,8 +76,11 @@ const monthEnd = (s) => {
   return iso(d);
 };
 
-/** The family's own budget period (pay day to pay day, a quarter or a year); null for plain months. */
-function budgetPeriod(today, s) {
+/**
+ * The family's own budget period (the dates they chose, pay day to pay day, a quarter or a year);
+ * null for plain months.
+ */
+export function budgetPeriod(today, s) {
   const [y, m, d] = today.split("-").map(Number);
   const at = (yy, mm, day) => iso(new Date(Date.UTC(yy, mm, day, 12)));
   if (s?.budget_kind === "year") return [`${y}-01-01`, `${y}-12-31`];
@@ -86,13 +89,25 @@ function budgetPeriod(today, s) {
     return [at(y, q, 1), at(y, q + 3, 0)];
   }
   const pay = Number(s?.pay_day) || 1;
-  if (pay < 2) return null;
+  const own = s?.plan_dates ?? [];
+  if (pay < 2 && !own.length) return null;
   // A pay day past a short month's end is that month's last day.
   const start = (n) => at(y, n, Math.min(pay, new Date(Date.UTC(y, n + 1, 0)).getUTCDate()));
   const n = d >= Number(start(m - 1).slice(8)) ? m - 1 : m - 2;
   const next = new Date(`${start(n + 1)}T12:00:00Z`);
   next.setUTCDate(next.getUTCDate() - 1);
-  return [start(n), iso(next)];
+  let [from, to] = [start(n), iso(next)];
+  const beside = (d, by) => {
+    const x = new Date(`${d}T12:00:00Z`);
+    x.setUTCDate(x.getUTCDate() + by);
+    return iso(x);
+  };
+  for (const o of own) {
+    if (today >= o.start && today <= o.end) return [o.start, o.end];
+    if (o.end < today && o.end >= from) from = beside(o.end, 1);
+    if (o.start > today && o.start <= to) to = beside(o.start, -1);
+  }
+  return [from, to];
 }
 
 /** Date ranges people ask for. */
