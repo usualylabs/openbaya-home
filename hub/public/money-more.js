@@ -14,6 +14,7 @@ const WEEKLY_JS = "/money-weekly.js";
 const DATA_JS = "/money-data.js";
 const PLAN_JS = "/money-plan.js";
 const REPORTS_JS = "/money-reports.js";
+const READER_JS = "/reader.js";
 const FAMILY_JS = "/money-family.js";
 /** Owed and owing, split a bill, work claims (M16), loaded when first used. */
 export async function owedView(K, body) {
@@ -983,90 +984,6 @@ export function speak(K, done) {
 
 // ---------- scanning a receipt ----------
 
-// The receipt reader (receipt-worker.js): about 7 MB of models and 4 MB of code the first time,
-// then kept. Two workers share the reading, or one on a small phone. Any trouble (an old phone, no
-// WebAssembly) falls back to Tesseract.
-let readers = null;
-function receiptReaders() {
-  if (readers) return readers;
-  const start = () => {
-    const w = new Worker("/receipt-worker.js", { type: "module" });
-    const waiting = new Map();
-    let next = 1;
-    const fail = (e) => {
-      for (const x of waiting.values()) x.reject(new Error(e?.message || "The reader stopped"));
-      waiting.clear();
-      readers = null;
-    };
-    w.onerror = fail;
-    w.onmessage = ({ data }) => {
-      const x = waiting.get(data.id);
-      if (!x) return;
-      if (data.progress != null) return void x.onProgress?.(data.progress);
-      waiting.delete(data.id);
-      if (data.error) x.reject(new Error(data.error));
-      else x.resolve(data.result);
-    };
-    return {
-      ask: (op, data = {}, onProgress = null) =>
-        new Promise((resolve, reject) => {
-          const id = next++;
-          waiting.set(id, { resolve, reject, onProgress });
-          w.postMessage({ id, op, ...data });
-        }),
-      stop: () => {
-        fail();
-        w.terminate();
-      },
-    };
-  };
-  const cores = navigator.hardwareConcurrency || 2;
-  readers = [start(), ...(cores >= 4 ? [start()] : [])];
-  return readers;
-}
-
-// The readers hold a good deal of memory, so they go once nothing has been scanned for a while.
-let readersRest = 0;
-function restReaders() {
-  clearTimeout(readersRest);
-  readersRest = setTimeout(() => {
-    readers?.forEach((r) => r.stop());
-    readers = null;
-  }, 120_000);
-}
-
-/** A canvas's words, and the quarter turns that put the photo upright. */
-async function readWords(canvas, onStatus) {
-  clearTimeout(readersRest);
-  const [first, second] = receiptReaders();
-  onStatus("Getting the receipt reader ready…");
-  await Promise.all([first.ask("load", { find: true }), second?.ask("load")]);
-  onStatus("Finding the lines…");
-  const g = canvas.getContext("2d", { willReadFrequently: true });
-  const { width, height, data } = g.getImageData(0, 0, canvas.width, canvas.height);
-  const photo = { width, height, data: data.buffer };
-  const { quarters, boxes } = await first.ask("find", photo);
-  // Longest first, dealt out in turn, so both have the same amount to read.
-  const dealt = [...boxes].sort((a, b) => b.width / b.height - a.width / a.height);
-  const share = second ? [[], []] : [[]];
-  dealt.forEach((b, i) => share[i % share.length].push(b));
-  const done = share.map(() => 0);
-  const say = (i) => (p) => {
-    done[i] = p;
-    onStatus(`Reading… ${Math.round((done.reduce((x, y) => x + y, 0) / done.length) * 100)}%`);
-  };
-  if (second) await second.ask("take", { ...photo, quarters });
-  const parts = await Promise.all(
-    [first, second]
-      .filter(Boolean)
-      .map((r, i) =>
-        share[i].length ? r.ask("read", { boxes: share[i] }, say(i)) : { words: [] },
-      ),
-  );
-  restReaders();
-  return { quarters, words: parts.flatMap((p) => p.words) };
-}
-
 async function ocrLines(image, onStatus) {
   const ocrPath = "/vendor/ocr/tesseract.esm.min.js";
   const mod = await import(/* @vite-ignore */ ocrPath);
@@ -1140,6 +1057,7 @@ async function readPhoto(K, file, parse, onStatus) {
   const photo = await canvasOf(file);
   try {
     const attempt = async (canvas) => {
+      const { readWords } = await import(/* @vite-ignore */ READER_JS);
       const { quarters, words } = await readWords(canvas, onStatus);
       const lines = cap.receiptLines(words);
       return { canvas, quarters, lines, read: parse(cap, lines) };

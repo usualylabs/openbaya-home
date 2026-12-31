@@ -77,6 +77,10 @@ export function looksLikeMealPlan(text: string): boolean {
   if (text.match(SLOT_RE) || (text.match(DAY_RE)?.length ?? 0) >= 2) return true;
   return (text.match(/[a-z]{3,}/gi)?.length ?? 0) < 25;
 }
+/** Meals named more than once: a week of meals, not a table of events that happens to have dates. */
+export const namesMeals = (text: string) =>
+  (text.match(/\b(breakfasts?|lunch(es)?|dinners?|snacks?|supper)\b/gi)?.length ?? 0) >= 2;
+
 /** How many meals a reading found; used to pick the better of two readings of a photo. */
 export function mealCount(plan: MealPlanDraft | null): number {
   return plan ? plan.days.reduce((n, d) => n + Object.keys(d.meals).length, 0) : 0;

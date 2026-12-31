@@ -113,7 +113,7 @@ const DEADLINE_TITLES: [RegExp, string][] = [
   [/\b(sign up|register|enrol)/i, "Sign up"],
 ];
 
-function pickKind(text: string): Kind {
+export function pickKind(text: string): Kind {
   for (const [kind, rule] of KIND_RULES) if (rule.test(text)) return kind;
   return "other";
 }
@@ -239,6 +239,7 @@ const MONTHS = [
   "february",
   "march",
   "april",
+  "may",
   "june",
   "july",
   "august",

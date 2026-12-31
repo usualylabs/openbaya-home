@@ -10,3 +10,5 @@ export * from "./schoolmenu";
 export * from "./money";
 export * from "./receipt";
 export * as moneyImport from "./import";
+export * from "./timetable";
+export * from "./photo";

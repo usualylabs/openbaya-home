@@ -188,6 +188,9 @@ In the demo hub (`npm run dev` in `hub`, port 8800, with a demo family and **inv
 - [ ] Paste a message: title, date, time, place and people filled in; anything unsure is highlighted.
 - [ ] Photo of a letter (OCR) and a PDF letter.
 - [ ] The original (text, plus a JPEG of the photo or the first page of the PDF, under 1 MB) is saved with the event after Add, and never before; a bad image type is refused.
+- [ ] A table of dates (`timetable.test.ts`), from a photo, a PDF and pasted from a spreadsheet: one event a row with the right day, times, place and group; TBD noted; a wrong weekday pointed out; tapping a group unticks the others'; one name for the rows without their own.
+- [ ] A tilted, shadowed photo of a letter and of a ruled table; a phone that can't run the newer reader falls back to the older one.
+- [ ] Weekly meal plan photo with dates or weekdays still opens as meals, not as a table.
 - [ ] Bin calendar: text, photo and PDF month grids (`bingrid.test.ts`, `bins.test.ts`); bin days import with the right colours.
 - [ ] School term dates PDF (`termgrid.test.ts`): closures read from colours, early finishes with the time, the "Who's it for" and pick-up reminder options.
 - [ ] Festival or observance lists import (`observances.test.ts`).

@@ -2,6 +2,12 @@
 
 Every change to OpenBaya, newest first. Each line is one merged change; the number is its pull request in the main repository.
 
+## 2026-12-31
+
+- Photos are read far better: Photo or PDF now uses the newer reader that receipts have (PaddleOCR, on your phone; about 11 MB the first time, then kept), with the older one as a fallback. Tilted, blurred and shadowed photos read well
+- A table of dates (a rehearsal plan, fixtures, a club's term) becomes a list to check, one event for each row, with its date, times, place and group. Name them once, tap your group to leave out the others', then add them all together. Works from a photo, a PDF or a table pasted from a spreadsheet. Anything marked TBD is noted, and a weekday that doesn't match its date is pointed out
+- Fixed: "on the 3rd" of May to December was read as the month after
+
 ## 2026-12-30
 
 - Fixed: when a day's free Cloudflare allowance ran out (for example after moving in years of money entries), the app wouldn't open and showed `internal_error`. It now opens and shows everything; only saving waits until midnight UTC, and the message says so

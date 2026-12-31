@@ -47,6 +47,26 @@ export interface ReadReceipt {
  * its own print slopes, so a price at the far right is followed back along the slope to its label.
  */
 export function receiptLines(words: ReceiptWord[]): ReceiptLine[] {
+  return wordRows(words).map((line) => ({
+    text: line.map((b) => b.text).join(" "),
+    x0: Math.min(...line.map((b) => b.x0)),
+    y0: Math.min(...line.map((b) => b.y0)),
+    x1: Math.max(...line.map((b) => b.x1)),
+    y1: Math.max(...line.map((b) => b.y1)),
+  }));
+}
+
+/** A piece of print and where it sits. */
+export interface PrintBox {
+  text: string;
+  x0: number;
+  y0: number;
+  x1: number;
+  y1: number;
+}
+
+/** The same lines as the separate pieces of print on them, left to right: a table's cells. */
+export function wordRows(words: ReceiptWord[]): PrintBox[][] {
   const boxes = words
     .filter((w) => w.text.trim())
     .map((w) => {
@@ -105,13 +125,7 @@ export function receiptLines(words: ReceiptWord[]): ReceiptLine[] {
   return lines
     .map((line) => ({ line, at: line[0]!.y - line[0]!.tilt * (line[0]!.x - left) }))
     .sort((a, b) => a.at - b.at)
-    .map(({ line }) => ({
-      text: line.map((b) => b.text).join(" "),
-      x0: Math.min(...line.map((b) => b.x0)),
-      y0: Math.min(...line.map((b) => b.y0)),
-      x1: Math.max(...line.map((b) => b.x1)),
-      y1: Math.max(...line.map((b) => b.y1)),
-    }));
+    .map(({ line }) => line.map(({ text, x0, y0, x1, y1 }) => ({ text, x0, y0, x1, y1 })));
 }
 
 // ---------- misread letters ----------

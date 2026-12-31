@@ -4481,7 +4481,7 @@ async function loadParser() {
  * A small JPEG of a photo or of a PDF's first page, kept with the event it became, so the
  * family can see the original. About 1400 px across, under 1 MB.
  */
-async function sourceSnapshot(f) {
+async function sourceSnapshot(f, across = 1400) {
   const isPdf = f.type === "application/pdf" || /\.pdf$/i.test(f.name);
   let canvas;
   if (isPdf) {
@@ -4489,7 +4489,7 @@ async function sourceSnapshot(f) {
     pdfjs.GlobalWorkerOptions.workerSrc = "/vendor/pdf/pdf.worker.min.mjs";
     const doc = await pdfjs.getDocument({ data: await f.arrayBuffer() }).promise;
     const page = await doc.getPage(1);
-    const viewport = page.getViewport({ scale: 1400 / page.getViewport({ scale: 1 }).width });
+    const viewport = page.getViewport({ scale: across / page.getViewport({ scale: 1 }).width });
     canvas = Object.assign(document.createElement("canvas"), {
       width: Math.round(viewport.width),
       height: Math.round(viewport.height),
@@ -4497,7 +4497,7 @@ async function sourceSnapshot(f) {
     await page.render({ canvasContext: canvas.getContext("2d"), viewport }).promise;
   } else {
     const bmp = await createImageBitmap(f);
-    const k = Math.min(1, 1400 / Math.max(bmp.width, bmp.height));
+    const k = Math.min(1, across / Math.max(bmp.width, bmp.height));
     canvas = Object.assign(document.createElement("canvas"), {
       width: Math.round(bmp.width * k),
       height: Math.round(bmp.height * k),
@@ -5276,7 +5276,8 @@ async function readPdf(file, onStatus) {
         return { text, plan: null, bins };
       }
     }
-    return { text, plan: cap.parseMealPlan(text) };
+    const table = cap.namesMeals(text) ? null : await readPdfTable(doc, cap).catch(() => null);
+    return { text, plan: table ? null : cap.parseMealPlan(text), table };
   }
   onStatus("No text in this PDF, reading it as a picture…");
   const page = await doc.getPage(1);
@@ -5297,6 +5298,28 @@ async function readPdfBinGrid(doc, cap) {
   const { words, px, width, height } = await drawPdfPage(doc);
   const map = cap.colourMap(px.data, width, height, 4);
   return cap.parseBinPdfGrid(words, map.at, 4);
+}
+
+/** A table of dates in a PDF's text, from the first pages that have one. */
+async function readPdfTable(doc, cap) {
+  const tables = [];
+  for (let i = 1; i <= Math.min(doc.numPages, 3); i++) {
+    const { words } = await drawPdfPage(doc, i);
+    const rows = cap.wordRows(
+      words.map((w) => ({
+        text: w.text,
+        corners: [w.x0, w.y0, w.x1, w.y0, w.x1, w.y1, w.x0, w.y1],
+      })),
+    );
+    const table = cap.parseTimetable(rows, { today: localDate() });
+    if (table) tables.push(table);
+  }
+  if (!tables.length) return null;
+  return {
+    heading: tables[0].heading,
+    rows: tables.flatMap((t) => t.rows),
+    groups: [...new Set(tables.flatMap((t) => t.groups))],
+  };
 }
 
 /** Each page's words with where they sit, for the school menu's table. */
@@ -5334,9 +5357,9 @@ async function readPdfTermGrid(doc, cap) {
   return cap.parseTermGrid(words, at);
 }
 
-/** Page 1 drawn about 1600px wide, with its words placed on it. */
-async function drawPdfPage(doc) {
-  const page = await doc.getPage(1);
+/** A page drawn about 1600px wide, with its words placed on it. */
+async function drawPdfPage(doc, number = 1) {
+  const page = await doc.getPage(number);
   const scale = 1600 / page.getViewport({ scale: 1 }).width;
   const viewport = page.getViewport({ scale });
   const canvas = Object.assign(document.createElement("canvas"), {
@@ -5398,71 +5421,140 @@ function wordsOf(data) {
   return words;
 }
 
-/**
- * Text from a photo, read on this phone with Tesseract. Nothing is uploaded.
- * A photo that looks like a weekly meal plan is read a second time for white text on
- * coloured boxes, laid out box by box, and returned as `plan` (M5, #69). Returns { text, plan }.
- */
-async function readImage(image, onStatus) {
+/** What a photo has to say, and where, from the better reader; null when this phone can't run it. */
+async function readPrint(image, cap, onStatus) {
+  try {
+    const { readWords } = await import("/reader.js");
+    const read = async (canvas) => {
+      const { words } = await readWords(canvas, onStatus, { cut: cap.cutAtRules });
+      const said = words.filter((w) => w.text.trim());
+      const letters = said.reduce((n, w) => n + w.text.length, 0);
+      const sure = said.reduce((n, w) => n + w.confidence * w.text.length, 0);
+      return { words: said, sure, average: letters ? sure / letters : 0 };
+    };
+    let got = await read(await enlarge(image, "none"));
+    if (got.average < 0.85) {
+      // Faint or shadowed: once more with the print made darker, and the surer one wins.
+      onStatus("Faint print: trying again…");
+      const dark = await enlarge(image, "none");
+      const g = dark.getContext("2d", { willReadFrequently: true });
+      const px = g.getImageData(0, 0, dark.width, dark.height);
+      cap.darkenReceiptPixels(px.data, dark.width, dark.height);
+      g.putImageData(px, 0, 0);
+      const again = await read(dark);
+      if (again.sure > got.sure) got = again;
+    }
+    return got.words.length ? got.words : null;
+  } catch (e) {
+    console.warn("The better reader isn't available, using Tesseract", e);
+    return null;
+  }
+}
+
+/** The older reader, still best at some coloured calendars and there for phones without the other. */
+async function tesseract(onStatus) {
   const mod = await import("/vendor/ocr/tesseract.esm.min.js");
   const { createWorker } = mod.default ?? mod;
-  let pass = "Reading";
+  const say = { pass: "Reading" };
   const worker = await createWorker("eng", 1, {
     workerPath: "/vendor/ocr/worker.min.js",
     corePath: "/vendor/ocr",
     langPath: "/vendor/ocr",
     logger: (m) => {
-      if (m.status === "recognizing text") onStatus(`${pass}… ${Math.round(m.progress * 100)}%`);
+      if (m.status === "recognizing text")
+        onStatus(`${say.pass}… ${Math.round(m.progress * 100)}%`);
     },
   });
+  return { worker, say };
+}
+
+/**
+ * Reads a photo on this phone; nothing is uploaded. A table of dates comes back as `table`, a
+ * weekly meal plan as `plan` (M5, #69), a council calendar as `bins`, a temple's as `festivals`,
+ * and anything else as `text`. Calendars and meal plans are read both ways and the fuller kept.
+ */
+async function readImage(image, onStatus) {
+  const cap = await loadParser();
+  const print = await readPrint(image, cap, onStatus);
+  const words = print ? cap.photoWords(print) : null;
+  let old = null;
+  let plain = null;
+  const oldRead = async (canvas, pass, options = null) => {
+    old ??= await tesseract(onStatus);
+    old.say.pass = pass;
+    if (options) await old.worker.setParameters(options);
+    const { data } = await old.worker.recognize(canvas, {}, { blocks: true, text: true });
+    return data;
+  };
+  const oldPlain = async (pass = "Reading") =>
+    (plain ??= await oldRead(await enlarge(image), pass));
   try {
-    const { data } = await worker.recognize(await enlarge(image), {}, { blocks: true, text: true });
-    const text = data.text.trim();
-    const cap = await loadParser();
+    const text = print ? cap.photoText(print) : (await oldPlain()).text.trim();
+    // A table of dates names weekdays too, so it's looked for before a week of meals.
+    const table =
+      print && !cap.namesMeals(text)
+        ? cap.parseTimetable(cap.wordRows(print), { today: localDate() })
+        : null;
+    const mealLike = !table && cap.looksLikeMealPlan(text);
     const binLike = /recycl|\bbins?\b|waste|collection|rubbish/i.test(text);
-    if (!cap.looksLikeMealPlan(text) && binLike) {
+    if (!mealLike && binLike) {
+      const colour = await enlarge(image, "none");
+      const px = colour
+        .getContext("2d", { willReadFrequently: true })
+        .getImageData(0, 0, colour.width, colour.height);
+      const map = cap.colourMap(px.data, colour.width, colour.height, 4);
+      const grids = [words && cap.parseBinGrid(words, map.at, 4)];
       // A council calendar as month grids with coloured ticks: read the day numbers
       // from a softened copy (photos of screens shimmer) and the bins from the colours.
-      pass = "Reading the bin calendar";
       const soft = await enlarge(image);
       const sg = soft.getContext("2d", { willReadFrequently: true });
       const sp = sg.getImageData(0, 0, soft.width, soft.height);
       cap.softenForOcr(sp.data, soft.width, soft.height);
       sg.putImageData(sp, 0, 0);
-      await worker.setParameters({ tessedit_pageseg_mode: "11" });
-      const grid = await worker.recognize(soft, {}, { blocks: true });
-      const colour = await enlarge(image, "none");
-      const px = colour.getContext("2d").getImageData(0, 0, colour.width, colour.height);
-      const map = cap.colourMap(px.data, colour.width, colour.height, 4);
-      const bins = cap.parseBinGrid(wordsOf(grid.data), map.at, 4);
+      const grid = await oldRead(soft, "Reading the bin calendar", {
+        tessedit_pageseg_mode: "11",
+      });
+      grids.push(cap.parseBinGrid(wordsOf(grid), map.at, 4));
+      const bins = fullest(grids, (b) => b.dates.length);
       if (bins) {
         const listed = cap.parseBinCalendar(text);
         if (listed?.put_out_by) bins.put_out_by = listed.put_out_by;
         return { text, plan: null, bins };
       }
     }
-    if (!cap.looksLikeMealPlan(text)) {
+    if (!mealLike) {
       // A temple calendar laid out as a grid of dates (observances by month).
-      const festivals = cap.parseObservanceGrid(cap.mergeReadings([wordsOf(data)]));
-      return { text, plan: null, festivals, binLike };
+      const grids = [words && cap.parseObservanceGrid(cap.mergeReadings([words]))];
+      if (!print || /ekada|purnima|amavas|festival|temple|mandir|utsav|navrat|diwali/i.test(text))
+        grids.push(cap.parseObservanceGrid(cap.mergeReadings([wordsOf(await oldPlain())])));
+      const festivals = fullest(grids, (f) => f.length);
+      return { text, plan: null, festivals, binLike, table };
     }
 
-    pass = "Reading the coloured boxes";
     const colour = await enlarge(image, "none");
     const g = colour.getContext("2d", { willReadFrequently: true });
     const pixels = g.getImageData(0, 0, colour.width, colour.height);
     cap.lightTextMask(pixels.data);
     g.putImageData(pixels, 0, 0);
-    const light = await worker.recognize(colour, {}, { blocks: true });
-    const dark = wordsOf(data);
-    const plans = [cap.mergeReadings([dark, wordsOf(light.data)]), cap.mergeReadings([dark])].map(
-      (words) => cap.parseMealPlan(cap.layoutText(words)),
+    const dark = wordsOf(await oldPlain());
+    const light = wordsOf(await oldRead(colour, "Reading the coloured boxes"));
+    const plan = fullest(
+      [words && [words], [dark, light], [dark]]
+        .filter(Boolean)
+        .map((readings) => cap.parseMealPlan(cap.layoutText(cap.mergeReadings(readings)))),
+      cap.mealCount,
     );
-    const plan = plans.reduce((a, b) => (cap.mealCount(b) > cap.mealCount(a) ? b : a));
     return { text, plan };
   } finally {
-    await worker.terminate();
+    await old?.worker.terminate();
   }
+}
+
+/** Of several readings of one page, the one that found most (the first, when they tie). */
+function fullest(readings, count) {
+  let best = null;
+  for (const r of readings) if (r && (!best || count(r) > count(best))) best = r;
+  return best;
 }
 
 /** Opens capture; shared = { text, file } when another app shared something to OpenBaya. */
@@ -5549,6 +5641,11 @@ function openCaptureSheet(shared = {}, { mode } = {}) {
         return;
       }
       if (await openListIfFestivals(got, isPdf ? "pdf" : "photo")) return;
+      if (read.table) {
+        closeSheet();
+        openTableImport(read.table, isPdf ? "pdf" : "photo", f);
+        return;
+      }
       if (read.binLike && !read.festivals?.length) {
         // A collection timetable we couldn't lay out: one garbled event would be worse.
         status.textContent = "";
@@ -5577,7 +5674,16 @@ function openCaptureSheet(shared = {}, { mode } = {}) {
         if (!text.value.trim()) return;
         try {
           if (await openListIfFestivals(text.value, via)) return;
-          const { parseCapture, parseMealPlan } = await loadParser();
+          const { namesMeals, parseCapture, parseMealPlan, parseTimetableText } =
+            await loadParser();
+          const table = namesMeals(text.value)
+            ? null
+            : parseTimetableText(text.value, { today: localDate() });
+          if (table) {
+            closeSheet();
+            openTableImport(table, via);
+            return;
+          }
           const plan = parseMealPlan(text.value);
           if (plan) {
             closeSheet();
@@ -6034,6 +6140,192 @@ async function openTermImport(cal, via) {
             pickupLead,
           ]
         : null,
+      err,
+      h(
+        "div.row",
+        { style: { marginTop: "16px" } },
+        h("button", { type: "button", onclick: closeSheet }, "Cancel"),
+        save,
+      ),
+    ),
+  );
+}
+
+/**
+ * A table of dates (a rehearsal plan, fixtures, a club's term): one row, one event, each with a
+ * tick box. The name is asked once, for the rows that don't have their own, and tapping a group
+ * leaves out the other groups' rows.
+ */
+function openTableImport(table, via, file = null) {
+  const today = localDate();
+  const past = (r) => (r.end_date ?? r.date) < today;
+  const rows = table.rows.map((r, i) => ({
+    ...r,
+    box: h("input", { type: "checkbox", id: `tt${i}`, checked: !past(r) }),
+    done: false,
+  }));
+  const unnamed = rows.some((r) => !r.title);
+  const name = h("input", {
+    id: "ttname",
+    maxlength: 100,
+    value: table.heading ?? "",
+    placeholder: "Dance rehearsal",
+  });
+  const who = personChips([state.me.person_id].filter(Boolean), { multi: true });
+  const kind = h(
+    "select",
+    { id: "ttkind" },
+    Object.entries(KIND_LABELS)
+      .filter(([v]) => !["bin", "packed", "lunch", "observance", "renewal"].includes(v))
+      .map(([v, l]) => h("option", { value: v }, l)),
+  );
+  const err = h("p.error");
+  const save = h("button.primary", { type: "submit" });
+  const picked = () => rows.filter((r) => r.box.checked && !r.done);
+  const count = () => {
+    const n = picked().length;
+    save.textContent = `Add ${n} event${n === 1 ? "" : "s"}`;
+    save.disabled = !n;
+  };
+  for (const r of rows) r.box.addEventListener("change", count);
+  const titleOf = (r) => {
+    const base = r.title || name.value.trim();
+    return (r.group ? `${base} (${r.group})` : base).slice(0, 200);
+  };
+  const when = (r) =>
+    [
+      r.end_date
+        ? `${dayLabel(r.date, "short")} to ${dayLabel(r.end_date, "short")}`
+        : dayLabel(r.date, "short"),
+      r.start_time
+        ? [r.start_time, r.end_time]
+            .filter(Boolean)
+            .map((t) => clock(zonedInstant(r.date, t)))
+            .join(" to ")
+        : null,
+    ]
+      .filter(Boolean)
+      .join(", ");
+
+  let chosen = null; // null: every group
+  const groups = h("div.chips");
+  const drawGroups = () =>
+    groups.replaceChildren(
+      ...[null, ...table.groups].map((g) =>
+        h(
+          "button.chip",
+          {
+            type: "button",
+            "aria-pressed": String(g === chosen),
+            onclick: () => {
+              chosen = g;
+              for (const r of rows)
+                r.box.checked = !past(r) && (!chosen || !r.group || r.group === chosen);
+              drawGroups();
+              count();
+            },
+          },
+          g ?? "All of them",
+        ),
+      ),
+    );
+  if (table.groups.length > 1) drawGroups();
+  count();
+
+  const startsAt = (r) => (r.start_time ? zonedInstant(r.date, r.start_time) : r.date);
+  let picture = null;
+  const small = file
+    ? sourceSnapshot(file, 900)
+        .then((p) => (picture = p))
+        .catch(() => {})
+    : null;
+
+  openSheet(
+    h(
+      "form",
+      {
+        onsubmit: async (ev) => {
+          ev.preventDefault();
+          err.textContent = "";
+          if (picked().some((r) => !r.title) && !name.value.trim()) {
+            err.textContent = "Give them a name first, such as “Dance rehearsal”.";
+            name.focus();
+            return;
+          }
+          save.disabled = true;
+          await small;
+          const ids = who.value();
+          const todo = picked();
+          let added = 0;
+          try {
+            for (const r of todo) {
+              const overnight = r.end_time && r.end_time <= r.start_time;
+              const made = await api("POST", "events", {
+                title: titleOf(r),
+                starts_at: startsAt(r),
+                ends_at: r.start_time
+                  ? r.end_time
+                    ? zonedInstant(overnight ? addDays(r.date, 1) : r.date, r.end_time)
+                    : null
+                  : r.end_date
+                    ? addDays(r.end_date, 1)
+                    : null,
+                all_day: !r.start_time,
+                location: r.location,
+                notes: r.notes,
+                kind: kind.value,
+                captured_via: via,
+                owner_id: ids[0] ?? null,
+                also_for: ids.slice(1),
+              });
+              r.done = true;
+              save.textContent = `Adding… ${++added} of ${todo.length}`;
+              // What it was read from, kept with each; the event is there even if this isn't.
+              await api("PUT", `events/${made.id}/source`, {
+                text: r.text,
+                ...(picture ? { image: picture } : {}),
+              }).catch(() => {});
+            }
+            closeSheet();
+            toast(`Added ${added} event${added === 1 ? "" : "s"}`);
+            showApp();
+          } catch (e) {
+            err.textContent = `Stopped after ${added}: ${e.message}`;
+            save.disabled = false;
+            save.textContent = "Try the rest again";
+          }
+        },
+      },
+      h("h1", `${rows.length} dates found`),
+      h("p.sub", "One event for each row. Untick any you don't want; check the days and times."),
+      unnamed ? [h("label", { for: "ttname" }, "What are they?"), name] : null,
+      table.groups.length > 1 ? [h("label", "Which group?"), groups] : null,
+      h("label", "Who's it for"),
+      who,
+      h(
+        "div.term-list",
+        ...rows.map((r, i) =>
+          h(
+            "label.check",
+            { for: `tt${i}` },
+            r.box,
+            h(
+              "span",
+              h("b", when(r)),
+              [r.title, r.group].filter(Boolean).length
+                ? ` · ${[r.title, r.group].filter(Boolean).join(" · ")}`
+                : "",
+              r.location || r.notes
+                ? h("div.sub", [r.location, r.notes].filter(Boolean).join(" · "))
+                : null,
+              r.check ? h("div.error", r.check) : null,
+              past(r) ? h("div.sub", "Already gone") : null,
+            ),
+          ),
+        ),
+      ),
+      h("label", { for: "ttkind" }, "Kind"),
+      kind,
       err,
       h(
         "div.row",
